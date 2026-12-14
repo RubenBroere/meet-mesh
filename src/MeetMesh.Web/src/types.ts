@@ -10,7 +10,17 @@ export interface AuthState {
   user?: AuthUser;
 }
 
-export interface MonitoredCalendarDto {
+export type CalendarEventFilterFields = 'SummaryOnly' | 'SummaryDescriptionLocation';
+export type CalendarSourceKind = 'Google' | 'Subscribed';
+
+export interface CalendarFilterConfig {
+  includeEventRegex: string | null;
+  excludeEventRegex: string | null;
+  eventFilterFields: CalendarEventFilterFields;
+  ignoreAllDayEvents: boolean;
+}
+
+export interface MonitoredCalendarDto extends CalendarFilterConfig {
   id: string;
   googleCalendarId: string;
   summary: string;
@@ -20,7 +30,7 @@ export interface MonitoredCalendarDto {
   webhookExpiresAt: string | null;
 }
 
-export interface SubscribedCalendarDto {
+export interface SubscribedCalendarDto extends CalendarFilterConfig {
   id: string;
   name: string;
   feedUrl: string;
@@ -56,15 +66,21 @@ export interface PollAttemptSummaryDto {
 
 export interface SyncedPollDto {
   id: string;
+  pollGroupId: string | null;
+  pollGroupName: string | null;
   provider: PollProvider;
   pollUrl: string;
   externalPollId: string;
   title: string | null;
   participantName: string;
   participantEmail: string | null;
+  hasParticipantNameOverride: boolean;
+  hasParticipantEmailOverride: boolean;
   hasProviderToken: boolean;
   respectWorkingHours: boolean;
+  hasRespectWorkingHoursOverride: boolean;
   markBufferOverlapAsMaybe: boolean;
+  hasMarkBufferOverlapAsMaybeOverride: boolean;
   isEnabled: boolean;
   syncStatus: PollSyncStatus;
   lastErrorCode: string;
@@ -77,11 +93,61 @@ export interface SyncedPollDto {
   latestAttempt: PollAttemptSummaryDto | null;
 }
 
+export type DayOfWeekName =
+  | 'Monday'
+  | 'Tuesday'
+  | 'Wednesday'
+  | 'Thursday'
+  | 'Friday'
+  | 'Saturday'
+  | 'Sunday';
+
 export interface DailyWorkingWindow {
-  dayOfWeek: 'Monday' | 'Tuesday' | 'Wednesday' | 'Thursday' | 'Friday' | 'Saturday' | 'Sunday';
+  dayOfWeek: DayOfWeekName;
   enabled: boolean;
   startTime: string;
   endTime: string;
+}
+
+export interface PollGroupCalendarRule extends CalendarFilterConfig {
+  sourceKind: CalendarSourceKind;
+  calendarKey: string;
+  isIncluded: boolean;
+  inheritGlobalFilter: boolean;
+}
+
+export interface PollGroupDto {
+  id: string;
+  name: string;
+  description: string | null;
+  useCustomWorkingHours: boolean;
+  weeklyWindows: DailyWorkingWindow[] | null;
+  bufferBeforeMinutes: number | null;
+  bufferAfterMinutes: number | null;
+  defaultRespectWorkingHours: boolean;
+  defaultMarkBufferOverlapAsMaybe: boolean;
+  participantNameOverride: string | null;
+  participantEmailOverride: string | null;
+  useCustomCalendarSelection: boolean;
+  calendarRules: PollGroupCalendarRule[];
+  pollCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface UpsertPollGroupRequest {
+  name: string;
+  description: string | null;
+  useCustomWorkingHours: boolean;
+  weeklyWindows: DailyWorkingWindow[] | null;
+  bufferBeforeMinutes: number | null;
+  bufferAfterMinutes: number | null;
+  defaultRespectWorkingHours: boolean;
+  defaultMarkBufferOverlapAsMaybe: boolean;
+  participantNameOverride: string | null;
+  participantEmailOverride: string | null;
+  useCustomCalendarSelection: boolean;
+  calendarRules: PollGroupCalendarRule[];
 }
 
 export interface UserSettingsDto {

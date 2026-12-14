@@ -15,5 +15,6 @@ public sealed class User
     public ICollection<SubscribedCalendar> SubscribedCalendars { get; set; } = [];
     public ICollection<BookingLink> BookingLinks { get; set; } = [];
     public ICollection<Booking> Bookings { get; set; } = [];
+    public ICollection<PollGroup> PollGroups { get; set; } = [];
     public ICollection<SyncedPoll> SyncedPolls { get; set; } = [];
 }

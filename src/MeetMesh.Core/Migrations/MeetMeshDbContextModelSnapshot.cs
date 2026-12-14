@@ -156,11 +156,35 @@ namespace MeetMesh.Core.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<string>("EventFilterFields")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasDefaultValue("SummaryOnly")
+                        .HasColumnName("event_filter_fields");
+
+                    b.Property<string>("ExcludeEventRegex")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("exclude_event_regex");
+
                     b.Property<string>("GoogleCalendarId")
                         .IsRequired()
                         .HasMaxLength(320)
                         .HasColumnType("character varying(320)")
                         .HasColumnName("google_calendar_id");
+
+                    b.Property<bool>("IgnoreAllDayEvents")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("ignore_all_day_events");
+
+                    b.Property<string>("IncludeEventRegex")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("include_event_regex");
 
                     b.Property<bool>("IsEnabled")
                         .HasColumnType("boolean")
@@ -209,6 +233,87 @@ namespace MeetMesh.Core.Migrations
                         .IsUnique();
 
                     b.ToTable("monitored_calendars", (string)null);
+                });
+
+            modelBuilder.Entity("MeetMesh.Core.Entities.PollGroup", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<int?>("BufferAfterMinutes")
+                        .HasColumnType("integer")
+                        .HasColumnName("buffer_after_minutes");
+
+                    b.Property<int?>("BufferBeforeMinutes")
+                        .HasColumnType("integer")
+                        .HasColumnName("buffer_before_minutes");
+
+                    b.Property<string>("CalendarRules")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("calendar_rules");
+
+                    b.Property<Instant>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<bool>("DefaultMarkBufferOverlapAsMaybe")
+                        .HasColumnType("boolean")
+                        .HasColumnName("default_mark_buffer_overlap_as_maybe");
+
+                    b.Property<bool>("DefaultRespectWorkingHours")
+                        .HasColumnType("boolean")
+                        .HasColumnName("default_respect_working_hours");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("description");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)")
+                        .HasColumnName("name");
+
+                    b.Property<string>("ParticipantEmailOverride")
+                        .HasMaxLength(320)
+                        .HasColumnType("character varying(320)")
+                        .HasColumnName("participant_email_override");
+
+                    b.Property<string>("ParticipantNameOverride")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("participant_name_override");
+
+                    b.Property<Instant>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<bool>("UseCustomCalendarSelection")
+                        .HasColumnType("boolean")
+                        .HasColumnName("use_custom_calendar_selection");
+
+                    b.Property<bool>("UseCustomWorkingHours")
+                        .HasColumnType("boolean")
+                        .HasColumnName("use_custom_working_hours");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.Property<string>("WeeklyWindows")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("weekly_windows");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId", "Name")
+                        .IsUnique();
+
+                    b.ToTable("poll_groups", (string)null);
                 });
 
             modelBuilder.Entity("MeetMesh.Core.Entities.PollSyncAttempt", b =>
@@ -282,11 +387,35 @@ namespace MeetMesh.Core.Migrations
                         .HasColumnType("character varying(256)")
                         .HasColumnName("etag");
 
+                    b.Property<string>("EventFilterFields")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasDefaultValue("SummaryOnly")
+                        .HasColumnName("event_filter_fields");
+
+                    b.Property<string>("ExcludeEventRegex")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("exclude_event_regex");
+
                     b.Property<string>("FeedUrl")
                         .IsRequired()
                         .HasMaxLength(2048)
                         .HasColumnType("character varying(2048)")
                         .HasColumnName("feed_url");
+
+                    b.Property<bool>("IgnoreAllDayEvents")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("ignore_all_day_events");
+
+                    b.Property<string>("IncludeEventRegex")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("include_event_regex");
 
                     b.Property<bool>("IsEnabled")
                         .HasColumnType("boolean")
@@ -385,7 +514,7 @@ namespace MeetMesh.Core.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("latest_candidate_end_at");
 
-                    b.Property<bool>("MarkBufferOverlapAsMaybe")
+                    b.Property<bool?>("MarkBufferOverlapAsMaybe")
                         .HasColumnType("boolean")
                         .HasColumnName("mark_buffer_overlap_as_maybe");
 
@@ -395,10 +524,13 @@ namespace MeetMesh.Core.Migrations
                         .HasColumnName("participant_email");
 
                     b.Property<string>("ParticipantName")
-                        .IsRequired()
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)")
                         .HasColumnName("participant_name");
+
+                    b.Property<Guid?>("PollGroupId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("poll_group_id");
 
                     b.Property<string>("PollUrl")
                         .IsRequired()
@@ -412,7 +544,7 @@ namespace MeetMesh.Core.Migrations
                         .HasColumnType("character varying(32)")
                         .HasColumnName("provider");
 
-                    b.Property<bool>("RespectWorkingHours")
+                    b.Property<bool?>("RespectWorkingHours")
                         .HasColumnType("boolean")
                         .HasColumnName("respect_working_hours");
 
@@ -436,6 +568,8 @@ namespace MeetMesh.Core.Migrations
                         .HasColumnName("user_id");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("PollGroupId");
 
                     b.HasIndex("UserId", "SyncStatus");
 
@@ -641,6 +775,17 @@ namespace MeetMesh.Core.Migrations
                     b.Navigation("UserConnection");
                 });
 
+            modelBuilder.Entity("MeetMesh.Core.Entities.PollGroup", b =>
+                {
+                    b.HasOne("MeetMesh.Core.Entities.User", "User")
+                        .WithMany("PollGroups")
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("User");
+                });
+
             modelBuilder.Entity("MeetMesh.Core.Entities.PollSyncAttempt", b =>
                 {
                     b.HasOne("MeetMesh.Core.Entities.SyncedPoll", "SyncedPoll")
@@ -665,11 +810,18 @@ namespace MeetMesh.Core.Migrations
 
             modelBuilder.Entity("MeetMesh.Core.Entities.SyncedPoll", b =>
                 {
+                    b.HasOne("MeetMesh.Core.Entities.PollGroup", "PollGroup")
+                        .WithMany("Polls")
+                        .HasForeignKey("PollGroupId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
                     b.HasOne("MeetMesh.Core.Entities.User", "User")
                         .WithMany("SyncedPolls")
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+
+                    b.Navigation("PollGroup");
 
                     b.Navigation("User");
                 });
@@ -701,6 +853,11 @@ namespace MeetMesh.Core.Migrations
                     b.Navigation("Bookings");
                 });
 
+            modelBuilder.Entity("MeetMesh.Core.Entities.PollGroup", b =>
+                {
+                    b.Navigation("Polls");
+                });
+
             modelBuilder.Entity("MeetMesh.Core.Entities.SyncedPoll", b =>
                 {
                     b.Navigation("Attempts");
@@ -713,6 +870,8 @@ namespace MeetMesh.Core.Migrations
                     b.Navigation("Bookings");
 
                     b.Navigation("Connection");
+
+                    b.Navigation("PollGroups");
 
                     b.Navigation("Settings");
 

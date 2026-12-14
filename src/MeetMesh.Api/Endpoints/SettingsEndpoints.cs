@@ -1,20 +1,18 @@
 using System.Security.Claims;
 using Hangfire;
 using MeetMesh.Api.Auth;
+using MeetMesh.Core.Availability;
 using MeetMesh.Core.Data;
 using MeetMesh.Core.Entities;
 using MeetMesh.SyncWorker.Jobs;
 using MeetMesh.SyncWorker.Notifications;
 using Microsoft.EntityFrameworkCore;
 using NodaTime;
-using NodaTime.Text;
 
 namespace MeetMesh.Api.Endpoints;
 
 public static class SettingsEndpoints
 {
-    private static readonly LocalTimePattern TimePattern = LocalTimePattern.CreateWithInvariantCulture("HH:mm");
-
     public sealed record UpdateSettingsRequest(
         string TimeZoneId,
         int BufferBeforeMinutes,
@@ -67,19 +65,9 @@ public static class SettingsEndpoints
                 return Results.BadRequest(new { error = "Buffer minutes must be between 0 and 180." });
             }
 
-            if (request.WeeklyWindows is null || request.WeeklyWindows.Count == 0)
+            if (!AvailabilityEngine.ValidateWeeklyWindows(request.WeeklyWindows, out var windowsError))
             {
-                return Results.BadRequest(new { error = "At least one weekly working-hours entry is required." });
-            }
-
-            foreach (var win in request.WeeklyWindows)
-            {
-                var startParsed = TimePattern.Parse(win.StartTime);
-                var endParsed = TimePattern.Parse(win.EndTime);
-                if (!startParsed.Success || !endParsed.Success || endParsed.Value <= startParsed.Value)
-                {
-                    return Results.BadRequest(new { error = $"Invalid working-hours range for {win.DayOfWeek} ({win.StartTime} - {win.EndTime})." });
-                }
+                return Results.BadRequest(new { error = windowsError });
             }
 
             var webhookUrl = string.IsNullOrWhiteSpace(request.FailureWebhookUrl)

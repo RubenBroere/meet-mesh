@@ -27,6 +27,7 @@ public interface ISubscribedCalendarService
         Guid userId,
         Interval window,
         string fallbackTimeZoneId,
+        IReadOnlyList<SubscribedCalendarQuery>? calendarQueries = null,
         CancellationToken ct = default);
 }
 
@@ -109,7 +110,7 @@ public sealed class SubscribedCalendarService(
             .Select(s => s.TimeZoneId)
             .FirstOrDefaultAsync(ct) ?? "UTC";
 
-        await FetchAndUpdateSubscriptionAsync(subscription, probeWindow, userTz, ct);
+        await FetchAndUpdateSubscriptionAsync(subscription, probeWindow, userTz, CalendarEventFilter.FromCalendar(subscription), ct);
         await db.SaveChangesAsync(ct);
         return subscription;
     }
@@ -118,21 +119,51 @@ public sealed class SubscribedCalendarService(
         Guid userId,
         Interval window,
         string fallbackTimeZoneId,
+        IReadOnlyList<SubscribedCalendarQuery>? calendarQueries = null,
         CancellationToken ct = default)
     {
-        var subscriptions = await db.SubscribedCalendars
-            .Where(s => s.UserId == userId && s.IsEnabled)
-            .ToListAsync(ct);
+        List<(SubscribedCalendar Subscription, CalendarEventFilter Filter)> targets;
+        if (calendarQueries is null)
+        {
+            var enabled = await db.SubscribedCalendars
+                .Where(s => s.UserId == userId && s.IsEnabled)
+                .ToListAsync(ct);
 
-        if (subscriptions.Count == 0)
+            targets = enabled
+                .Select(s => (s, CalendarEventFilter.FromCalendar(s)))
+                .ToList();
+        }
+        else
+        {
+            if (calendarQueries.Count == 0)
+            {
+                return [];
+            }
+
+            var targetIds = calendarQueries.Select(q => q.SubscriptionId).Distinct().ToList();
+            var subsById = await db.SubscribedCalendars
+                .Where(s => s.UserId == userId && targetIds.Contains(s.Id))
+                .ToDictionaryAsync(s => s.Id, ct);
+
+            targets = [];
+            foreach (var query in calendarQueries)
+            {
+                if (subsById.TryGetValue(query.SubscriptionId, out var sub))
+                {
+                    targets.Add((sub, query.Filter));
+                }
+            }
+        }
+
+        if (targets.Count == 0)
         {
             return [];
         }
 
         var busyIntervals = new List<Interval>();
-        foreach (var sub in subscriptions)
+        foreach (var (sub, filter) in targets)
         {
-            var intervals = await FetchAndUpdateSubscriptionAsync(sub, window, fallbackTimeZoneId, ct);
+            var intervals = await FetchAndUpdateSubscriptionAsync(sub, window, fallbackTimeZoneId, filter, ct);
             busyIntervals.AddRange(intervals);
         }
 
@@ -144,6 +175,7 @@ public sealed class SubscribedCalendarService(
         SubscribedCalendar subscription,
         Interval window,
         string fallbackTimeZoneId,
+        CalendarEventFilter eventFilter,
         CancellationToken ct)
     {
         var now = clock.GetCurrentInstant();
@@ -163,7 +195,7 @@ public sealed class SubscribedCalendarService(
             }
 
             var (icsContent, etag, lastModified) = await FetchIcsContentAsync(uri, ct);
-            var parsed = IcsCalendarParser.ParseBusyIntervals(icsContent, window, fallbackTimeZoneId);
+            var parsed = IcsCalendarParser.ParseBusyIntervals(icsContent, window, fallbackTimeZoneId, eventFilter);
 
             subscription.ETag = etag;
             subscription.LastModifiedHeader = lastModified;

@@ -389,6 +389,410 @@ public sealed class MultiUserAndDatabaseIntegrationTests(MeetMeshWebApplicationF
         Assert.Equal(results[0], results[1]);
     }
 
+    [Fact]
+    public async Task PollGroups_CrudValidationIsolation_LiveInheritance_AndCustomCalendarRegexSync()
+    {
+        var token = Guid.NewGuid().ToString("N")[..8];
+        var ownerKey = $"pg-owner-{token}";
+        var otherKey = $"pg-other-{token}";
+
+        using var ownerClient = factory.CreateAuthenticatedClient(ownerKey);
+        using var otherClient = factory.CreateAuthenticatedClient(otherKey);
+
+        // Ensure users are provisioned & set timezone to UTC with 0 buffers globally
+        var initSettingsResp = await ownerClient.PutAsJsonAsync("/api/settings", new
+        {
+            timeZoneId = "UTC",
+            bufferBeforeMinutes = 0,
+            bufferAfterMinutes = 0,
+            weeklyWindows = new[]
+            {
+                new { dayOfWeek = "Monday", enabled = true, startTime = "09:00", endTime = "13:00" },
+                new { dayOfWeek = "Tuesday", enabled = true, startTime = "09:00", endTime = "13:00" },
+                new { dayOfWeek = "Wednesday", enabled = true, startTime = "09:00", endTime = "13:00" },
+                new { dayOfWeek = "Thursday", enabled = true, startTime = "09:00", endTime = "13:00" },
+                new { dayOfWeek = "Friday", enabled = true, startTime = "09:00", endTime = "13:00" },
+                new { dayOfWeek = "Saturday", enabled = true, startTime = "09:00", endTime = "13:00" },
+                new { dayOfWeek = "Sunday", enabled = true, startTime = "09:00", endTime = "13:00" }
+            },
+            failureWebhookUrl = (string?)null
+        });
+        Assert.Equal(HttpStatusCode.OK, initSettingsResp.StatusCode);
+
+        // Tomorrow UTC dates for deterministic TestPollConnector slots (09:00, 10:00, 11:00, 12:00 UTC)
+        var tomorrow = SystemClock.Instance.GetCurrentInstant().InUtc().Date.PlusDays(1);
+        var dayStamp = $"{tomorrow.Year:0000}{tomorrow.Month:00}{tomorrow.Day:00}";
+        var nextDay = tomorrow.PlusDays(1);
+        var nextDayStamp = $"{nextDay.Year:0000}{nextDay.Month:00}{nextDay.Day:00}";
+
+        // Work ICS feed (enabled globally):
+        // - 09:00-10:00 "Standup"
+        // - 10:00-11:00 "Optional Coffee" (excluded by global exclude regex)
+        var workIcs = $"""
+            BEGIN:VCALENDAR
+            VERSION:2.0
+            PRODID:-//MeetMesh//Test//EN
+            BEGIN:VEVENT
+            UID:work-1-{token}@meetmesh
+            DTSTART:{dayStamp}T090000Z
+            DTEND:{dayStamp}T100000Z
+            SUMMARY:Standup
+            END:VEVENT
+            BEGIN:VEVENT
+            UID:work-2-{token}@meetmesh
+            DTSTART:{dayStamp}T100000Z
+            DTEND:{dayStamp}T110000Z
+            SUMMARY:Optional Coffee
+            END:VEVENT
+            END:VCALENDAR
+            """;
+
+        // Social ICS feed (disabled globally, enabled ONLY inside the Poll Group!):
+        // - 11:00-12:00 "Party with Ruben"
+        // - 12:00-13:00 "Other Friend Hangout" (filtered out by group IncludeRegex="Ruben")
+        // - All-day event "Ruben Holiday" (ignored when group sets IgnoreAllDayEvents=true)
+        var socialIcs = $"""
+            BEGIN:VCALENDAR
+            VERSION:2.0
+            PRODID:-//MeetMesh//Test//EN
+            BEGIN:VEVENT
+            UID:social-1-{token}@meetmesh
+            DTSTART:{dayStamp}T110000Z
+            DTEND:{dayStamp}T120000Z
+            SUMMARY:Party with Ruben
+            END:VEVENT
+            BEGIN:VEVENT
+            UID:social-2-{token}@meetmesh
+            DTSTART:{dayStamp}T120000Z
+            DTEND:{dayStamp}T130000Z
+            SUMMARY:Other Friend Hangout
+            END:VEVENT
+            BEGIN:VEVENT
+            UID:social-allday-{token}@meetmesh
+            DTSTART;VALUE=DATE:{dayStamp}
+            DTEND;VALUE=DATE:{nextDayStamp}
+            SUMMARY:Ruben Holiday
+            END:VEVENT
+            END:VCALENDAR
+            """;
+
+        await using var workServer = new LocalIcsFeedServer(workIcs);
+        await using var socialServer = new LocalIcsFeedServer(socialIcs);
+
+        var workSubResp = await ownerClient.PostAsJsonAsync("/api/calendars/subscriptions", new
+        {
+            name = "Work Feed",
+            feedUrl = workServer.FeedUrl
+        });
+        Assert.Equal(HttpStatusCode.Created, workSubResp.StatusCode);
+        var workSubId = (await workSubResp.Content.ReadFromJsonAsync<JsonElement>(JsonOpts)).GetProperty("id").GetGuid();
+
+        // Set global Exclude regex "Optional" on Work Feed (verify invalid regex rejected first)
+        var badSubFilter = await ownerClient.PatchAsJsonAsync($"/api/calendars/subscriptions/{workSubId}", new
+        {
+            excludeEventRegex = "[invalid("
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, badSubFilter.StatusCode);
+
+        var okSubFilter = await ownerClient.PatchAsJsonAsync($"/api/calendars/subscriptions/{workSubId}", new
+        {
+            excludeEventRegex = "Optional"
+        });
+        Assert.Equal(HttpStatusCode.OK, okSubFilter.StatusCode);
+
+        var socialSubResp = await ownerClient.PostAsJsonAsync("/api/calendars/subscriptions", new
+        {
+            name = "Social Feed",
+            feedUrl = socialServer.FeedUrl
+        });
+        Assert.Equal(HttpStatusCode.Created, socialSubResp.StatusCode);
+        var socialSubId = (await socialSubResp.Content.ReadFromJsonAsync<JsonElement>(JsonOpts)).GetProperty("id").GetGuid();
+
+        // Disable Social Feed globally so only the Poll Group selects it
+        var disableSocialResp = await ownerClient.PatchAsJsonAsync($"/api/calendars/subscriptions/{socialSubId}", new
+        {
+            isEnabled = false
+        });
+        Assert.Equal(HttpStatusCode.OK, disableSocialResp.StatusCode);
+
+        // Invalid regex in Poll Group creation must return 400
+        var badGroupResp = await ownerClient.PostAsJsonAsync("/api/poll-groups", new
+        {
+            name = "Bad Group",
+            useCustomWorkingHours = false,
+            defaultRespectWorkingHours = true,
+            defaultMarkBufferOverlapAsMaybe = false,
+            useCustomCalendarSelection = true,
+            calendarRules = new[]
+            {
+                new
+                {
+                    sourceKind = "Subscribed",
+                    calendarKey = socialSubId.ToString("D"),
+                    isIncluded = true,
+                    inheritGlobalFilter = false,
+                    includeEventRegex = "[bad-regex",
+                    excludeEventRegex = (string?)null,
+                    eventFilterFields = "SummaryOnly",
+                    ignoreAllDayEvents = false
+                }
+            }
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, badGroupResp.StatusCode);
+
+        // Create "Social Parties" group: custom hours 10:00-13:00 (excludes 09:00 slot), selects ONLY Social Feed with Include="Ruben" & IgnoreAllDay=true
+        var createGroupResp = await ownerClient.PostAsJsonAsync("/api/poll-groups", new
+        {
+            name = "Social Parties",
+            description = "Evening/social polls",
+            useCustomWorkingHours = true,
+            weeklyWindows = new[]
+            {
+                new { dayOfWeek = "Monday", enabled = true, startTime = "10:00", endTime = "13:00" },
+                new { dayOfWeek = "Tuesday", enabled = true, startTime = "10:00", endTime = "13:00" },
+                new { dayOfWeek = "Wednesday", enabled = true, startTime = "10:00", endTime = "13:00" },
+                new { dayOfWeek = "Thursday", enabled = true, startTime = "10:00", endTime = "13:00" },
+                new { dayOfWeek = "Friday", enabled = true, startTime = "10:00", endTime = "13:00" },
+                new { dayOfWeek = "Saturday", enabled = true, startTime = "10:00", endTime = "13:00" },
+                new { dayOfWeek = "Sunday", enabled = true, startTime = "10:00", endTime = "13:00" }
+            },
+            bufferBeforeMinutes = 0,
+            bufferAfterMinutes = 0,
+            defaultRespectWorkingHours = true,
+            defaultMarkBufferOverlapAsMaybe = false,
+            participantNameOverride = "Ruben Party",
+            participantEmailOverride = "party@meetmesh.local",
+            useCustomCalendarSelection = true,
+            calendarRules = new[]
+            {
+                new
+                {
+                    sourceKind = "Subscribed",
+                    calendarKey = socialSubId.ToString("D"),
+                    isIncluded = true,
+                    inheritGlobalFilter = false,
+                    includeEventRegex = "Ruben",
+                    excludeEventRegex = (string?)null,
+                    eventFilterFields = "SummaryOnly",
+                    ignoreAllDayEvents = true
+                }
+            }
+        });
+        Assert.Equal(HttpStatusCode.Created, createGroupResp.StatusCode);
+        var groupId = (await createGroupResp.Content.ReadFromJsonAsync<JsonElement>(JsonOpts)).GetProperty("id").GetGuid();
+
+        // Duplicate name for same user -> 409 Conflict
+        var dupResp = await ownerClient.PostAsJsonAsync("/api/poll-groups", new
+        {
+            name = "social parties",
+            useCustomWorkingHours = false,
+            defaultRespectWorkingHours = true,
+            defaultMarkBufferOverlapAsMaybe = false,
+            useCustomCalendarSelection = false,
+            calendarRules = Array.Empty<object>()
+        });
+        Assert.Equal(HttpStatusCode.Conflict, dupResp.StatusCode);
+
+        // Multi-tenant isolation: another user cannot see, edit, delete, or attach a poll to owner's group
+        var otherGroups = await otherClient.GetFromJsonAsync<JsonElement>("/api/poll-groups", JsonOpts);
+        Assert.Equal(0, otherGroups.GetArrayLength());
+        Assert.Equal(HttpStatusCode.NotFound, (await otherClient.DeleteAsync($"/api/poll-groups/{groupId}")).StatusCode);
+
+        var otherPollWithOwnerGroup = await otherClient.PostAsJsonAsync("/api/polls", new
+        {
+            pollUrl = $"https://lettucemeet.com/l/iso-{token}",
+            pollGroupId = groupId
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, otherPollWithOwnerGroup.StatusCode);
+
+        // Create 1 ungrouped poll & 1 grouped poll
+        var ungroupedPollResp = await ownerClient.PostAsJsonAsync("/api/polls", new
+        {
+            pollUrl = $"https://lettucemeet.com/l/ungrouped-{token}",
+            respectWorkingHours = true
+        });
+        Assert.Equal(HttpStatusCode.Created, ungroupedPollResp.StatusCode);
+        var ungroupedPollId = (await ungroupedPollResp.Content.ReadFromJsonAsync<JsonElement>(JsonOpts)).GetProperty("id").GetGuid();
+
+        var groupedPollResp = await ownerClient.PostAsJsonAsync("/api/polls", new
+        {
+            pollUrl = $"https://lettucemeet.com/l/grouped-{token}",
+            pollGroupId = groupId
+        });
+        Assert.Equal(HttpStatusCode.Created, groupedPollResp.StatusCode);
+        var groupedPollJson = await groupedPollResp.Content.ReadFromJsonAsync<JsonElement>(JsonOpts);
+        var groupedPollId = groupedPollJson.GetProperty("id").GetGuid();
+        Assert.Equal("Ruben Party", groupedPollJson.GetProperty("participantName").GetString());
+        Assert.False(groupedPollJson.GetProperty("hasParticipantNameOverride").GetBoolean());
+
+        // Execute PollSyncJob directly for both polls
+        using (var scope = factory.Services.CreateScope())
+        {
+            var job = scope.ServiceProvider.GetRequiredService<IPollSyncJob>();
+            await job.SyncPollAsync(ungroupedPollId);
+            await job.SyncPollAsync(groupedPollId);
+        }
+
+        // Verify sync results:
+        // - Ungrouped poll uses Work Feed (09-10 Standup busy, 10-11 Optional Coffee excluded by global regex) + global hours 09-13 -> 3/4 slots available (10, 11, 12)
+        // - Grouped poll uses ONLY Social Feed (11-12 Party with Ruben busy, 12-13 Other Friend excluded by Include="Ruben", All-day ignored) + custom hours 10-13 (09 excluded) -> 2/4 slots available (10, 12)
+        var pollsAfterSync = await ownerClient.GetFromJsonAsync<JsonElement>("/api/polls?includeArchived=true", JsonOpts);
+        var ungroupedDto = pollsAfterSync.EnumerateArray().Single(p => p.GetProperty("id").GetGuid() == ungroupedPollId);
+        var groupedDto = pollsAfterSync.EnumerateArray().Single(p => p.GetProperty("id").GetGuid() == groupedPollId);
+
+        Assert.Equal(4, ungroupedDto.GetProperty("latestAttempt").GetProperty("slotsEvaluated").GetInt32());
+        Assert.Equal(3, ungroupedDto.GetProperty("latestAttempt").GetProperty("slotsMarkedAvailable").GetInt32());
+
+        Assert.Equal(4, groupedDto.GetProperty("latestAttempt").GetProperty("slotsEvaluated").GetInt32());
+        Assert.Equal(2, groupedDto.GetProperty("latestAttempt").GetProperty("slotsMarkedAvailable").GetInt32());
+
+        // Live inheritance: updating group's participant name immediately reflects on grouped poll
+        var updateGroupResp = await ownerClient.PutAsJsonAsync($"/api/poll-groups/{groupId}", new
+        {
+            name = "Social Parties",
+            description = "Updated",
+            useCustomWorkingHours = true,
+            weeklyWindows = new[]
+            {
+                new { dayOfWeek = "Monday", enabled = true, startTime = "10:00", endTime = "13:00" },
+                new { dayOfWeek = "Tuesday", enabled = true, startTime = "10:00", endTime = "13:00" },
+                new { dayOfWeek = "Wednesday", enabled = true, startTime = "10:00", endTime = "13:00" },
+                new { dayOfWeek = "Thursday", enabled = true, startTime = "10:00", endTime = "13:00" },
+                new { dayOfWeek = "Friday", enabled = true, startTime = "10:00", endTime = "13:00" },
+                new { dayOfWeek = "Saturday", enabled = true, startTime = "10:00", endTime = "13:00" },
+                new { dayOfWeek = "Sunday", enabled = true, startTime = "10:00", endTime = "13:00" }
+            },
+            bufferBeforeMinutes = 0,
+            bufferAfterMinutes = 0,
+            defaultRespectWorkingHours = true,
+            defaultMarkBufferOverlapAsMaybe = false,
+            participantNameOverride = "DJ Ruben",
+            participantEmailOverride = "party@meetmesh.local",
+            useCustomCalendarSelection = true,
+            calendarRules = Array.Empty<object>()
+        });
+        Assert.Equal(HttpStatusCode.OK, updateGroupResp.StatusCode);
+
+        // Bulk assign ungrouped poll into group (resets overrides by default -> inherits "DJ Ruben")
+        var bulkAssignResp = await ownerClient.PostAsJsonAsync($"/api/poll-groups/{groupId}/polls", new
+        {
+            pollIds = new[] { ungroupedPollId },
+            keepPollOverrides = false
+        });
+        Assert.Equal(HttpStatusCode.OK, bulkAssignResp.StatusCode);
+
+        var pollsAfterAssign = await ownerClient.GetFromJsonAsync<JsonElement>("/api/polls?includeArchived=true", JsonOpts);
+        foreach (var p in pollsAfterAssign.EnumerateArray())
+        {
+            Assert.Equal(groupId, p.GetProperty("pollGroupId").GetGuid());
+            Assert.Equal("DJ Ruben", p.GetProperty("participantName").GetString());
+        }
+
+        // Delete Poll Group -> polls are preserved and revert to pollGroupId = null
+        var deleteResp = await ownerClient.DeleteAsync($"/api/poll-groups/{groupId}");
+        Assert.Equal(HttpStatusCode.NoContent, deleteResp.StatusCode);
+
+        var pollsAfterDelete = await ownerClient.GetFromJsonAsync<JsonElement>("/api/polls?includeArchived=true", JsonOpts);
+        Assert.Equal(2, pollsAfterDelete.GetArrayLength());
+        foreach (var p in pollsAfterDelete.EnumerateArray())
+        {
+            Assert.Equal(JsonValueKind.Null, p.GetProperty("pollGroupId").ValueKind);
+        }
+    }
+
+    [Fact]
+    public async Task GoogleWebhook_EnqueuesOnlyPollsWhoseEffectiveSelectionIncludesChangedCalendar()
+    {
+        var token = Guid.NewGuid().ToString("N")[..8];
+        var userKey = $"wh-group-{token}";
+        using var userClient = factory.CreateAuthenticatedClient(userKey);
+        using var anonClient = factory.CreateClient();
+
+        // Provision user
+        Assert.Equal(HttpStatusCode.OK, (await userClient.GetAsync("/api/auth/me")).StatusCode);
+
+        var channelId = $"ch-grp-{token}";
+        var channelToken = $"tok-grp-{token}";
+        var disabledCalGoogleId = $"personal-{token}@group.calendar.google.com";
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<MeetMeshDbContext>();
+            var user = await db.Users.SingleAsync(u => u.KeycloakSubject == $"kc-sub-{userKey}");
+            var now = SystemClock.Instance.GetCurrentInstant();
+
+            var conn = new UserConnection
+            {
+                UserId = user.Id,
+                GoogleEmail = user.Email,
+                EncryptedRefreshToken = "encrypted-test-refresh",
+                ConnectedAt = now,
+                UpdatedAt = now,
+                MonitoredCalendars =
+                [
+                    new MonitoredCalendar
+                    {
+                        GoogleCalendarId = disabledCalGoogleId,
+                        Summary = "Personal Only",
+                        IsPrimary = false,
+                        IsEnabled = false, // Disabled globally!
+                        WebhookChannelId = channelId,
+                        WebhookResourceId = "res-1",
+                        WebhookChannelToken = channelToken,
+                        WebhookExpiresAt = now + Duration.FromDays(5)
+                    }
+                ]
+            };
+            db.UserConnections.Add(conn);
+            await db.SaveChangesAsync();
+        }
+
+        // Create a group that specifically selects the globally-disabled Google calendar
+        var groupResp = await userClient.PostAsJsonAsync("/api/poll-groups", new
+        {
+            name = "Personal Group",
+            useCustomWorkingHours = false,
+            defaultRespectWorkingHours = true,
+            defaultMarkBufferOverlapAsMaybe = false,
+            useCustomCalendarSelection = true,
+            calendarRules = new[]
+            {
+                new
+                {
+                    sourceKind = "Google",
+                    calendarKey = disabledCalGoogleId,
+                    isIncluded = true,
+                    inheritGlobalFilter = true
+                }
+            }
+        });
+        Assert.Equal(HttpStatusCode.Created, groupResp.StatusCode);
+        var groupId = (await groupResp.Content.ReadFromJsonAsync<JsonElement>(JsonOpts)).GetProperty("id").GetGuid();
+
+        // Add 1 ungrouped poll (does NOT use disabledCalGoogleId) and 1 grouped poll (DOES use disabledCalGoogleId)
+        Assert.Equal(HttpStatusCode.Created, (await userClient.PostAsJsonAsync("/api/polls", new
+        {
+            pollUrl = $"https://lettucemeet.com/l/wh-ungrouped-{token}"
+        })).StatusCode);
+
+        Assert.Equal(HttpStatusCode.Created, (await userClient.PostAsJsonAsync("/api/polls", new
+        {
+            pollUrl = $"https://lettucemeet.com/l/wh-grouped-{token}",
+            pollGroupId = groupId
+        })).StatusCode);
+
+        // Send Google webhook for disabledCalGoogleId -> should enqueue ONLY the 1 grouped poll
+        using var req = new HttpRequestMessage(HttpMethod.Post, "/api/webhooks/google");
+        req.Headers.Add("X-Goog-Channel-ID", channelId);
+        req.Headers.Add("X-Goog-Channel-Token", channelToken);
+        req.Headers.Add("X-Goog-Resource-State", "exists");
+
+        var resp = await anonClient.SendAsync(req);
+        Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
+        var body = await resp.Content.ReadFromJsonAsync<JsonElement>(JsonOpts);
+        Assert.Equal(1, body.GetProperty("enqueued").GetInt32());
+    }
+
     private sealed class LocalIcsFeedServer : IAsyncDisposable
     {
         private readonly HttpListener _listener = new();

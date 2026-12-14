@@ -23,6 +23,7 @@ public sealed class MeetMeshDbContext(DbContextOptions<MeetMeshDbContext> option
     public DbSet<UserSettings> UserSettings => Set<UserSettings>();
     public DbSet<BookingLink> BookingLinks => Set<BookingLink>();
     public DbSet<Booking> Bookings => Set<Booking>();
+    public DbSet<PollGroup> PollGroups => Set<PollGroup>();
     public DbSet<SyncedPoll> SyncedPolls => Set<SyncedPoll>();
     public DbSet<PollSyncAttempt> PollSyncAttempts => Set<PollSyncAttempt>();
     public DbSet<SubscribedCalendar> SubscribedCalendars => Set<SubscribedCalendar>();
@@ -78,6 +79,14 @@ public sealed class MeetMeshDbContext(DbContextOptions<MeetMeshDbContext> option
             e.Property(x => x.Summary).HasColumnName("summary").HasMaxLength(320).IsRequired();
             e.Property(x => x.IsPrimary).HasColumnName("is_primary");
             e.Property(x => x.IsEnabled).HasColumnName("is_enabled");
+            e.Property(x => x.IncludeEventRegex).HasColumnName("include_event_regex").HasMaxLength(500);
+            e.Property(x => x.ExcludeEventRegex).HasColumnName("exclude_event_regex").HasMaxLength(500);
+            e.Property(x => x.EventFilterFields)
+                .HasColumnName("event_filter_fields")
+                .HasConversion<string>()
+                .HasMaxLength(32)
+                .HasDefaultValue(CalendarEventFilterFields.SummaryOnly);
+            e.Property(x => x.IgnoreAllDayEvents).HasColumnName("ignore_all_day_events").HasDefaultValue(false);
             e.Property(x => x.WebhookChannelId).HasColumnName("webhook_channel_id").HasMaxLength(128);
             e.Property(x => x.WebhookResourceId).HasColumnName("webhook_resource_id").HasMaxLength(256);
             e.Property(x => x.WebhookChannelToken).HasColumnName("webhook_channel_token").HasMaxLength(256);
@@ -175,17 +184,70 @@ public sealed class MeetMeshDbContext(DbContextOptions<MeetMeshDbContext> option
                 .OnDelete(DeleteBehavior.Cascade);
         });
 
+        var nullableWindowsConverter = new ValueConverter<List<DailyWorkingWindow>?, string?>(
+            v => v == null ? null : JsonSerializer.Serialize(v, WindowsJsonOptions),
+            v => string.IsNullOrEmpty(v) ? null : JsonSerializer.Deserialize<List<DailyWorkingWindow>>(v, WindowsJsonOptions));
+
+        var nullableWindowsComparer = new ValueComparer<List<DailyWorkingWindow>?>(
+            (a, b) => JsonSerializer.Serialize(a, WindowsJsonOptions) == JsonSerializer.Serialize(b, WindowsJsonOptions),
+            v => v == null ? 0 : JsonSerializer.Serialize(v, WindowsJsonOptions).GetHashCode(),
+            v => v == null ? null : JsonSerializer.Deserialize<List<DailyWorkingWindow>>(JsonSerializer.Serialize(v, WindowsJsonOptions), WindowsJsonOptions));
+
+        var calendarRulesConverter = new ValueConverter<List<PollGroupCalendarRule>, string>(
+            v => JsonSerializer.Serialize(v, WindowsJsonOptions),
+            v => JsonSerializer.Deserialize<List<PollGroupCalendarRule>>(v, WindowsJsonOptions) ?? new());
+
+        var calendarRulesComparer = new ValueComparer<List<PollGroupCalendarRule>>(
+            (a, b) => JsonSerializer.Serialize(a, WindowsJsonOptions) == JsonSerializer.Serialize(b, WindowsJsonOptions),
+            v => JsonSerializer.Serialize(v, WindowsJsonOptions).GetHashCode(),
+            v => JsonSerializer.Deserialize<List<PollGroupCalendarRule>>(JsonSerializer.Serialize(v, WindowsJsonOptions), WindowsJsonOptions) ?? new());
+
+        modelBuilder.Entity<PollGroup>(e =>
+        {
+            e.ToTable("poll_groups");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id");
+            e.Property(x => x.UserId).HasColumnName("user_id");
+            e.Property(x => x.Name).HasColumnName("name").HasMaxLength(120).IsRequired();
+            e.Property(x => x.Description).HasColumnName("description").HasMaxLength(500);
+            e.Property(x => x.UseCustomWorkingHours).HasColumnName("use_custom_working_hours");
+            e.Property(x => x.WeeklyWindows)
+                .HasColumnName("weekly_windows")
+                .HasColumnType("jsonb")
+                .HasConversion(nullableWindowsConverter, nullableWindowsComparer);
+            e.Property(x => x.BufferBeforeMinutes).HasColumnName("buffer_before_minutes");
+            e.Property(x => x.BufferAfterMinutes).HasColumnName("buffer_after_minutes");
+            e.Property(x => x.DefaultRespectWorkingHours).HasColumnName("default_respect_working_hours");
+            e.Property(x => x.DefaultMarkBufferOverlapAsMaybe).HasColumnName("default_mark_buffer_overlap_as_maybe");
+            e.Property(x => x.ParticipantNameOverride).HasColumnName("participant_name_override").HasMaxLength(200);
+            e.Property(x => x.ParticipantEmailOverride).HasColumnName("participant_email_override").HasMaxLength(320);
+            e.Property(x => x.UseCustomCalendarSelection).HasColumnName("use_custom_calendar_selection");
+            e.Property(x => x.CalendarRules)
+                .HasColumnName("calendar_rules")
+                .HasColumnType("jsonb")
+                .HasConversion(calendarRulesConverter, calendarRulesComparer);
+            e.Property(x => x.CreatedAt).HasColumnName("created_at");
+            e.Property(x => x.UpdatedAt).HasColumnName("updated_at");
+
+            e.HasIndex(x => new { x.UserId, x.Name }).IsUnique();
+            e.HasOne(x => x.User)
+                .WithMany(u => u.PollGroups)
+                .HasForeignKey(x => x.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
         modelBuilder.Entity<SyncedPoll>(e =>
         {
             e.ToTable("synced_polls");
             e.HasKey(x => x.Id);
             e.Property(x => x.Id).HasColumnName("id");
             e.Property(x => x.UserId).HasColumnName("user_id");
+            e.Property(x => x.PollGroupId).HasColumnName("poll_group_id");
             e.Property(x => x.Provider).HasColumnName("provider").HasConversion<string>().HasMaxLength(32);
             e.Property(x => x.PollUrl).HasColumnName("poll_url").HasMaxLength(2048).IsRequired();
             e.Property(x => x.ExternalPollId).HasColumnName("external_poll_id").HasMaxLength(256).IsRequired();
             e.Property(x => x.Title).HasColumnName("title").HasMaxLength(320);
-            e.Property(x => x.ParticipantName).HasColumnName("participant_name").HasMaxLength(200).IsRequired();
+            e.Property(x => x.ParticipantName).HasColumnName("participant_name").HasMaxLength(200);
             e.Property(x => x.ParticipantEmail).HasColumnName("participant_email").HasMaxLength(320);
             e.Property(x => x.ExternalResponseId).HasColumnName("external_response_id").HasMaxLength(256);
             e.Property(x => x.EncryptedProviderToken).HasColumnName("encrypted_provider_token");
@@ -203,10 +265,15 @@ public sealed class MeetMeshDbContext(DbContextOptions<MeetMeshDbContext> option
 
             e.HasIndex(x => new { x.UserId, x.Provider, x.ExternalPollId }).IsUnique();
             e.HasIndex(x => new { x.UserId, x.SyncStatus });
+            e.HasIndex(x => x.PollGroupId);
             e.HasOne(x => x.User)
                 .WithMany(u => u.SyncedPolls)
                 .HasForeignKey(x => x.UserId)
                 .OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(x => x.PollGroup)
+                .WithMany(g => g.Polls)
+                .HasForeignKey(x => x.PollGroupId)
+                .OnDelete(DeleteBehavior.SetNull);
         });
 
         modelBuilder.Entity<PollSyncAttempt>(e =>
@@ -240,6 +307,14 @@ public sealed class MeetMeshDbContext(DbContextOptions<MeetMeshDbContext> option
             e.Property(x => x.Name).HasColumnName("name").HasMaxLength(200).IsRequired();
             e.Property(x => x.FeedUrl).HasColumnName("feed_url").HasMaxLength(2048).IsRequired();
             e.Property(x => x.IsEnabled).HasColumnName("is_enabled");
+            e.Property(x => x.IncludeEventRegex).HasColumnName("include_event_regex").HasMaxLength(500);
+            e.Property(x => x.ExcludeEventRegex).HasColumnName("exclude_event_regex").HasMaxLength(500);
+            e.Property(x => x.EventFilterFields)
+                .HasColumnName("event_filter_fields")
+                .HasConversion<string>()
+                .HasMaxLength(32)
+                .HasDefaultValue(CalendarEventFilterFields.SummaryOnly);
+            e.Property(x => x.IgnoreAllDayEvents).HasColumnName("ignore_all_day_events").HasDefaultValue(false);
             e.Property(x => x.ETag).HasColumnName("etag").HasMaxLength(256);
             e.Property(x => x.LastModifiedHeader).HasColumnName("last_modified_header").HasMaxLength(128);
             e.Property(x => x.LastSyncedAt).HasColumnName("last_synced_at");

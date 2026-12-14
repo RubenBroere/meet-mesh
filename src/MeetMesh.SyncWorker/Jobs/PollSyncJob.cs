@@ -72,6 +72,7 @@ public sealed class PollSyncJob(
     public async Task SyncPollAsync(Guid syncedPollId, CancellationToken ct = default)
     {
         var poll = await db.SyncedPolls
+            .Include(p => p.PollGroup)
             .Include(p => p.User)
                 .ThenInclude(u => u.Settings)
             .Include(p => p.User)
@@ -94,7 +95,10 @@ public sealed class PollSyncJob(
             return;
         }
 
-        var settings = poll.User.Settings ?? new UserSettings { UserId = poll.UserId };
+        var userSettings = poll.User.Settings ?? new UserSettings { UserId = poll.UserId };
+        var effectiveSettings = ResolveEffectiveSettings(userSettings, poll.PollGroup);
+        var queryPlan = CalendarQueryPlan.FromPollGroup(poll.PollGroup);
+
         var attempt = new PollSyncAttempt
         {
             SyncedPollId = poll.Id,
@@ -107,13 +111,13 @@ public sealed class PollSyncJob(
         db.PollSyncAttempts.Add(attempt);
         await db.SaveChangesAsync(ct);
 
-        var hasCalendarSource = await busyIntervalService.HasAnyCalendarSourceAsync(poll.UserId, ct);
+        var hasCalendarSource = await busyIntervalService.HasAnyCalendarSourceAsync(poll.UserId, queryPlan, ct);
         if (!hasCalendarSource)
         {
             await RecordOutcomeAsync(
                 poll,
                 attempt,
-                settings,
+                userSettings,
                 PollSyncResult.ActionRequired(
                     PollSyncErrorCode.CalendarNotConnected,
                     "Connect Google Calendar or subscribe to a URL calendar (.ics) before syncing external polls."),
@@ -127,7 +131,7 @@ public sealed class PollSyncJob(
             await RecordOutcomeAsync(
                 poll,
                 attempt,
-                settings,
+                userSettings,
                 PollSyncResult.Failure(
                     PollSyncErrorCode.UnexpectedError,
                     $"No connector registered for provider {poll.Provider}."),
@@ -159,9 +163,18 @@ public sealed class PollSyncJob(
         {
             var syncContext = new PollSyncContext(
                 poll,
-                settings,
+                effectiveSettings,
                 decryptedToken,
-                (window, token) => busyIntervalService.GetBusyIntervalsAsync(poll.UserId, window, settings.TimeZoneId, token));
+                (window, token) => busyIntervalService.GetBusyIntervalsAsync(
+                    poll.UserId,
+                    window,
+                    effectiveSettings.TimeZoneId,
+                    queryPlan,
+                    token),
+                EffectiveParticipantName: poll.ResolveEffectiveParticipantName(poll.User),
+                EffectiveParticipantEmail: poll.ResolveEffectiveParticipantEmail(poll.User),
+                EffectiveRespectWorkingHours: poll.ResolveEffectiveRespectWorkingHours(),
+                EffectiveMarkBufferOverlapAsMaybe: poll.ResolveEffectiveMarkBufferOverlapAsMaybe());
 
             result = await connector.SyncAsync(syncContext, ct);
         }
@@ -174,13 +187,37 @@ public sealed class PollSyncJob(
                 transient: true);
         }
 
-        await RecordOutcomeAsync(poll, attempt, settings, result, ct);
+        await RecordOutcomeAsync(poll, attempt, userSettings, result, ct);
 
         if (result.Status == PollSyncStatus.Failed && result.IsTransientFailure)
         {
             // Surface exception to Hangfire so exponential retry kicks in for transient errors
             throw new TransientPollSyncException(result.ErrorMessage ?? "Transient poll sync failure.");
         }
+    }
+
+    private static UserSettings ResolveEffectiveSettings(UserSettings userSettings, PollGroup? group)
+    {
+        if (group is null)
+        {
+            return userSettings;
+        }
+
+        var windows = group is { UseCustomWorkingHours: true, WeeklyWindows.Count: > 0 }
+            ? group.WeeklyWindows
+            : userSettings.WeeklyWindows;
+
+        return new UserSettings
+        {
+            Id = userSettings.Id,
+            UserId = userSettings.UserId,
+            TimeZoneId = userSettings.TimeZoneId,
+            BufferBeforeMinutes = group.BufferBeforeMinutes ?? userSettings.BufferBeforeMinutes,
+            BufferAfterMinutes = group.BufferAfterMinutes ?? userSettings.BufferAfterMinutes,
+            WeeklyWindows = windows,
+            FailureWebhookUrl = userSettings.FailureWebhookUrl,
+            UpdatedAt = userSettings.UpdatedAt
+        };
     }
 
     private async Task RecordOutcomeAsync(

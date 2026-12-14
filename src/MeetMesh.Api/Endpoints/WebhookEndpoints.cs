@@ -57,15 +57,20 @@ public static class WebhookEndpoints
                 return Results.Ok(new { acknowledged = true, state = "sync" });
             }
 
-            if (!calendar.IsEnabled)
-            {
-                return Results.Ok(new { ignored = true, reason = "calendar_disabled" });
-            }
-
             var userId = calendar.UserConnection.UserId;
-            var activePolls = await db.SyncedPolls
+            var candidatePolls = await db.SyncedPolls
+                .Include(p => p.PollGroup)
                 .Where(p => p.UserId == userId && p.IsEnabled && p.SyncStatus != PollSyncStatus.Archived)
                 .ToListAsync(ct);
+
+            var activePolls = candidatePolls
+                .Where(p => PollDependsOnGoogleCalendar(p, calendar))
+                .ToList();
+
+            if (activePolls.Count == 0)
+            {
+                return Results.Ok(new { enqueued = 0, ignored = !calendar.IsEnabled });
+            }
 
             var now = clock.GetCurrentInstant();
             foreach (var poll in activePolls)
@@ -89,5 +94,18 @@ public static class WebhookEndpoints
         }).AllowAnonymous();
 
         return app;
+    }
+
+    private static bool PollDependsOnGoogleCalendar(SyncedPoll poll, MonitoredCalendar calendar)
+    {
+        if (poll.PollGroup is { UseCustomCalendarSelection: true } group)
+        {
+            return (group.CalendarRules ?? []).Any(r =>
+                r.SourceKind == CalendarSourceKind.Google &&
+                r.IsIncluded &&
+                string.Equals(r.CalendarKey, calendar.GoogleCalendarId, StringComparison.OrdinalIgnoreCase));
+        }
+
+        return calendar.IsEnabled;
     }
 }

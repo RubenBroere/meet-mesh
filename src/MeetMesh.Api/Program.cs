@@ -71,6 +71,7 @@ app.MapHealthChecks("/health").AllowAnonymous();
 app.MapAuthEndpoints();
 app.MapCalendarEndpoints();
 app.MapWebhookEndpoints();
+app.MapPollGroupEndpoints();
 app.MapPollEndpoints();
 app.MapSettingsEndpoints();
 

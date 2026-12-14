@@ -3,6 +3,7 @@ import {
   Activity,
   Calendar,
   CalendarClock,
+  Layers,
   Link2,
   LogIn,
   LogOut,
@@ -13,21 +14,24 @@ import {
 import { api } from './api';
 import { CalendarPanel } from './components/CalendarPanel';
 import { FailureAlertsBanner } from './components/FailureAlertsBanner';
+import { PollGroupsPanel } from './components/PollGroupsPanel';
 import { PollsPanel } from './components/PollsPanel';
 import { SettingsPanel } from './components/SettingsPanel';
 import type {
   AuthState,
   CalendarConnectionSummary,
+  PollGroupDto,
   SyncedPollDto,
   UserSettingsDto,
 } from './types';
 
-type Tab = 'polls' | 'calendars' | 'settings';
+type Tab = 'polls' | 'groups' | 'calendars' | 'settings';
 
 export function App() {
   const [auth, setAuth] = useState<AuthState | null>(null);
   const [activeTab, setActiveTab] = useState<Tab>('polls');
   const [polls, setPolls] = useState<SyncedPollDto[]>([]);
+  const [pollGroups, setPollGroups] = useState<PollGroupDto[]>([]);
   const [calendars, setCalendars] = useState<CalendarConnectionSummary | null>(null);
   const [settings, setSettings] = useState<UserSettingsDto | null>(null);
   const [retryingIds, setRetryingIds] = useState<Set<string>>(new Set());
@@ -36,12 +40,14 @@ export function App() {
 
   const loadWorkspace = useCallback(async () => {
     try {
-      const [pollsRes, calRes, settingsRes] = await Promise.all([
+      const [pollsRes, groupsRes, calRes, settingsRes] = await Promise.all([
         api.getPolls(true),
+        api.getPollGroups(),
         api.getCalendars(),
         api.getSettings(),
       ]);
       setPolls(pollsRes);
+      setPollGroups(groupsRes);
       setCalendars(calRes);
       setSettings(settingsRes);
     } catch (err) {
@@ -243,6 +249,7 @@ export function App() {
             {(
               [
                 ['polls', 'Synced Polls', Link2],
+                ['groups', `Poll Groups${pollGroups.length > 0 ? ` (${pollGroups.length})` : ''}`, Layers],
                 ['calendars', 'Calendars', Calendar],
                 ['settings', 'Working Hours & Alerts', Settings],
               ] as const
@@ -272,10 +279,21 @@ export function App() {
         {activeTab === 'polls' && (
           <PollsPanel
             polls={polls}
+            pollGroups={pollGroups}
             defaultName={auth.user.displayName}
             defaultEmail={auth.user.email}
             retryingIds={retryingIds}
             onRetry={handleRetrySync}
+            onChanged={loadWorkspace}
+          />
+        )}
+
+        {activeTab === 'groups' && (
+          <PollGroupsPanel
+            groups={pollGroups}
+            polls={polls}
+            calendars={calendars}
+            settings={settings}
             onChanged={loadWorkspace}
           />
         )}

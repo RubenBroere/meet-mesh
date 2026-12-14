@@ -16,8 +16,19 @@ namespace MeetMesh.Api.Endpoints;
 public static class CalendarEndpoints
 {
     public sealed record UpdateCalendarSelectionRequest(List<string> EnabledCalendarIds);
+    public sealed record UpdateCalendarFilterRequest(
+        string? IncludeEventRegex,
+        string? ExcludeEventRegex,
+        CalendarEventFilterFields EventFilterFields = CalendarEventFilterFields.SummaryOnly,
+        bool IgnoreAllDayEvents = false);
     public sealed record CreateSubscriptionRequest(string Name, string FeedUrl);
-    public sealed record UpdateSubscriptionRequest(string? Name, bool? IsEnabled);
+    public sealed record UpdateSubscriptionRequest(
+        string? Name = null,
+        bool? IsEnabled = null,
+        string? IncludeEventRegex = null,
+        string? ExcludeEventRegex = null,
+        CalendarEventFilterFields? EventFilterFields = null,
+        bool? IgnoreAllDayEvents = null);
 
     public static IEndpointRouteBuilder MapCalendarEndpoints(this IEndpointRouteBuilder app)
     {
@@ -50,14 +61,7 @@ public static class CalendarEndpoints
             var calendars = connection.MonitoredCalendars
                 .OrderByDescending(c => c.IsPrimary)
                 .ThenBy(c => c.Summary)
-                .Select(c => new MonitoredCalendarDto(
-                    c.Id,
-                    c.GoogleCalendarId,
-                    c.Summary,
-                    c.IsPrimary,
-                    c.IsEnabled,
-                    c.WebhookChannelId,
-                    c.WebhookExpiresAt))
+                .Select(ToMonitoredDto)
                 .ToList();
 
             return Results.Ok(new CalendarConnectionSummary(
@@ -152,8 +156,7 @@ public static class CalendarEndpoints
         {
             var user = await principal.GetRequiredCurrentUserAsync(db, clock, ct);
             var calendars = await calendarProvider.RefreshCalendarListAsync(user.Id, ct);
-            return Results.Ok(calendars.Select(c => new MonitoredCalendarDto(
-                c.Id, c.GoogleCalendarId, c.Summary, c.IsPrimary, c.IsEnabled, c.WebhookChannelId, c.WebhookExpiresAt)));
+            return Results.Ok(calendars.Select(ToMonitoredDto));
         });
 
         group.MapPut("/selection", async (
@@ -177,8 +180,50 @@ public static class CalendarEndpoints
 
             await EnqueueActivePollsAsync(db, backgroundJobs, user.Id, ct);
 
-            return Results.Ok(updated.Select(c => new MonitoredCalendarDto(
-                c.Id, c.GoogleCalendarId, c.Summary, c.IsPrimary, c.IsEnabled, c.WebhookChannelId, c.WebhookExpiresAt)));
+            return Results.Ok(updated.Select(ToMonitoredDto));
+        });
+
+        group.MapPut("/google/{id:guid}/filter", async (
+            Guid id,
+            UpdateCalendarFilterRequest request,
+            ClaimsPrincipal principal,
+            MeetMeshDbContext db,
+            IBackgroundJobClient backgroundJobs,
+            IClock clock,
+            CancellationToken ct) =>
+        {
+            if (!Enum.IsDefined(request.EventFilterFields))
+            {
+                return Results.BadRequest(new { error = $"Invalid event filter field scope '{request.EventFilterFields}'." });
+            }
+
+            var (valid, error, normInclude, normExclude) = CalendarEventFilter.Validate(
+                request.IncludeEventRegex,
+                request.ExcludeEventRegex);
+            if (!valid)
+            {
+                return Results.BadRequest(new { error });
+            }
+
+            var user = await principal.GetRequiredCurrentUserAsync(db, clock, ct);
+            var cal = await db.MonitoredCalendars
+                .Include(c => c.UserConnection)
+                .FirstOrDefaultAsync(c => c.Id == id && c.UserConnection.UserId == user.Id, ct);
+
+            if (cal is null)
+            {
+                return Results.NotFound();
+            }
+
+            cal.IncludeEventRegex = normInclude;
+            cal.ExcludeEventRegex = normExclude;
+            cal.EventFilterFields = request.EventFilterFields;
+            cal.IgnoreAllDayEvents = request.IgnoreAllDayEvents;
+
+            await db.SaveChangesAsync(ct);
+            await EnqueueActivePollsAsync(db, backgroundJobs, user.Id, ct);
+
+            return Results.Ok(ToMonitoredDto(cal));
         });
 
         group.MapPost("/watch/renew", async (
@@ -288,16 +333,55 @@ public static class CalendarEndpoints
                 sub.Name = request.Name.Trim();
             }
 
-            var enabledChanged = request.IsEnabled.HasValue && sub.IsEnabled != request.IsEnabled.Value;
-            if (request.IsEnabled.HasValue)
+            var resyncNeeded = false;
+            if (request.IsEnabled.HasValue && sub.IsEnabled != request.IsEnabled.Value)
             {
                 sub.IsEnabled = request.IsEnabled.Value;
+                resyncNeeded = true;
+            }
+
+            if (request.EventFilterFields.HasValue)
+            {
+                if (!Enum.IsDefined(request.EventFilterFields.Value))
+                {
+                    return Results.BadRequest(new { error = $"Invalid event filter field scope '{request.EventFilterFields.Value}'." });
+                }
+
+                if (sub.EventFilterFields != request.EventFilterFields.Value)
+                {
+                    sub.EventFilterFields = request.EventFilterFields.Value;
+                    resyncNeeded = true;
+                }
+            }
+
+            if (request.IgnoreAllDayEvents.HasValue && sub.IgnoreAllDayEvents != request.IgnoreAllDayEvents.Value)
+            {
+                sub.IgnoreAllDayEvents = request.IgnoreAllDayEvents.Value;
+                resyncNeeded = true;
+            }
+
+            if (request.IncludeEventRegex is not null || request.ExcludeEventRegex is not null)
+            {
+                var nextInclude = request.IncludeEventRegex ?? sub.IncludeEventRegex;
+                var nextExclude = request.ExcludeEventRegex ?? sub.ExcludeEventRegex;
+                var (valid, error, normInclude, normExclude) = CalendarEventFilter.Validate(nextInclude, nextExclude);
+                if (!valid)
+                {
+                    return Results.BadRequest(new { error });
+                }
+
+                if (sub.IncludeEventRegex != normInclude || sub.ExcludeEventRegex != normExclude)
+                {
+                    sub.IncludeEventRegex = normInclude;
+                    sub.ExcludeEventRegex = normExclude;
+                    resyncNeeded = true;
+                }
             }
 
             sub.UpdatedAt = clock.GetCurrentInstant();
             await db.SaveChangesAsync(ct);
 
-            if (enabledChanged)
+            if (resyncNeeded)
             {
                 await EnqueueActivePollsAsync(db, backgroundJobs, user.Id, ct);
             }
@@ -374,11 +458,28 @@ public static class CalendarEndpoints
         }
     }
 
+    private static MonitoredCalendarDto ToMonitoredDto(MonitoredCalendar c) => new(
+        c.Id,
+        c.GoogleCalendarId,
+        c.Summary,
+        c.IsPrimary,
+        c.IsEnabled,
+        c.IncludeEventRegex,
+        c.ExcludeEventRegex,
+        c.EventFilterFields,
+        c.IgnoreAllDayEvents,
+        c.WebhookChannelId,
+        c.WebhookExpiresAt);
+
     private static SubscribedCalendarDto ToDto(SubscribedCalendar s) => new(
         s.Id,
         s.Name,
         s.FeedUrl,
         s.IsEnabled,
+        s.IncludeEventRegex,
+        s.ExcludeEventRegex,
+        s.EventFilterFields,
+        s.IgnoreAllDayEvents,
         s.LastSyncedAt,
         s.LastEventCount,
         s.LastError,

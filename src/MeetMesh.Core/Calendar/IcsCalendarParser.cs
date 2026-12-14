@@ -14,7 +14,8 @@ public static class IcsCalendarParser
     public static ParsedIcsFeed ParseBusyIntervals(
         string icsContent,
         Interval window,
-        string fallbackTimeZoneId = "UTC")
+        string fallbackTimeZoneId = "UTC",
+        CalendarEventFilter? eventFilter = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(icsContent);
 
@@ -57,11 +58,17 @@ public static class IcsCalendarParser
                 continue;
             }
 
+            var isAllDay = !startTime.HasTime;
+            if (eventFilter is not null && !eventFilter.IsBusyMatch(ev.Summary, ev.Description, ev.Location, isAllDay))
+            {
+                continue;
+            }
+
             var startInstant = ToInstant(startTime, fallbackZone);
             var endInstant = ToInstant(endTime, fallbackZone);
 
             // Handle date-only all-day events where DTEND is absent (defaults to 1 full day)
-            if (!startTime.HasTime && endInstant <= startInstant)
+            if (isAllDay && endInstant <= startInstant)
             {
                 var nextDay = new LocalDate(startTime.Year, startTime.Month, startTime.Day).PlusDays(1);
                 endInstant = fallbackZone.AtStartOfDay(nextDay).ToInstant();

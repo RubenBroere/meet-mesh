@@ -148,7 +148,7 @@ public sealed partial class DatumprikkerConnector(
             ?? DateTimeZoneProviders.Tzdb.GetZoneOrNull("Europe/Amsterdam")
             ?? DateTimeZone.Utc;
 
-        var parsedNodes = new List<(int Index, Interval Slot)>();
+        var parsedNodes = new List<(int Index, Interval Slot, LocalDate? WholeDayDate)>();
         for (var i = 0; i < count; i++)
         {
             var node = optionNodes.Nth(i);
@@ -156,9 +156,9 @@ public sealed partial class DatumprikkerConnector(
                 ?? await node.GetAttributeAsync("data-date");
             var text = (await node.InnerTextAsync()).Trim();
 
-            if (TryParseCandidateInterval(rawDateAttr, text, hostZone, out var interval))
+            if (TryParseCandidateOption(rawDateAttr, text, hostZone, context.Settings, context.RespectWorkingHours, out var interval, out var wholeDayDate))
             {
-                parsedNodes.Add((i, interval));
+                parsedNodes.Add((i, interval, wholeDayDate));
             }
         }
 
@@ -180,11 +180,41 @@ public sealed partial class DatumprikkerConnector(
             latestEnd + Duration.FromHours(1));
 
         var busyIntervals = await context.FetchBusyIntervalsAsync(window, ct);
-        var evaluations = availabilityEngine.EvaluateCandidateSlots(
-            parsedNodes.Select(n => n.Slot).ToList(),
-            busyIntervals,
-            context.Settings,
-            context.Poll.RespectWorkingHours);
+
+        var timedIndices = new List<int>();
+        var timedSlots = new List<Interval>();
+        var statuses = new SlotEvaluationStatus[parsedNodes.Count];
+
+        for (var i = 0; i < parsedNodes.Count; i++)
+        {
+            if (parsedNodes[i].WholeDayDate.HasValue)
+            {
+                statuses[i] = availabilityEngine.EvaluateWholeDay(
+                    parsedNodes[i].WholeDayDate!.Value,
+                    busyIntervals,
+                    context.Settings,
+                    context.RespectWorkingHours);
+            }
+            else
+            {
+                timedIndices.Add(i);
+                timedSlots.Add(parsedNodes[i].Slot);
+            }
+        }
+
+        if (timedSlots.Count > 0)
+        {
+            var timedEvaluations = availabilityEngine.EvaluateCandidateSlots(
+                timedSlots,
+                busyIntervals,
+                context.Settings,
+                context.RespectWorkingHours);
+
+            for (var t = 0; t < timedIndices.Count; t++)
+            {
+                statuses[timedIndices[t]] = timedEvaluations[t].Status;
+            }
+        }
 
         var availableCount = 0;
         var maybeCount = 0;
@@ -192,12 +222,12 @@ public sealed partial class DatumprikkerConnector(
         for (var i = 0; i < parsedNodes.Count; i++)
         {
             var node = optionNodes.Nth(parsedNodes[i].Index);
-            var eval = evaluations[i].Status;
+            var eval = statuses[i];
 
             var targetChoice = eval switch
             {
                 SlotEvaluationStatus.Available => DatumprikkerChoice.Yes,
-                SlotEvaluationStatus.BufferConflict when context.Poll.MarkBufferOverlapAsMaybe => DatumprikkerChoice.Maybe,
+                SlotEvaluationStatus.BufferConflict when context.MarkBufferOverlapAsMaybe => DatumprikkerChoice.Maybe,
                 _ => DatumprikkerChoice.No
             };
 
@@ -220,7 +250,7 @@ public sealed partial class DatumprikkerConnector(
             var currentVal = await nameInput.InputValueAsync();
             if (string.IsNullOrWhiteSpace(currentVal))
             {
-                await nameInput.FillAsync(context.Poll.ParticipantName);
+                await nameInput.FillAsync(context.ParticipantName);
             }
         }
 
@@ -236,7 +266,7 @@ public sealed partial class DatumprikkerConnector(
         await page.WaitForLoadStateAsync(LoadState.NetworkIdle);
 
         return PollSyncResult.Success(
-            evaluated: evaluations.Count,
+            evaluated: parsedNodes.Count,
             available: availableCount,
             maybe: maybeCount,
             title: pageTitle,
@@ -259,6 +289,58 @@ public sealed partial class DatumprikkerConnector(
         }
 
         await target.ClickAsync();
+        return true;
+    }
+
+    internal bool TryParseCandidateOption(
+        string? rawDateAttr,
+        string innerText,
+        DateTimeZone zone,
+        UserSettings settings,
+        bool respectWorkingHours,
+        out Interval interval,
+        out LocalDate? wholeDayDate)
+    {
+        interval = default;
+        wholeDayDate = null;
+        var source = $"{rawDateAttr} {innerText}".Trim();
+
+        var dateMatch = IsoDateRegex().Match(source);
+        if (!dateMatch.Success || !DateOnly.TryParseExact(dateMatch.Value, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var dateOnly))
+        {
+            return false;
+        }
+
+        var localDate = new LocalDate(dateOnly.Year, dateOnly.Month, dateOnly.Day);
+        var timeRangeMatch = TimeRangeRegex().Match(source);
+
+        if (timeRangeMatch.Success)
+        {
+            var startTime = new LocalTime(int.Parse(timeRangeMatch.Groups[1].Value), int.Parse(timeRangeMatch.Groups[2].Value));
+            var endTime = new LocalTime(int.Parse(timeRangeMatch.Groups[3].Value), int.Parse(timeRangeMatch.Groups[4].Value));
+            var startInstant = zone.AtLeniently(localDate + startTime).ToInstant();
+            var endDate = endTime < startTime ? localDate.PlusDays(1) : localDate;
+            var endInstant = endTime == startTime
+                ? startInstant + Duration.FromHours(1)
+                : zone.AtLeniently(endDate + endTime).ToInstant();
+            interval = new Interval(startInstant, endInstant);
+            return true;
+        }
+
+        wholeDayDate = localDate;
+        if (respectWorkingHours)
+        {
+            var dayWindows = availabilityEngine.GetWorkingIntervalsForLocalDate(localDate, zone, settings.WeeklyWindows);
+            if (dayWindows.Count > 0)
+            {
+                interval = new Interval(dayWindows.Min(w => w.Start), dayWindows.Max(w => w.End));
+                return true;
+            }
+        }
+
+        var fallbackStart = zone.AtLeniently(localDate + new LocalTime(9, 0)).ToInstant();
+        var fallbackEnd = zone.AtLeniently(localDate + new LocalTime(17, 0)).ToInstant();
+        interval = new Interval(fallbackStart, fallbackEnd);
         return true;
     }
 

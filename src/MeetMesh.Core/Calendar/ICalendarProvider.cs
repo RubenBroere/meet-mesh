@@ -8,6 +8,10 @@ public sealed record SubscribedCalendarDto(
     string Name,
     string FeedUrl,
     bool IsEnabled,
+    string? IncludeEventRegex,
+    string? ExcludeEventRegex,
+    CalendarEventFilterFields EventFilterFields,
+    bool IgnoreAllDayEvents,
     Instant? LastSyncedAt,
     int LastEventCount,
     string? LastError,
@@ -26,6 +30,10 @@ public sealed record MonitoredCalendarDto(
     string Summary,
     bool IsPrimary,
     bool IsEnabled,
+    string? IncludeEventRegex,
+    string? ExcludeEventRegex,
+    CalendarEventFilterFields EventFilterFields,
+    bool IgnoreAllDayEvents,
     string? WebhookChannelId,
     Instant? WebhookExpiresAt);
 
@@ -50,6 +58,11 @@ public interface ICalendarProvider
         Uri? webhookCallbackUrl,
         CancellationToken ct = default);
 
+    Task SyncWatchChannelsAsync(
+        Guid userId,
+        Uri? webhookCallbackUrl,
+        CancellationToken ct = default);
+
     Task<int> RenewExpiringWatchesAsync(
         Guid? userId,
         Uri? webhookCallbackUrl,
@@ -61,5 +74,12 @@ public interface ICalendarProvider
     Task<IReadOnlyList<Interval>> GetBusyIntervalsAsync(
         Guid userId,
         Interval window,
+        CancellationToken ct = default);
+
+    Task<IReadOnlyList<Interval>> GetBusyIntervalsAsync(
+        Guid userId,
+        Interval window,
+        string fallbackTimeZoneId,
+        IReadOnlyList<GoogleCalendarQuery>? calendarQueries,
         CancellationToken ct = default);
 }

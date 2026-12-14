@@ -122,7 +122,7 @@ public sealed class LettuceMeetConnector(
                 candidates,
                 busyIntervals,
                 context.Settings,
-                context.Poll.RespectWorkingHours);
+                context.RespectWorkingHours);
 
             var availableSlots = evaluations
                 .Where(e => e.Status == SlotEvaluationStatus.Available)
@@ -132,13 +132,13 @@ public sealed class LettuceMeetConnector(
             var mergedAvailableBlocks = availabilityEngine.MergeIntervals(availableSlots);
 
             var existingResponseId = context.Poll.ExternalResponseId
-                ?? FindMatchingResponseId(eventData, context.Poll.ParticipantName, context.Poll.ParticipantEmail);
+                ?? FindMatchingResponseId(eventData, context.ParticipantName, context.ParticipantEmail);
 
             var responseId = await SubmitAvailabilityAsync(
                 context.Poll.ExternalPollId,
                 existingResponseId,
-                context.Poll.ParticipantName,
-                context.Poll.ParticipantEmail,
+                context.ParticipantName,
+                context.ParticipantEmail,
                 mergedAvailableBlocks,
                 context.DecryptedProviderToken,
                 ct);

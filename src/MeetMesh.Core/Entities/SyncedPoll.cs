@@ -6,17 +6,20 @@ public sealed class SyncedPoll
 {
     public Guid Id { get; set; } = Guid.NewGuid();
     public Guid UserId { get; set; }
+    public Guid? PollGroupId { get; set; }
     public PollProvider Provider { get; set; }
     public required string PollUrl { get; set; }
     public required string ExternalPollId { get; set; }
     public string? Title { get; set; }
-    public required string ParticipantName { get; set; }
+
+    // Nullable per-poll overrides: null means inherit live from PollGroup (or User/global defaults when ungrouped)
+    public string? ParticipantName { get; set; }
     public string? ParticipantEmail { get; set; }
     public string? ExternalResponseId { get; set; }
     public string? EncryptedProviderToken { get; set; }
 
-    public bool RespectWorkingHours { get; set; } = true;
-    public bool MarkBufferOverlapAsMaybe { get; set; } = false;
+    public bool? RespectWorkingHours { get; set; } = true;
+    public bool? MarkBufferOverlapAsMaybe { get; set; } = false;
     public bool IsEnabled { get; set; } = true;
 
     public PollSyncStatus SyncStatus { get; set; } = PollSyncStatus.Pending;
@@ -29,7 +32,50 @@ public sealed class SyncedPoll
     public Instant UpdatedAt { get; set; }
 
     public User User { get; set; } = null!;
+    public PollGroup? PollGroup { get; set; }
     public ICollection<PollSyncAttempt> Attempts { get; set; } = [];
+
+    public static bool SupportsBufferOverlapAsMaybe(PollProvider provider) =>
+        provider is PollProvider.Datumprikker or PollProvider.Timeful;
+
+    public string ResolveEffectiveParticipantName(User user)
+    {
+        if (!string.IsNullOrWhiteSpace(ParticipantName))
+        {
+            return ParticipantName;
+        }
+
+        if (!string.IsNullOrWhiteSpace(PollGroup?.ParticipantNameOverride))
+        {
+            return PollGroup.ParticipantNameOverride;
+        }
+
+        return user.DisplayName;
+    }
+
+    public string? ResolveEffectiveParticipantEmail(User user)
+    {
+        if (ParticipantEmail is not null)
+        {
+            return string.IsNullOrWhiteSpace(ParticipantEmail) ? null : ParticipantEmail;
+        }
+
+        if (PollGroup?.ParticipantEmailOverride is not null)
+        {
+            return string.IsNullOrWhiteSpace(PollGroup.ParticipantEmailOverride)
+                ? null
+                : PollGroup.ParticipantEmailOverride;
+        }
+
+        return user.Email;
+    }
+
+    public bool ResolveEffectiveRespectWorkingHours() =>
+        RespectWorkingHours ?? PollGroup?.DefaultRespectWorkingHours ?? true;
+
+    public bool ResolveEffectiveMarkBufferOverlapAsMaybe() =>
+        SupportsBufferOverlapAsMaybe(Provider) &&
+        (MarkBufferOverlapAsMaybe ?? PollGroup?.DefaultMarkBufferOverlapAsMaybe ?? false);
 }
 
 public sealed class PollSyncAttempt

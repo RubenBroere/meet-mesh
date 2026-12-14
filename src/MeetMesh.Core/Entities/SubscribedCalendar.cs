@@ -9,6 +9,12 @@ public sealed class SubscribedCalendar
     public required string Name { get; set; }
     public required string FeedUrl { get; set; }
     public bool IsEnabled { get; set; } = true;
+
+    public string? IncludeEventRegex { get; set; }
+    public string? ExcludeEventRegex { get; set; }
+    public CalendarEventFilterFields EventFilterFields { get; set; } = CalendarEventFilterFields.SummaryOnly;
+    public bool IgnoreAllDayEvents { get; set; } = false;
+
     public string? ETag { get; set; }
     public string? LastModifiedHeader { get; set; }
     public Instant? LastSyncedAt { get; set; }

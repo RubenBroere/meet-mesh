@@ -183,10 +183,10 @@ file sealed class TestPollConnector(
             candidates,
             busyIntervals,
             context.Settings,
-            context.Poll.RespectWorkingHours);
+            context.RespectWorkingHours);
 
         var available = evaluations.Count(e => e.Status == SlotEvaluationStatus.Available);
-        var maybe = Provider is PollProvider.Datumprikker or PollProvider.Timeful && context.Poll.MarkBufferOverlapAsMaybe
+        var maybe = Provider is PollProvider.Datumprikker or PollProvider.Timeful && context.MarkBufferOverlapAsMaybe
             ? evaluations.Count(e => e.Status == SlotEvaluationStatus.BufferConflict)
             : 0;
 

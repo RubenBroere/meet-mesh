@@ -45,3 +45,15 @@ public enum SlotEvaluationStatus
     BusyConflict = 2,
     OutsideWorkingHours = 3
 }
+
+public enum CalendarEventFilterFields
+{
+    SummaryOnly = 0,
+    SummaryDescriptionLocation = 1
+}
+
+public enum CalendarSourceKind
+{
+    Google = 0,
+    Subscribed = 1
+}

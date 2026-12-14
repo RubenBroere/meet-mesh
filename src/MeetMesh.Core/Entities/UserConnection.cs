@@ -26,6 +26,11 @@ public sealed class MonitoredCalendar
     public bool IsPrimary { get; set; }
     public bool IsEnabled { get; set; } = true;
 
+    public string? IncludeEventRegex { get; set; }
+    public string? ExcludeEventRegex { get; set; }
+    public CalendarEventFilterFields EventFilterFields { get; set; } = CalendarEventFilterFields.SummaryOnly;
+    public bool IgnoreAllDayEvents { get; set; } = false;
+
     public string? WebhookChannelId { get; set; }
     public string? WebhookResourceId { get; set; }
     public string? WebhookChannelToken { get; set; }

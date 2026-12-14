@@ -956,6 +956,85 @@ public sealed class PollUrlParserAndConnectorTests
         Assert.False(result.IsTransientFailure);
     }
 
+    [Fact]
+    public async Task TimefulConnector_DaysOnly_MultipleWindowsPerDay_MarksAvailableWhenAnyWindowIsFree()
+    {
+        var fixedClock = new FakeClock(Instant.FromUtc(2026, 12, 10, 8, 0));
+        string? postedBody = null;
+
+        var handler = new StubHttpMessageHandler(async req =>
+        {
+            if (req.Method == HttpMethod.Get)
+            {
+                return JsonResponse(
+                    """
+                    {
+                      "_id": "tf-multi-day",
+                      "name": "Flexible Hangout",
+                      "type": "specific_dates",
+                      "duration": 0,
+                      "daysOnly": true,
+                      "dates": ["2026-12-18T00:00:00Z"]
+                    }
+                    """);
+            }
+
+            postedBody = await req.Content!.ReadAsStringAsync();
+            return new HttpResponseMessage(HttpStatusCode.OK);
+        });
+
+        using var http = new HttpClient(handler);
+        var connector = new TimefulConnector(
+            http,
+            new AvailabilityEngine(),
+            fixedClock,
+            NullLogger<TimefulConnector>.Instance);
+
+        var poll = new SyncedPoll
+        {
+            UserId = Guid.NewGuid(),
+            Provider = PollProvider.Timeful,
+            PollUrl = "https://timeful.app/e/tf-multi-day",
+            ExternalPollId = "tf-multi-day",
+            ParticipantName = null,
+            RespectWorkingHours = null
+        };
+
+        var settings = new UserSettings
+        {
+            UserId = poll.UserId,
+            TimeZoneId = "UTC",
+            BufferBeforeMinutes = 0,
+            BufferAfterMinutes = 0,
+            WeeklyWindows =
+            [
+                new DailyWorkingWindow { DayOfWeek = IsoDayOfWeek.Friday, Enabled = true, StartTime = "09:00", EndTime = "12:00" },
+                new DailyWorkingWindow { DayOfWeek = IsoDayOfWeek.Friday, Enabled = true, StartTime = "18:00", EndTime = "23:00" }
+            ]
+        };
+
+        // Morning window busy (10:00-11:00), evening window completely free -> Friday should be Available
+        var busy = new[]
+        {
+            new Interval(Instant.FromUtc(2026, 12, 18, 10, 0), Instant.FromUtc(2026, 12, 18, 11, 0))
+        };
+
+        var result = await connector.SyncAsync(new PollSyncContext(
+            poll,
+            settings,
+            null,
+            (_, _) => Task.FromResult<IReadOnlyList<Interval>>(busy),
+            EffectiveParticipantName: "Ruben Party",
+            EffectiveRespectWorkingHours: true));
+
+        Assert.Equal(PollSyncStatus.Synced, result.Status);
+        Assert.Equal(1, result.SlotsEvaluated);
+        Assert.Equal(1, result.SlotsMarkedAvailable);
+        Assert.Equal("guest:Ruben Party", result.ExternalResponseId);
+        Assert.Contains("2026-12-18T00:00:00Z", postedBody!);
+        Assert.Contains("\"name\":\"Ruben Party\"", postedBody!);
+    }
+
     private static HttpResponseMessage JsonResponse(string json, HttpStatusCode code = HttpStatusCode.OK) =>
         new(code) { Content = new StringContent(json, Encoding.UTF8, "application/json") };
 

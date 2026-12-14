@@ -1,10 +1,14 @@
 import type {
   AuthState,
   CalendarConnectionSummary,
+  CalendarEventFilterFields,
+  CalendarFilterConfig,
   MonitoredCalendarDto,
   PollAttemptSummaryDto,
+  PollGroupDto,
   SubscribedCalendarDto,
   SyncedPollDto,
+  UpsertPollGroupRequest,
   UserSettingsDto,
 } from './types';
 
@@ -51,6 +55,11 @@ export const api = {
       method: 'PUT',
       body: JSON.stringify({ enabledCalendarIds }),
     }),
+  updateGoogleCalendarFilter: (id: string, payload: CalendarFilterConfig) =>
+    request<MonitoredCalendarDto>(`/api/calendars/google/${id}/filter`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
   renewWatches: () => request<{ renewed: number }>('/api/calendars/watch/renew', { method: 'POST' }),
   disconnectCalendar: () => request<void>('/api/calendars/disconnect', { method: 'DELETE' }),
 
@@ -59,7 +68,17 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
-  updateSubscription: (id: string, payload: { name?: string; isEnabled?: boolean }) =>
+  updateSubscription: (
+    id: string,
+    payload: {
+      name?: string;
+      isEnabled?: boolean;
+      includeEventRegex?: string;
+      excludeEventRegex?: string;
+      eventFilterFields?: CalendarEventFilterFields;
+      ignoreAllDayEvents?: boolean;
+    },
+  ) =>
     request<SubscribedCalendarDto>(`/api/calendars/subscriptions/${id}`, {
       method: 'PATCH',
       body: JSON.stringify(payload),
@@ -71,15 +90,35 @@ export const api = {
   deleteSubscription: (id: string) =>
     request<void>(`/api/calendars/subscriptions/${id}`, { method: 'DELETE' }),
 
+  getPollGroups: () => request<PollGroupDto[]>('/api/poll-groups'),
+  createPollGroup: (payload: UpsertPollGroupRequest) =>
+    request<PollGroupDto>('/api/poll-groups', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  updatePollGroup: (id: string, payload: UpsertPollGroupRequest) =>
+    request<{ group: PollGroupDto; resyncedPolls: number }>(`/api/poll-groups/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+  deletePollGroup: (id: string) =>
+    request<void>(`/api/poll-groups/${id}`, { method: 'DELETE' }),
+  assignPollsToGroup: (groupId: string, pollIds: string[], keepPollOverrides = false) =>
+    request<{ assigned: number; resyncedPolls: number }>(`/api/poll-groups/${groupId}/polls`, {
+      method: 'POST',
+      body: JSON.stringify({ pollIds, keepPollOverrides }),
+    }),
+
   getPolls: (includeArchived = true) =>
     request<SyncedPollDto[]>(`/api/polls?includeArchived=${includeArchived}`),
   createPoll: (payload: {
     pollUrl: string;
-    participantName?: string;
-    participantEmail?: string;
-    respectWorkingHours: boolean;
-    markBufferOverlapAsMaybe: boolean;
+    participantName?: string | null;
+    participantEmail?: string | null;
+    respectWorkingHours?: boolean | null;
+    markBufferOverlapAsMaybe?: boolean | null;
     providerToken?: string;
+    pollGroupId?: string | null;
   }) =>
     request<SyncedPollDto>('/api/polls', {
       method: 'POST',
@@ -88,12 +127,19 @@ export const api = {
   updatePoll: (
     id: string,
     payload: {
-      participantName?: string;
-      participantEmail?: string;
-      respectWorkingHours?: boolean;
-      markBufferOverlapAsMaybe?: boolean;
+      participantName?: string | null;
+      participantEmail?: string | null;
+      respectWorkingHours?: boolean | null;
+      markBufferOverlapAsMaybe?: boolean | null;
       isEnabled?: boolean;
       providerToken?: string;
+      pollGroupId?: string | null;
+      clearPollGroup?: boolean;
+      keepPollOverrides?: boolean;
+      clearParticipantNameOverride?: boolean;
+      clearParticipantEmailOverride?: boolean;
+      clearRespectWorkingHoursOverride?: boolean;
+      clearMarkBufferOverlapAsMaybeOverride?: boolean;
     },
   ) =>
     request<SyncedPollDto>(`/api/polls/${id}`, {

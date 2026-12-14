@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Bell, Clock, Globe, Save, Send } from 'lucide-react';
 import { api } from '../api';
 import type { DailyWorkingWindow, UserSettingsDto } from '../types';
+import { WorkingWindowsEditor } from './WorkingWindowsEditor';
 
 interface Props {
   settings: UserSettingsDto;
@@ -36,10 +37,6 @@ export function SettingsPanel({ settings, onSaved }: Props) {
 
   const browserTz = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const tzOptions = Array.from(new Set([timeZoneId, browserTz, ...COMMON_TIMEZONES].filter(Boolean)));
-
-  const updateWindow = (idx: number, patch: Partial<DailyWorkingWindow>) => {
-    setWindows((prev) => prev.map((w, i) => (i === idx ? { ...w, ...patch } : w)));
-  };
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -84,10 +81,10 @@ export function SettingsPanel({ settings, onSaved }: Props) {
       <section className="rounded-xl border border-slate-800 bg-slate-900/70 p-6">
         <h2 className="flex items-center gap-2 text-lg font-semibold text-white">
           <Clock className="h-5 w-5 text-indigo-400" />
-          Working Hours & Buffer Times
+          Global Working Hours &amp; Buffer Times
         </h2>
         <p className="mt-1 text-sm text-slate-400">
-          Used by the NodaTime availability engine to expand calendar busy blocks and filter candidate slots on polls with working hours enabled.
+          Default schedule used by unassigned polls and any Poll Group that inherits global working hours or buffers. Supports multiple time ranges per day and overnight windows.
         </p>
 
         <div className="mt-5 grid gap-4 sm:grid-cols-3">
@@ -133,41 +130,8 @@ export function SettingsPanel({ settings, onSaved }: Props) {
           </div>
         </div>
 
-        <div className="mt-5 divide-y divide-slate-800 rounded-lg border border-slate-800 bg-slate-950/50">
-          {windows.map((win, idx) => (
-            <div
-              key={win.dayOfWeek}
-              className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5"
-            >
-              <label className="flex w-36 cursor-pointer items-center gap-2.5 text-sm font-medium text-slate-200">
-                <input
-                  type="checkbox"
-                  checked={win.enabled}
-                  onChange={(e) => updateWindow(idx, { enabled: e.target.checked })}
-                  className="h-4 w-4 rounded border-slate-600 bg-slate-800 text-indigo-500"
-                />
-                {win.dayOfWeek}
-              </label>
-
-              <div className="flex items-center gap-2">
-                <input
-                  type="time"
-                  value={win.startTime}
-                  disabled={!win.enabled}
-                  onChange={(e) => updateWindow(idx, { startTime: e.target.value })}
-                  className="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-sm text-white disabled:opacity-40"
-                />
-                <span className="text-slate-500">to</span>
-                <input
-                  type="time"
-                  value={win.endTime}
-                  disabled={!win.enabled}
-                  onChange={(e) => updateWindow(idx, { endTime: e.target.value })}
-                  className="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-sm text-white disabled:opacity-40"
-                />
-              </div>
-            </div>
-          ))}
+        <div className="mt-5">
+          <WorkingWindowsEditor windows={windows} onChange={setWindows} />
         </div>
       </section>
 

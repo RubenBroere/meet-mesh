@@ -26,8 +26,6 @@ public sealed class TimefulConnector(
         PropertyNameCaseInsensitive = true
     };
 
-    private static readonly LocalTimePattern WorkingTimePattern = LocalTimePattern.CreateWithInvariantCulture("HH:mm");
-
     public PollProvider Provider => PollProvider.Timeful;
 
     public async Task<PollSyncResult> SyncAsync(PollSyncContext context, CancellationToken ct = default)
@@ -90,7 +88,7 @@ public sealed class TimefulConnector(
                     transient: false);
             }
 
-            var candidates = BuildCandidates(eventData, context.Settings, context.Poll.RespectWorkingHours);
+            var candidates = BuildCandidates(eventData, context.Settings, context.RespectWorkingHours, availabilityEngine);
             if (candidates.Count == 0)
             {
                 return PollSyncResult.Failure(
@@ -113,26 +111,53 @@ public sealed class TimefulConnector(
                 latestEnd + Duration.FromHours(1));
             var busyIntervals = await context.FetchBusyIntervalsAsync(window, ct);
 
-            var evaluations = availabilityEngine.EvaluateCandidateSlots(
-                candidates.Select(c => c.EvaluationSlot).ToList(),
-                busyIntervals,
-                context.Settings,
-                context.Poll.RespectWorkingHours);
-
             var availableTimestamps = new List<Instant>();
             var ifNeededTimestamps = new List<Instant>();
 
-            for (var i = 0; i < evaluations.Count; i++)
+            if (eventData.DaysOnly == true)
             {
-                switch (evaluations[i].Status)
+                foreach (var candidate in candidates)
                 {
-                    case SlotEvaluationStatus.Available:
-                        availableTimestamps.Add(candidates[i].SubmitTimestamp);
-                        break;
+                    var status = candidate.WholeDayDate.HasValue
+                        ? availabilityEngine.EvaluateWholeDay(
+                            candidate.WholeDayDate.Value,
+                            busyIntervals,
+                            context.Settings,
+                            context.RespectWorkingHours)
+                        : SlotEvaluationStatus.OutsideWorkingHours;
 
-                    case SlotEvaluationStatus.BufferConflict when context.Poll.MarkBufferOverlapAsMaybe:
-                        ifNeededTimestamps.Add(candidates[i].SubmitTimestamp);
-                        break;
+                    switch (status)
+                    {
+                        case SlotEvaluationStatus.Available:
+                            availableTimestamps.Add(candidate.SubmitTimestamp);
+                            break;
+
+                        case SlotEvaluationStatus.BufferConflict when context.MarkBufferOverlapAsMaybe:
+                            ifNeededTimestamps.Add(candidate.SubmitTimestamp);
+                            break;
+                    }
+                }
+            }
+            else
+            {
+                var evaluations = availabilityEngine.EvaluateCandidateSlots(
+                    candidates.Select(c => c.EvaluationSlot).ToList(),
+                    busyIntervals,
+                    context.Settings,
+                    context.RespectWorkingHours);
+
+                for (var i = 0; i < evaluations.Count; i++)
+                {
+                    switch (evaluations[i].Status)
+                    {
+                        case SlotEvaluationStatus.Available:
+                            availableTimestamps.Add(candidates[i].SubmitTimestamp);
+                            break;
+
+                        case SlotEvaluationStatus.BufferConflict when context.MarkBufferOverlapAsMaybe:
+                            ifNeededTimestamps.Add(candidates[i].SubmitTimestamp);
+                            break;
+                    }
                 }
             }
 
@@ -142,16 +167,16 @@ public sealed class TimefulConnector(
 
             if (!isSessionMode &&
                 TryExtractPreviousGuestName(context.Poll.ExternalResponseId, out var previousGuestName) &&
-                !string.Equals(previousGuestName, context.Poll.ParticipantName, StringComparison.Ordinal))
+                !string.Equals(previousGuestName, context.ParticipantName, StringComparison.Ordinal))
             {
-                await RenameGuestAsync(targetEventId, previousGuestName, context.Poll.ParticipantName, ct);
+                await RenameGuestAsync(targetEventId, previousGuestName, context.ParticipantName, ct);
             }
 
             await SubmitResponseAsync(
                 targetEventId,
                 isSessionMode,
-                context.Poll.ParticipantName,
-                context.Poll.ParticipantEmail,
+                context.ParticipantName,
+                context.ParticipantEmail,
                 availableTimestamps,
                 ifNeededTimestamps,
                 sessionCookie,
@@ -159,10 +184,10 @@ public sealed class TimefulConnector(
 
             var responseId = isSessionMode
                 ? SessionResponseId
-                : $"{GuestResponseIdPrefix}{context.Poll.ParticipantName}";
+                : $"{GuestResponseIdPrefix}{context.ParticipantName}";
 
             return PollSyncResult.Success(
-                evaluated: evaluations.Count,
+                evaluated: candidates.Count,
                 available: availableTimestamps.Count,
                 maybe: ifNeededTimestamps.Count,
                 title: eventData.Name,
@@ -205,7 +230,8 @@ public sealed class TimefulConnector(
     internal static IReadOnlyList<TimefulCandidate> BuildCandidates(
         TimefulEvent ev,
         UserSettings settings,
-        bool respectWorkingHours)
+        bool respectWorkingHours,
+        IAvailabilityEngine? availabilityEngine = null)
     {
         var incrementMinutes = ev.TimeIncrement is > 0 and <= 240 ? ev.TimeIncrement.Value : 15;
         var slotDuration = Duration.FromMinutes(incrementMinutes);
@@ -219,8 +245,8 @@ public sealed class TimefulConnector(
                 return [];
             }
 
+            var engine = availabilityEngine ?? new AvailabilityEngine();
             var hostZone = DateTimeZoneProviders.Tzdb.GetZoneOrNull(settings.TimeZoneId) ?? DateTimeZone.Utc;
-            var windowsByDay = BuildWindowLookup(settings.WeeklyWindows);
 
             foreach (var rawDate in ev.Dates)
             {
@@ -231,20 +257,36 @@ public sealed class TimefulConnector(
 
                 // Timeful stores daysOnly dates as UTC midnight (YYYY-MM-DDT00:00:00Z).
                 var localDate = submitInstant.InUtc().Date;
-                var (startTime, endTime) = respectWorkingHours && windowsByDay.TryGetValue(localDate.DayOfWeek, out var window)
-                    ? window
-                    : (new LocalTime(9, 0), new LocalTime(17, 0));
+                Interval span;
+                if (respectWorkingHours)
+                {
+                    var dayWindows = engine.GetWorkingIntervalsForLocalDate(localDate, hostZone, settings.WeeklyWindows);
+                    if (dayWindows.Count > 0)
+                    {
+                        span = new Interval(dayWindows.Min(w => w.Start), dayWindows.Max(w => w.End));
+                    }
+                    else
+                    {
+                        var fallbackStart = hostZone.AtLeniently(localDate + new LocalTime(9, 0)).ToInstant();
+                        var fallbackEnd = hostZone.AtLeniently(localDate + new LocalTime(17, 0)).ToInstant();
+                        span = new Interval(fallbackStart, fallbackEnd);
+                    }
+                }
+                else
+                {
+                    var fallbackStart = hostZone.AtLeniently(localDate + new LocalTime(9, 0)).ToInstant();
+                    var fallbackEnd = hostZone.AtLeniently(localDate + new LocalTime(17, 0)).ToInstant();
+                    span = new Interval(fallbackStart, fallbackEnd);
+                }
 
-                var evalStart = hostZone.AtLeniently(localDate + startTime).ToInstant();
-                var evalEnd = hostZone.AtLeniently(localDate + endTime).ToInstant();
-                if (evalEnd <= evalStart)
+                if (span.Duration <= Duration.Zero)
                 {
                     continue;
                 }
 
                 candidatesBySubmitTimestamp.TryAdd(
                     submitInstant,
-                    new TimefulCandidate(new Interval(evalStart, evalEnd), submitInstant));
+                    new TimefulCandidate(span, submitInstant, localDate));
             }
         }
         else if (ev.HasSpecificTimes == true && ev.Times is { Count: > 0 })
@@ -504,28 +546,6 @@ public sealed class TimefulConnector(
         return true;
     }
 
-    private static Dictionary<IsoDayOfWeek, (LocalTime Start, LocalTime End)> BuildWindowLookup(
-        IEnumerable<DailyWorkingWindow> windows)
-    {
-        var lookup = new Dictionary<IsoDayOfWeek, (LocalTime, LocalTime)>();
-        foreach (var w in windows)
-        {
-            if (!w.Enabled)
-            {
-                continue;
-            }
-
-            var start = WorkingTimePattern.Parse(w.StartTime);
-            var end = WorkingTimePattern.Parse(w.EndTime);
-            if (start.Success && end.Success && end.Value > start.Value)
-            {
-                lookup[w.DayOfWeek] = (start.Value, end.Value);
-            }
-        }
-
-        return lookup;
-    }
-
     private static bool TryParseInstant(string? value, out Instant instant)
     {
         instant = default;
@@ -611,7 +631,10 @@ public sealed class TimefulConnector(
 
     private static string Truncate(string s, int max) => s.Length <= max ? s : s[..max] + "...";
 
-    internal readonly record struct TimefulCandidate(Interval EvaluationSlot, Instant SubmitTimestamp);
+    internal readonly record struct TimefulCandidate(
+        Interval EvaluationSlot,
+        Instant SubmitTimestamp,
+        LocalDate? WholeDayDate = null);
 
     internal sealed class TimefulEvent
     {

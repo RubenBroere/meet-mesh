@@ -12,4 +12,7 @@
     <PackageReference Include="Google.Apis.Calendar.v3" />
     <PackageReference Include="Ical.Net" />
   </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="MeetMesh.Core.Tests" />
+  </ItemGroup>
 </Project>

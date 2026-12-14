@@ -1,4 +1,5 @@
 using MeetMesh.Core.Calendar;
+using MeetMesh.Core.Entities;
 using MeetMesh.Core.Security;
 using NodaTime;
 using Xunit;
@@ -95,5 +96,60 @@ public sealed class IcsCalendarParserTests
     public void NormalizeCalendarFeedUrl_ConvertsWebcalToHttps(string input, string expected)
     {
         Assert.Equal(expected, OutboundUrlValidator.NormalizeCalendarFeedUrl(input));
+    }
+
+    [Fact]
+    public void ParseBusyIntervals_AppliesIncludeExcludeRegexFieldScopeAndIgnoreAllDay()
+    {
+        const string ics = """
+            BEGIN:VCALENDAR
+            VERSION:2.0
+            PRODID:-//MeetMesh//Test//EN
+            BEGIN:VEVENT
+            UID:e1@meetmesh
+            DTSTART:20261214T100000Z
+            DTEND:20261214T110000Z
+            SUMMARY:Team Sync
+            DESCRIPTION:Mandatory for Ruben
+            LOCATION:Room A
+            END:VEVENT
+            BEGIN:VEVENT
+            UID:e2@meetmesh
+            DTSTART:20261214T120000Z
+            DTEND:20261214T130000Z
+            SUMMARY:Optional Team Sync
+            DESCRIPTION:Optional for Ruben
+            END:VEVENT
+            BEGIN:VEVENT
+            UID:e3@meetmesh
+            DTSTART:20261214T140000Z
+            DTEND:20261214T150000Z
+            SUMMARY:Other Meeting
+            DESCRIPTION:Alice only
+            END:VEVENT
+            BEGIN:VEVENT
+            UID:e4@meetmesh
+            DTSTART;VALUE=DATE:20261215
+            DTEND;VALUE=DATE:20261216
+            SUMMARY:Ruben WFH All Day
+            END:VEVENT
+            END:VCALENDAR
+            """;
+
+        var window = new Interval(
+            Instant.FromUtc(2026, 12, 14, 0, 0),
+            Instant.FromUtc(2026, 12, 16, 0, 0));
+
+        // SummaryOnly with Include="Ruben" only matches e4 (all-day) unless ignored
+        var summaryFilter = new CalendarEventFilter("Ruben", null, CalendarEventFilterFields.SummaryOnly, ignoreAllDayEvents: true);
+        var parsedSummary = IcsCalendarParser.ParseBusyIntervals(ics, window, "UTC", summaryFilter);
+        Assert.Empty(parsedSummary.BusyIntervals);
+
+        // SummaryDescriptionLocation with Include="Ruben", Exclude="Optional", IgnoreAllDay=true -> matches only e1!
+        var fullFilter = new CalendarEventFilter("Ruben", "Optional", CalendarEventFilterFields.SummaryDescriptionLocation, ignoreAllDayEvents: true);
+        var parsedFull = IcsCalendarParser.ParseBusyIntervals(ics, window, "UTC", fullFilter);
+        Assert.Single(parsedFull.BusyIntervals);
+        Assert.Equal(Instant.FromUtc(2026, 12, 14, 10, 0), parsedFull.BusyIntervals[0].Start);
+        Assert.Equal(Instant.FromUtc(2026, 12, 14, 11, 0), parsedFull.BusyIntervals[0].End);
     }
 }
