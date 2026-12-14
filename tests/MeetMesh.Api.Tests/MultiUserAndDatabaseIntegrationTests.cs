@@ -17,8 +17,8 @@ using Xunit;
 
 namespace MeetMesh.Api.Tests;
 
+[Collection(ApiIntegrationCollection.Name)]
 public sealed class MultiUserAndDatabaseIntegrationTests(MeetMeshWebApplicationFactory factory)
-    : IClassFixture<MeetMeshWebApplicationFactory>
 {
     private static readonly JsonSerializerOptions JsonOpts = new() { PropertyNameCaseInsensitive = true };
 

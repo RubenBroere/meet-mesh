@@ -1,9 +1,11 @@
 using System.Net;
+using System.Reflection;
 using System.Text.Json.Serialization;
 using System.Threading.RateLimiting;
 using Hangfire;
 using MeetMesh.Api.Auth;
 using MeetMesh.Api.Endpoints;
+using MeetMesh.Api.OpenApi;
 using MeetMesh.Core;
 using MeetMesh.Core.Data;
 using MeetMesh.Core.Options;
@@ -19,7 +21,24 @@ using Npgsql;
 
 var builder = WebApplication.CreateBuilder(args);
 
-var isDevOrTest = builder.Environment.IsDevelopment() || builder.Environment.IsEnvironment("Testing");
+var isOpenApiBuildGen = string.Equals(
+    Assembly.GetEntryAssembly()?.GetName().Name,
+    "GetDocument.Insider",
+    StringComparison.Ordinal);
+
+if (isOpenApiBuildGen && string.IsNullOrWhiteSpace(builder.Configuration.GetConnectionString("DefaultConnection")))
+{
+    builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
+    {
+        ["ConnectionStrings:DefaultConnection"] = "Host=localhost;Port=5432;Database=meetmesh_openapi;Username=meetmesh;Password=meetmesh",
+        ["Keycloak:Authority"] = "http://localhost:8081/realms/meetmesh",
+        ["Keycloak:ClientSecret"] = "meetmesh-dev-secret",
+        ["Keycloak:RequireHttpsMetadata"] = "false",
+        ["MeetMesh:PublicBaseUrl"] = "http://localhost:5000"
+    });
+}
+
+var isDevOrTest = builder.Environment.IsDevelopment() || builder.Environment.IsEnvironment("Testing") || isOpenApiBuildGen;
 
 builder.Services.ConfigureHttpJsonOptions(options =>
 {
@@ -28,6 +47,11 @@ builder.Services.ConfigureHttpJsonOptions(options =>
 });
 
 builder.Services.AddProblemDetails();
+
+if (builder.Environment.IsDevelopment() || isOpenApiBuildGen)
+{
+    builder.Services.AddMeetMeshOpenApi();
+}
 
 var meetMeshConfig = builder.Configuration.GetSection(MeetMeshOptions.SectionName).Get<MeetMeshOptions>()
     ?? new MeetMeshOptions();
@@ -161,9 +185,10 @@ builder.Services.AddRateLimiter(options =>
                 }));
 });
 
-builder.Services.AddMeetMeshCore(builder.Configuration);
+builder.Services.AddMeetMeshCore(builder.Configuration, persistDataProtectionKeysToDb: !isOpenApiBuildGen);
 
-var enableHangfireServer = builder.Configuration.GetValue<bool?>("MeetMesh:EnableHangfireServer") ?? true;
+var enableHangfireServer = !isOpenApiBuildGen &&
+                           (builder.Configuration.GetValue<bool?>("MeetMesh:EnableHangfireServer") ?? true);
 builder.Services.AddMeetMeshSyncWorker(builder.Configuration, enableHangfireServer);
 
 builder.Services.AddMeetMeshKeycloakAuth(builder.Configuration, builder.Environment);
@@ -227,12 +252,15 @@ if (!isDevOrTest)
 
 app.UseMiddleware<SecurityHeadersMiddleware>();
 
-// Auto-apply EF Core migrations on startup guarded by a PostgreSQL advisory lock
-await app.Services.ApplyMigrationsWithAdvisoryLockAsync();
-
-if (enableHangfireServer)
+if (!isOpenApiBuildGen)
 {
-    app.Services.RegisterMeetMeshRecurringJobs(app.Configuration);
+    // Auto-apply EF Core migrations on startup guarded by a PostgreSQL advisory lock
+    await app.Services.ApplyMigrationsWithAdvisoryLockAsync();
+
+    if (enableHangfireServer)
+    {
+        app.Services.RegisterMeetMeshRecurringJobs(app.Configuration);
+    }
 }
 
 app.UseDefaultFiles();
@@ -244,13 +272,21 @@ app.UseAuthorization();
 app.UseMiddleware<CsrfProtectionMiddleware>();
 app.UseAntiforgery();
 
-var keycloakOpts = app.Services.GetRequiredService<IOptions<KeycloakOptions>>();
-app.UseHangfireDashboard("/hangfire", new DashboardOptions
+if (!isOpenApiBuildGen)
 {
-    Authorization = [new HangfireAdminAuthorizationFilter(keycloakOpts)],
-    DashboardTitle = "MeetMesh Sync Queue",
-    IgnoreAntiforgeryToken = false
-});
+    var keycloakOpts = app.Services.GetRequiredService<IOptions<KeycloakOptions>>();
+    app.UseHangfireDashboard("/hangfire", new DashboardOptions
+    {
+        Authorization = [new HangfireAdminAuthorizationFilter(keycloakOpts)],
+        DashboardTitle = "MeetMesh Sync Queue",
+        IgnoreAntiforgeryToken = false
+    });
+}
+
+if (app.Environment.IsDevelopment() || isOpenApiBuildGen)
+{
+    app.MapMeetMeshDevApiDocs(includeScalarUi: app.Environment.IsDevelopment());
+}
 
 app.MapHealthChecks("/health").AllowAnonymous();
 app.MapAuthEndpoints();
@@ -264,7 +300,9 @@ app.MapSettingsEndpoints();
 app.Map("/api/{**slug}", () => Results.Problem(
     statusCode: StatusCodes.Status404NotFound,
     title: "Not Found",
-    detail: "The requested API endpoint does not exist.")).AllowAnonymous();
+    detail: "The requested API endpoint does not exist."))
+    .AllowAnonymous()
+    .ExcludeFromDescription();
 
 app.MapFallbackToFile("index.html");
 

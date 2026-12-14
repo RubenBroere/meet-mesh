@@ -16,17 +16,19 @@ public static class SettingsEndpoints
     private const int MaxFailureWebhookUrlLength = 2048;
 
     public sealed record UpdateSettingsRequest(
-        string? TimeZoneId,
+        string TimeZoneId,
         int BufferBeforeMinutes,
         int BufferAfterMinutes,
-        List<DailyWorkingWindow>? WeeklyWindows,
+        List<DailyWorkingWindow> WeeklyWindows,
         string? FailureWebhookUrl);
 
-    public sealed record TestWebhookRequest(string? WebhookUrl);
+    public sealed record TestWebhookRequest(string? WebhookUrl = null);
 
     public static IEndpointRouteBuilder MapSettingsEndpoints(this IEndpointRouteBuilder app)
     {
-        var group = app.MapGroup("/api/settings").RequireAuthorization();
+        var group = app.MapGroup("/api/settings")
+            .RequireAuthorization()
+            .WithTags("Settings");
 
         group.MapGet("", async (
             ClaimsPrincipal principal,
@@ -37,16 +39,17 @@ public static class SettingsEndpoints
             var user = await principal.GetRequiredCurrentUserAsync(db, clock, ct);
             var settings = user.Settings ?? new UserSettings { UserId = user.Id };
 
-            return Results.Ok(new
-            {
-                timeZoneId = settings.TimeZoneId,
-                bufferBeforeMinutes = settings.BufferBeforeMinutes,
-                bufferAfterMinutes = settings.BufferAfterMinutes,
-                weeklyWindows = settings.WeeklyWindows,
-                failureWebhookUrl = settings.FailureWebhookUrl,
-                updatedAt = settings.UpdatedAt
-            });
-        });
+            return Results.Ok(new UserSettingsDto(
+                settings.TimeZoneId,
+                settings.BufferBeforeMinutes,
+                settings.BufferAfterMinutes,
+                settings.WeeklyWindows,
+                settings.FailureWebhookUrl,
+                settings.UpdatedAt));
+        })
+        .WithName("getSettings")
+        .WithSummary("Gets the current user's timezone, working hours, buffers, and failure webhook settings.")
+        .Produces<UserSettingsDto>(StatusCodes.Status200OK);
 
         group.MapPut("", async (
             UpdateSettingsRequest request,
@@ -61,22 +64,22 @@ public static class SettingsEndpoints
                 request.TimeZoneId.Length > 100 ||
                 DateTimeZoneProviders.Tzdb.GetZoneOrNull(request.TimeZoneId) is null)
             {
-                return Results.BadRequest(new { error = $"Invalid IANA timezone ID '{request.TimeZoneId}'." });
+                return Results.BadRequest(new ApiErrorResponse($"Invalid IANA timezone ID '{request.TimeZoneId}'."));
             }
 
             if (request.BufferBeforeMinutes is < 0 or > 180 || request.BufferAfterMinutes is < 0 or > 180)
             {
-                return Results.BadRequest(new { error = "Buffer minutes must be between 0 and 180." });
+                return Results.BadRequest(new ApiErrorResponse("Buffer minutes must be between 0 and 180."));
             }
 
             if (request.WeeklyWindows is { Count: > MaxWeeklyWindowsCount })
             {
-                return Results.BadRequest(new { error = $"At most {MaxWeeklyWindowsCount} working-hours entries are allowed." });
+                return Results.BadRequest(new ApiErrorResponse($"At most {MaxWeeklyWindowsCount} working-hours entries are allowed."));
             }
 
             if (!AvailabilityEngine.ValidateWeeklyWindows(request.WeeklyWindows, out var windowsError))
             {
-                return Results.BadRequest(new { error = windowsError });
+                return Results.BadRequest(new ApiErrorResponse(windowsError ?? "Invalid weekly working windows."));
             }
 
             var webhookUrl = string.IsNullOrWhiteSpace(request.FailureWebhookUrl)
@@ -85,13 +88,13 @@ public static class SettingsEndpoints
 
             if (webhookUrl is { Length: > MaxFailureWebhookUrlLength })
             {
-                return Results.BadRequest(new { error = $"Failure webhook URL must be {MaxFailureWebhookUrlLength} characters or fewer." });
+                return Results.BadRequest(new ApiErrorResponse($"Failure webhook URL must be {MaxFailureWebhookUrlLength} characters or fewer."));
             }
 
             var (webhookValid, webhookError) = await webhookNotifier.ValidateWebhookUrlAsync(webhookUrl, ct);
             if (!webhookValid)
             {
-                return Results.BadRequest(new { error = webhookError });
+                return Results.BadRequest(new ApiErrorResponse(webhookError ?? "Invalid failure webhook URL."));
             }
 
             var user = await principal.GetRequiredCurrentUserAsync(db, clock, ct);
@@ -132,17 +135,19 @@ public static class SettingsEndpoints
             var resyncedCount = await EndpointHelpers.EnqueueActivePollsAsync(
                 db, backgroundJobs, clock, user.Id, ct: ct);
 
-            return Results.Ok(new
-            {
-                timeZoneId = settings.TimeZoneId,
-                bufferBeforeMinutes = settings.BufferBeforeMinutes,
-                bufferAfterMinutes = settings.BufferAfterMinutes,
-                weeklyWindows = settings.WeeklyWindows,
-                failureWebhookUrl = settings.FailureWebhookUrl,
-                updatedAt = settings.UpdatedAt,
-                resyncedPolls = resyncedCount
-            });
-        });
+            return Results.Ok(new UpdateSettingsResponse(
+                settings.TimeZoneId,
+                settings.BufferBeforeMinutes,
+                settings.BufferAfterMinutes,
+                settings.WeeklyWindows,
+                settings.FailureWebhookUrl,
+                settings.UpdatedAt,
+                resyncedCount));
+        })
+        .WithName("updateSettings")
+        .WithSummary("Updates working hours, buffers, timezone, and failure webhook settings, and re-syncs active polls.")
+        .Produces<UpdateSettingsResponse>(StatusCodes.Status200OK)
+        .Produces<ApiErrorResponse>(StatusCodes.Status400BadRequest);
 
         group.MapPost("/webhook/test", async (
             TestWebhookRequest? request,
@@ -159,19 +164,24 @@ public static class SettingsEndpoints
 
             if (string.IsNullOrWhiteSpace(targetUrl))
             {
-                return Results.BadRequest(new { error = "Provide or save a failure notification webhook URL first." });
+                return Results.BadRequest(new ApiErrorResponse("Provide or save a failure notification webhook URL first."));
             }
 
             if (targetUrl.Length > MaxFailureWebhookUrlLength)
             {
-                return Results.BadRequest(new { error = $"Webhook URL must be {MaxFailureWebhookUrlLength} characters or fewer." });
+                return Results.BadRequest(new ApiErrorResponse($"Webhook URL must be {MaxFailureWebhookUrlLength} characters or fewer."));
             }
 
             var (success, message) = await webhookNotifier.SendTestNotificationAsync(targetUrl, user.Email, ct);
             return success
-                ? Results.Ok(new { success = true, message })
-                : Results.BadRequest(new { success = false, error = message });
-        }).RequireRateLimiting("expensive");
+                ? Results.Ok(new TestWebhookResponse(true, message))
+                : Results.BadRequest(new TestWebhookErrorResponse(false, message));
+        })
+        .RequireRateLimiting("expensive")
+        .WithName("testWebhook")
+        .WithSummary("Sends a test failure alert payload to the provided or saved webhook URL.")
+        .Produces<TestWebhookResponse>(StatusCodes.Status200OK)
+        .Produces<TestWebhookErrorResponse>(StatusCodes.Status400BadRequest);
 
         return app;
     }

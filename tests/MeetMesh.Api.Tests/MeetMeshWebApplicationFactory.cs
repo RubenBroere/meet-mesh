@@ -17,6 +17,12 @@ using Xunit;
 
 namespace MeetMesh.Api.Tests;
 
+[CollectionDefinition(Name)]
+public sealed class ApiIntegrationCollection : ICollectionFixture<MeetMeshWebApplicationFactory>
+{
+    public const string Name = "ApiIntegration";
+}
+
 public sealed class MeetMeshWebApplicationFactory : WebApplicationFactory<Program>, IAsyncLifetime
 {
     private readonly PostgreSqlContainer _postgres = new PostgreSqlBuilder("postgres:17-alpine")

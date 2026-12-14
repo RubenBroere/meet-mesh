@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import {
   Calendar,
   CheckCircle2,
@@ -9,7 +10,14 @@ import {
   Unplug,
   X,
 } from 'lucide-react';
-import { api } from '../../api';
+import { invalidateCalendarsAndPolls } from '../../api/queryClient';
+import {
+  useDisconnectCalendar,
+  useRefreshCalendars,
+  useRenewWatches,
+  useUpdateCalendarSelection,
+  useUpdateGoogleCalendarFilter,
+} from '../../generated/endpoints/calendars/calendars';
 import type {
   CalendarConnectionSummary,
   CalendarFilterConfig,
@@ -28,15 +36,19 @@ interface Props {
   summary: CalendarConnectionSummary | null;
   oauthError: string | null;
   onDismissOAuthError: () => void;
-  onChanged: () => Promise<void>;
 }
 
 export function GoogleCalendarsSection({
   summary,
   oauthError,
   onDismissOAuthError,
-  onChanged,
 }: Props) {
+  const queryClient = useQueryClient();
+  const refreshCalendarsMutation = useRefreshCalendars();
+  const updateSelectionMutation = useUpdateCalendarSelection();
+  const renewWatchesMutation = useRenewWatches();
+  const disconnectCalendarMutation = useDisconnectCalendar();
+  const updateFilterMutation = useUpdateGoogleCalendarFilter();
   const [selectedIds, setSelectedIds] = useState<string[] | null>(null);
   const [busyAction, setBusyAction] = useState<GoogleBusyAction>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -72,9 +84,9 @@ export function GoogleCalendarsSection({
     setError(null);
     setMessage(null);
     try {
-      await api.refreshCalendars();
+      await refreshCalendarsMutation.mutateAsync();
       setSelectedIds(null);
-      await onChanged();
+      await invalidateCalendarsAndPolls(queryClient);
       setMessage('Refreshed calendar list from Google.');
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Failed to refresh calendars.');
@@ -88,9 +100,11 @@ export function GoogleCalendarsSection({
     setError(null);
     setMessage(null);
     try {
-      await api.updateCalendarSelection(effectiveSelected);
+      await updateSelectionMutation.mutateAsync({
+        data: { enabledCalendarIds: effectiveSelected },
+      });
       setSelectedIds(null);
-      await onChanged();
+      await invalidateCalendarsAndPolls(queryClient);
       setMessage('Monitored Google calendars saved and active polls queued for re-sync.');
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Failed to update calendars.');
@@ -104,8 +118,8 @@ export function GoogleCalendarsSection({
     setError(null);
     setMessage(null);
     try {
-      const res = await api.renewWatches();
-      await onChanged();
+      const res = await renewWatchesMutation.mutateAsync();
+      await invalidateCalendarsAndPolls(queryClient);
       setMessage(`Renewed ${res.renewed} Google Calendar push watch channel(s).`);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Failed to renew watches.');
@@ -119,10 +133,10 @@ export function GoogleCalendarsSection({
     setError(null);
     setMessage(null);
     try {
-      await api.disconnectCalendar();
+      await disconnectCalendarMutation.mutateAsync();
       setSelectedIds(null);
       setConfirmDisconnectOpen(false);
-      await onChanged();
+      await invalidateCalendarsAndPolls(queryClient);
       setMessage('Google Calendar disconnected.');
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Failed to disconnect.');
@@ -154,15 +168,18 @@ export function GoogleCalendarsSection({
     setError(null);
     setMessage(null);
     try {
-      await api.updateGoogleCalendarFilter(calId, {
-        includeEventRegex: googleFilterDraft.includeEventRegex?.trim() || null,
-        excludeEventRegex: googleFilterDraft.excludeEventRegex?.trim() || null,
-        eventFilterFields: googleFilterDraft.eventFilterFields,
-        ignoreAllDayEvents: googleFilterDraft.ignoreAllDayEvents,
+      await updateFilterMutation.mutateAsync({
+        id: calId,
+        data: {
+          includeEventRegex: googleFilterDraft.includeEventRegex?.trim() || null,
+          excludeEventRegex: googleFilterDraft.excludeEventRegex?.trim() || null,
+          eventFilterFields: googleFilterDraft.eventFilterFields,
+          ignoreAllDayEvents: googleFilterDraft.ignoreAllDayEvents,
+        },
       });
       setEditingGoogleFilterId(null);
       setGoogleFilterDraft(null);
-      await onChanged();
+      await invalidateCalendarsAndPolls(queryClient);
       setMessage('Global calendar event filter saved and active polls queued for re-sync.');
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Failed to save calendar filter.');

@@ -37,6 +37,11 @@
     <!-- Health Checks -->
     <PackageVersion Include="AspNetCore.HealthChecks.NpgSql" Version="9.0.0" />
 
+    <!-- Dev-only OpenAPI & Interactive API Docs -->
+    <PackageVersion Include="Microsoft.AspNetCore.OpenApi" Version="10.0.16" />
+    <PackageVersion Include="Microsoft.Extensions.ApiDescription.Server" Version="10.0.16" />
+    <PackageVersion Include="Scalar.AspNetCore" Version="3.5.0" />
+
     <!-- Testing -->
     <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="18.13.0" />
     <PackageVersion Include="xunit" Version="2.9.3" />

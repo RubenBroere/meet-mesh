@@ -1,7 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 import { RefreshCw } from 'lucide-react';
-import { api } from '../../api';
-import type { PollAttemptSummaryDto } from '../../types';
+import { useGetPollAttempts } from '../../generated/endpoints/polls/polls';
 
 interface Props {
   pollId: string;
@@ -9,37 +8,22 @@ interface Props {
 }
 
 export function PollHistoryDrawer({ pollId, pollUpdatedAt }: Props) {
-  const [attempts, setAttempts] = useState<PollAttemptSummaryDto[] | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [reloadTick, setReloadTick] = useState(0);
+  const attemptsQuery = useGetPollAttempts(pollId);
 
   useEffect(() => {
-    const controller = new AbortController();
-    api
-      .getPollAttempts(pollId, controller.signal)
-      .then((data) => {
-        if (!controller.signal.aborted) {
-          setAttempts(data);
-          setError(null);
-          setLoading(false);
-        }
-      })
-      .catch((err) => {
-        if (!controller.signal.aborted) {
-          setError(err instanceof Error ? err.message : 'Failed to load sync history.');
-          setLoading(false);
-        }
-      });
+    void attemptsQuery.refetch();
+    // Refetch sync history whenever the parent poll updates
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pollUpdatedAt]);
 
-    return () => controller.abort();
-  }, [pollId, pollUpdatedAt, reloadTick]);
-
-  const handleRetry = () => {
-    setLoading(true);
-    setError(null);
-    setReloadTick((t) => t + 1);
-  };
+  const attempts = attemptsQuery.data ?? null;
+  const rawError: unknown = attemptsQuery.error;
+  const error =
+    rawError instanceof Error
+      ? rawError.message
+      : rawError
+        ? 'Failed to load sync history.'
+        : null;
 
   return (
     <div className="mt-3 border-t border-slate-800 pt-3">
@@ -47,7 +31,7 @@ export function PollHistoryDrawer({ pollId, pollUpdatedAt }: Props) {
         Recent Sync Attempts
       </h4>
 
-      {loading && attempts === null ? (
+      {attemptsQuery.isPending && attempts === null ? (
         <p role="status" className="text-xs text-slate-400">
           Loading sync history…
         </p>
@@ -56,7 +40,7 @@ export function PollHistoryDrawer({ pollId, pollUpdatedAt }: Props) {
           <span>{error}</span>
           <button
             type="button"
-            onClick={handleRetry}
+            onClick={() => void attemptsQuery.refetch()}
             className="inline-flex items-center gap-1 rounded border border-rose-500/30 bg-rose-950/40 px-2 py-1 text-xs text-rose-200 hover:bg-rose-900/40"
           >
             <RefreshCw className="h-3 w-3" aria-hidden="true" />

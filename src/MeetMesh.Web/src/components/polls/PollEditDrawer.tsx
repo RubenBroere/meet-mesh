@@ -1,7 +1,7 @@
 import { useId, useState } from 'react';
 import { KeyRound, Save } from 'lucide-react';
-import { api } from '../../api';
-import type { PollGroupDto, SyncedPollDto } from '../../types';
+import { useUpdatePoll } from '../../generated/endpoints/polls/polls';
+import type { PollGroupDto, SyncedPollDto, UpdatePollRequest } from '../../types';
 import { supportsBufferOverlapAsMaybe } from '../../utils/pollUrl';
 
 interface OriginalOverrideSnapshot {
@@ -54,6 +54,7 @@ export function PollEditDrawer({
   onCancel,
   onSaved,
 }: Props) {
+  const updatePollMutation = useUpdatePoll();
   const [originalSnapshot] = useState<OriginalOverrideSnapshot>(() => buildInitialSnapshot(poll));
   const [draft, setDraft] = useState<PollEditDraft>(() => ({
     ...buildInitialSnapshot(poll),
@@ -126,7 +127,7 @@ export function PollEditDrawer({
     try {
       const nextGroupId = draft.pollGroupId;
       const isGroupedAfter = nextGroupId !== '';
-      const payload: Parameters<typeof api.updatePoll>[1] = {};
+      const payload: UpdatePollRequest = {};
 
       if (groupChanged) {
         if (nextGroupId === '') {
@@ -174,7 +175,7 @@ export function PollEditDrawer({
         }
       }
 
-      await api.updatePoll(poll.id, payload);
+      await updatePollMutation.mutateAsync({ id: poll.id, data: payload });
       await onSaved();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to update poll.');

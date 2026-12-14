@@ -21,7 +21,7 @@ public static class PollGroupEndpoints
     private const int MaxBulkAssignPollsCount = 200;
 
     public sealed record UpsertPollGroupRequest(
-        string? Name,
+        string Name,
         string? Description,
         bool UseCustomWorkingHours,
         List<DailyWorkingWindow>? WeeklyWindows,
@@ -32,10 +32,10 @@ public static class PollGroupEndpoints
         string? ParticipantNameOverride,
         string? ParticipantEmailOverride,
         bool UseCustomCalendarSelection,
-        List<PollGroupCalendarRule>? CalendarRules);
+        List<PollGroupCalendarRule> CalendarRules);
 
     public sealed record AssignPollsToGroupRequest(
-        List<Guid>? PollIds,
+        List<Guid> PollIds,
         bool KeepPollOverrides = false);
 
     public sealed record PollGroupDto(
@@ -58,7 +58,9 @@ public static class PollGroupEndpoints
 
     public static IEndpointRouteBuilder MapPollGroupEndpoints(this IEndpointRouteBuilder app)
     {
-        var group = app.MapGroup("/api/poll-groups").RequireAuthorization();
+        var group = app.MapGroup("/api/poll-groups")
+            .RequireAuthorization()
+            .WithTags("PollGroups");
 
         group.MapGet("", async (
             ClaimsPrincipal principal,
@@ -78,8 +80,11 @@ public static class PollGroupEndpoints
                 })
                 .ToListAsync(ct);
 
-            return Results.Ok(groups.Select(x => ToDto(x.Group, x.PollCount)));
-        });
+            return Results.Ok(groups.Select(x => ToDto(x.Group, x.PollCount)).ToList());
+        })
+        .WithName("getPollGroups")
+        .WithSummary("Lists the current user's poll groups with active poll counts and rules.")
+        .Produces<List<PollGroupDto>>(StatusCodes.Status200OK);
 
         group.MapPost("", async (
             UpsertPollGroupRequest request,
@@ -95,7 +100,7 @@ public static class PollGroupEndpoints
             var (valid, error, normalized) = ValidateAndNormalize(request);
             if (!valid || normalized is null)
             {
-                return Results.BadRequest(new { error });
+                return Results.BadRequest(new ApiErrorResponse(error ?? "Invalid poll group request."));
             }
 
             var user = await principal.GetRequiredCurrentUserAsync(db, clock, ct);
@@ -107,7 +112,7 @@ public static class PollGroupEndpoints
 #pragma warning restore CA1311, CA1862
             if (duplicateName)
             {
-                return Results.Conflict(new { error = $"A poll group named '{normalized.Name}' already exists." });
+                return Results.Conflict(new ApiErrorResponse($"A poll group named '{normalized.Name}' already exists."));
             }
 
             var now = clock.GetCurrentInstant();
@@ -137,13 +142,18 @@ public static class PollGroupEndpoints
             }
             catch (DbUpdateException ex) when (EndpointHelpers.IsUniqueConstraintViolation(ex))
             {
-                return Results.Conflict(new { error = $"A poll group named '{normalized.Name}' already exists." });
+                return Results.Conflict(new ApiErrorResponse($"A poll group named '{normalized.Name}' already exists."));
             }
 
             await TrySyncWatchChannelsAsync(calendarProvider, user.Id, httpContext, options.Value, loggerFactory, ct);
 
             return Results.Created($"/api/poll-groups/{entity.Id}", ToDto(entity, 0));
-        });
+        })
+        .WithName("createPollGroup")
+        .WithSummary("Creates a new poll group with custom working hours, buffers, identity, or calendar rules.")
+        .Produces<PollGroupDto>(StatusCodes.Status201Created)
+        .Produces<ApiErrorResponse>(StatusCodes.Status400BadRequest)
+        .Produces<ApiErrorResponse>(StatusCodes.Status409Conflict);
 
         group.MapPut("/{id:guid}", async (
             Guid id,
@@ -161,7 +171,7 @@ public static class PollGroupEndpoints
             var (valid, error, normalized) = ValidateAndNormalize(request);
             if (!valid || normalized is null)
             {
-                return Results.BadRequest(new { error });
+                return Results.BadRequest(new ApiErrorResponse(error ?? "Invalid poll group request."));
             }
 
             var user = await principal.GetRequiredCurrentUserAsync(db, clock, ct);
@@ -179,7 +189,7 @@ public static class PollGroupEndpoints
 #pragma warning restore CA1311, CA1862
             if (duplicateName)
             {
-                return Results.Conflict(new { error = $"A poll group named '{normalized.Name}' already exists." });
+                return Results.Conflict(new ApiErrorResponse($"A poll group named '{normalized.Name}' already exists."));
             }
 
             entity.Name = normalized.Name;
@@ -202,7 +212,7 @@ public static class PollGroupEndpoints
             }
             catch (DbUpdateException ex) when (EndpointHelpers.IsUniqueConstraintViolation(ex))
             {
-                return Results.Conflict(new { error = $"A poll group named '{normalized.Name}' already exists." });
+                return Results.Conflict(new ApiErrorResponse($"A poll group named '{normalized.Name}' already exists."));
             }
 
             await TrySyncWatchChannelsAsync(calendarProvider, user.Id, httpContext, options.Value, loggerFactory, ct);
@@ -214,12 +224,14 @@ public static class PollGroupEndpoints
                 p => p.UserId == user.Id && p.PollGroupId == entity.Id && p.SyncStatus != PollSyncStatus.Archived,
                 ct);
 
-            return Results.Ok(new
-            {
-                group = ToDto(entity, pollCount),
-                resyncedPolls = resyncedCount
-            });
-        });
+            return Results.Ok(new UpdatePollGroupResponse(ToDto(entity, pollCount), resyncedCount));
+        })
+        .WithName("updatePollGroup")
+        .WithSummary("Updates a poll group, refreshes Google watch channels, and re-syncs member polls.")
+        .Produces<UpdatePollGroupResponse>(StatusCodes.Status200OK)
+        .Produces<ApiErrorResponse>(StatusCodes.Status400BadRequest)
+        .Produces(StatusCodes.Status404NotFound)
+        .Produces<ApiErrorResponse>(StatusCodes.Status409Conflict);
 
         group.MapDelete("/{id:guid}", async (
             Guid id,
@@ -270,7 +282,11 @@ public static class PollGroupEndpoints
             }
 
             return Results.NoContent();
-        });
+        })
+        .WithName("deletePollGroup")
+        .WithSummary("Deletes a poll group, detaches its polls back to global defaults, and re-syncs affected polls.")
+        .Produces(StatusCodes.Status204NoContent)
+        .Produces(StatusCodes.Status404NotFound);
 
         group.MapPost("/{id:guid}/polls", async (
             Guid id,
@@ -291,12 +307,12 @@ public static class PollGroupEndpoints
             var targetIds = (request.PollIds ?? []).Distinct().ToList();
             if (targetIds.Count > MaxBulkAssignPollsCount)
             {
-                return Results.BadRequest(new { error = $"At most {MaxBulkAssignPollsCount} polls can be assigned at once." });
+                return Results.BadRequest(new ApiErrorResponse($"At most {MaxBulkAssignPollsCount} polls can be assigned at once."));
             }
 
             if (targetIds.Count == 0)
             {
-                return Results.Ok(new { assigned = 0, resyncedPolls = 0 });
+                return Results.Ok(new AssignPollsToGroupResponse(0, 0));
             }
 
             var polls = await db.SyncedPolls
@@ -333,8 +349,13 @@ public static class PollGroupEndpoints
                 backgroundJobs.Enqueue<IPollSyncJob>(job => job.SyncPollAsync(pollId, CancellationToken.None));
             }
 
-            return Results.Ok(new { assigned = polls.Count, resyncedPolls = resyncIds.Count });
-        });
+            return Results.Ok(new AssignPollsToGroupResponse(polls.Count, resyncIds.Count));
+        })
+        .WithName("assignPollsToGroup")
+        .WithSummary("Bulk-assigns existing polls to a poll group and re-syncs affected polls.")
+        .Produces<AssignPollsToGroupResponse>(StatusCodes.Status200OK)
+        .Produces<ApiErrorResponse>(StatusCodes.Status400BadRequest)
+        .Produces(StatusCodes.Status404NotFound);
 
         return app;
     }

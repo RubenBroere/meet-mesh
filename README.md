@@ -1,114 +1,52 @@
 # MeetMesh
 
-**MeetMesh** is a multi-user scheduling and external poll auto-sync platform built with **.NET 10**, **PostgreSQL 17**, **Keycloak (OIDC)**, **Hangfire**, **NodaTime**, **Microsoft Playwright**, and **React + Tailwind CSS v4**.
+**MeetMesh** is a multi-user scheduling and external poll auto-sync platform built with **.NET 10**, **PostgreSQL 17**, **Keycloak**, **Hangfire**, and **React + TypeScript**.
 
-Connect your Google Calendars once, paste your **LettuceMeet**, **Datumprikker**, or **Timeful** invitation links, and MeetMesh automatically mirrors your availability whenever events are added, updated, or cancelled on your calendar.
+Connect your calendars once, paste your **LettuceMeet**, **Datumprikker**, or **Timeful** links, and MeetMesh keeps your poll availability mirrored automatically whenever your schedule changes.
 
----
+## Highlights
 
-## Features
+- **Multi-User Workspaces:** Keycloak OIDC sign-in with isolated per-user workspaces and role-gated `/hangfire` monitoring.
+- **Google Calendar & `.ics` Feeds:** Combine selectable Google Calendars (with real-time push webhooks) and subscribed `.ics` / `webcal://` feeds, with per-calendar regex and all-day filters.
+- **Poll Groups & Live Inheritance:** Group polls (e.g., *Work*, *Social*) with reusable working hours, buffers, participant identity, and calendar rules that propagate live.
+- **Automated Poll Syncing:** Full-mirror availability syncing for **LettuceMeet**, **Datumprikker**, and **Timeful** (including "If needed" buffer mapping and auto-archiving).
+- **Timezone-Accurate Availability:** `NodaTime` working-hours engine supporting IANA timezones, DST transitions, multiple daily windows, and overnight ranges.
+- **Failure Alerts & One-Click Retry:** Dashboard alert banners with manual retry and optional Discord/Slack/ntfy failure webhooks.
 
-- **Multi-User Authentication via Keycloak (OIDC):** Each host signs in with their own Keycloak account (Authorization Code + PKCE S256) and gets a strictly isolated workspace. The `/hangfire` job queue dashboard is restricted to users with the `meetmesh-admin` realm role.
-- **Selectable Google Calendars & Push Webhooks:** Connect your Google Calendar via OAuth 2.0 (`calendar.readonly` least-privilege scope) independently from Keycloak login, pick which calendars (`CalendarList`) count toward busy conflicts, apply per-calendar include/exclude regex filters, and receive per-calendar Google push notification watches (`/api/webhooks/google`) with automatic 12-hour watch renewal.
-- **Subscribed URL Calendars (iCal / `.ics` / `webcal://`):** Subscribe to any public or secret iCalendar feed (Outlook, Apple iCloud, Fastmail, Nextcloud, Google secret ICS) alongside or instead of Google Calendar, with per-feed regex and all-day event filters. Recurring events (`RRULE`), all-day events, and `TRANSP:TRANSPARENT` / `STATUS:CANCELLED` flags are parsed automatically via `Ical.Net`.
-- **Poll Groups & Live Inheritance:** Group polls by context (e.g., *Work*, *Social*, *Hobbies*) with custom multi-range or overnight weekly working hours, buffer overrides, participant identity overrides, and per-group calendar selection & regex rules that propagate live to member polls.
-- **NodaTime Availability Engine:** Evaluates candidate slots across IANA timezones (including DST transitions, multiple ranges per day, and overnight windows crossing midnight), buffer before/after windows, and configurable weekly working hours — with a per-poll **Respect working hours** toggle for evening/weekend social polls.
-- **Automated Poll Syncing (Hangfire + PostgreSQL):**
-  - **LettuceMeet:** Queries and submits availability directly via GraphQL (`HttpClient`), with optional encrypted per-poll session tokens.
-  - **Datumprikker:** Automates form submission in isolated headless Chromium contexts (`Microsoft.Playwright`, capped at 2 concurrent tabs) with optional **"If needed" (Maybe)** mapping for buffer-only overlaps.
-  - **Timeful (`timeful.app` / `schej.it`):** Queries and submits availability directly via REST (`HttpClient`) with native **"If needed"** mapping for buffer-only overlaps, guest rename handling, and optional encrypted per-poll session cookies.
-  - **Auto-Archiving:** Polls whose candidate dates have passed or that are marked finalized/closed automatically transition to `Archived`.
-- **Failure Alerts & One-Click Retry:** Surfaces DOM selector changes, GraphQL schema shifts, or anti-bot/CAPTCHA gates (`ActionRequired`) in a prominent dashboard alert banner with one-click **Retry Sync** and an optional SSRF-validated failure notification webhook (Discord, Slack, ntfy, or custom).
-- **Single-Container Production Build:** Multi-stage `Dockerfile` based on `mcr.microsoft.com/playwright/dotnet:v1.65.2-noble` bundling the Vite React SPA into `MeetMesh.Api/wwwroot` alongside the API and embedded Hangfire worker.
+## Quick Start
 
-> **Roadmap Status:** Phases **1, 2, 4, and 5** are implemented. **Phase 3** (public `/book/:slug` guest booking pages) is planned next; its PostgreSQL tables (`booking_links`, `bookings` with a `tstzrange` exclusion constraint preventing double-booking) and `NodaTime` slot-slicing engine are already in place.
-
----
-
-## Tech Stack
-
-| Layer | Technology |
-| --- | --- |
-| Backend API & Worker | .NET 10 (`net10.0`), ASP.NET Core Minimal APIs, Hangfire (`Hangfire.PostgreSql`) |
-| Database & Time | PostgreSQL 17, EF Core 10 (`Npgsql`), `NodaTime`, `btree_gist` |
-| Identity & Security | Keycloak 26 (OIDC), ASP.NET Core Data Protection (PostgreSQL key ring) |
-| Calendar & Connectors | `Google.Apis.Calendar.v3`, `Ical.Net` (RFC 5545 `.ics` feeds), `HttpClient` (LettuceMeet GraphQL & Timeful REST), `Microsoft.Playwright` `1.65.2` (Datumprikker) |
-| Frontend | React 19, TypeScript, Vite 6, Tailwind CSS v4 (`@tailwindcss/vite`), Lucide Icons |
-| Testing | xUnit, `Microsoft.AspNetCore.Mvc.Testing`, `Testcontainers.PostgreSql`, Vitest, React Testing Library, ESLint 9 |
-
----
-
-## Quick Start (Docker Compose)
-
-Run the full stack locally (MeetMesh single-container app + PostgreSQL 17 + pre-seeded Keycloak dev realm):
+Run the full stack locally (single-container app + PostgreSQL 17 + pre-seeded Keycloak dev realm):
 
 ```bash
 docker compose up --build
 ```
 
-> **Where is the frontend?** The React SPA (`src/MeetMesh.Web`) is built inside Stage 1 of `Dockerfile` and bundled into `MeetMesh.Api/wwwroot`, so the `app` container serves **both the frontend UI and the `/api` backend** together at **http://localhost:8080** — no separate frontend container is needed. Re-run with `--build` whenever you change frontend or backend code.
-
-Once started:
 1. Open **http://localhost:8080** and click **Sign in with Keycloak**.
-2. Sign in with one of the pre-seeded dev accounts:
-   - **`alice` / `alice`** — Admin (`meetmesh-admin` role, has access to `/hangfire`)
-   - **`bob` / `bob`** — Standard host user (isolated workspace, `/hangfire` returns `403 Forbidden`)
-3. Go to **Calendars** and either:
-   - Connect your **Google Calendar** via OAuth 2.0 (after setting `Google__ClientId` and `Google__ClientSecret`), **or**
-   - Subscribe to any **URL Calendar** (`https://...ics` or `webcal://...` feed from Outlook, iCloud, Fastmail, Nextcloud, or Google secret ICS).
-4. Go to **Synced Polls** and paste a LettuceMeet, Datumprikker, or Timeful link to start auto-syncing.
+2. Sign in with the pre-seeded dev account **`alice` / `alice`** (admin) or **`bob` / `bob`** (standard user).
+3. Connect **Google Calendar** or subscribe to an **`.ics` URL** under **Calendars**, then add a poll under **Synced Polls**.
 
-> Keycloak admin console is available locally at **http://localhost:8081** (`admin` / `admin`).
+## Local Development & Tests
 
----
-
-## Local Development (Without Building the Production Image)
-
-### Option A: VS Code Dev Container
-Open the repository in VS Code and choose **Reopen in Container**. `.devcontainer/docker-compose.yml` provisions `.NET 10` SDK, Node.js 24, Playwright Chromium dependencies, PostgreSQL 17, and Keycloak automatically.
-
-### Option B: Local SDKs + Docker Postgres & Keycloak
-Start PostgreSQL and Keycloak:
 ```bash
-docker compose up -d db keycloak
+docker compose up -d db keycloak              # Start PostgreSQL & Keycloak
+dotnet run --project src/MeetMesh.Api         # API + Hangfire + dev Scalar UI (/api-docs)
+cd src/MeetMesh.Web && npm install && npm run dev   # Vite SPA at http://localhost:5173
 ```
 
-Run the backend API + Hangfire server (in terminal 1):
 ```bash
-dotnet run --project src/MeetMesh.Api
-```
-
-Run the Vite frontend dev server with `/api` proxy (in terminal 2):
-```bash
-cd src/MeetMesh.Web
-npm install
-npm run dev
-```
-
-Open **http://localhost:5173**.
-
----
-
-## Running Tests
-
-Unit tests (`MeetMesh.Core.Tests`, `MeetMesh.SyncWorker.Tests`) and PostgreSQL 17 integration tests (`MeetMesh.Api.Tests`, using Testcontainers):
-
-```bash
-dotnet test MeetMesh.slnx -c Release
-```
-
-Frontend lint, typecheck, unit/component tests, and production bundle:
-
-```bash
+dotnet test MeetMesh.slnx -c Release          # Backend unit & Testcontainers integration tests
 cd src/MeetMesh.Web && npm run lint && npm run typecheck && npm test && npm run build
 ```
 
----
+See [Local Development & Codegen](docs/local-development.md) for Dev Container setup, dev-only Scalar API docs, and Orval C# → TypeScript regeneration (`npm run generate:api`).
 
 ## Documentation
 
-- [Architecture & Data Model](docs/architecture.md) — Solution structure, database schema, `tstzrange` exclusion constraint, `NodaTime` engine, and Hangfire queues.
-- [Authentication & Google Calendar Setup](docs/authentication-and-google-setup.md) — Production Keycloak OIDC setup, Hangfire RBAC, Google Cloud OAuth 2.0 credentials, and push webhooks.
-- [Poll Connectors (LettuceMeet, Datumprikker & Timeful)](docs/poll-connectors.md) — GraphQL/REST sync behavior, Playwright browser pool, 3-state "If needed" mapping, and anti-bot handling.
-- [API Reference](docs/api-reference.md) — Complete HTTP endpoint reference for auth, calendars, polls, settings, webhooks, and health checks.
-- [Production Deployment](docs/deployment.md) — Single-container Docker build, reverse-proxy `ForwardedHeaders`, environment variables, failure webhooks, and hosting tips (Railway, Fly.io, VPS).
+| Guide | Covers |
+| --- | --- |
+| [Local Development & Codegen](docs/local-development.md) | Docker Compose details, Dev Container, local SDKs, dev-only Scalar API docs, Orval/React Query codegen, and test commands. |
+| [Architecture & Data Model](docs/architecture.md) | Tech stack, solution structure, PostgreSQL schema, `NodaTime` engine, Hangfire queues, and roadmap status. |
+| [Authentication & Calendar Setup](docs/authentication-and-google-setup.md) | Keycloak OIDC, Hangfire RBAC, Google Calendar OAuth & webhooks, and subscribed `.ics` URL calendars. |
+| [Poll Connectors & Groups](docs/poll-connectors.md) | LettuceMeet, Datumprikker, and Timeful sync behavior, poll groups, auto-archiving, and failure alerts. |
+| [API Reference & Conventions](docs/api-reference.md) | Cookie auth, CSRF headers, rate limits, RFC 7807 errors, webhooks, and live dev-only OpenAPI/Scalar docs. |
+| [Production Deployment](docs/deployment.md) | Multi-stage Docker image, reverse-proxy headers, environment variables, failure webhooks, and hosting tips. |

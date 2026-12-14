@@ -15,6 +15,7 @@ dist/
 .vite/
 *.local
 src/MeetMesh.Api/wwwroot/
+src/MeetMesh.Web/src/generated/
 
 # Environment & Secrets
 .env

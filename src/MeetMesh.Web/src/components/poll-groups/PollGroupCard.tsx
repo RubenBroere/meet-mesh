@@ -21,7 +21,6 @@ interface Props {
   onTogglePolls: () => void;
   onEdit: () => void;
   onRequestDelete: () => void;
-  onChanged: () => Promise<void>;
   onBanner: (message: string) => void;
 }
 
@@ -34,7 +33,6 @@ export function PollGroupCard({
   onTogglePolls,
   onEdit,
   onRequestDelete,
-  onChanged,
   onBanner,
 }: Props) {
   const customFilterCount = group.calendarRules.filter(
@@ -128,7 +126,6 @@ export function PollGroupCard({
           group={group}
           groupPolls={groupPolls}
           assignablePolls={assignablePolls}
-          onChanged={onChanged}
           onBanner={onBanner}
         />
       )}

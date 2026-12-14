@@ -1,4 +1,5 @@
 import { useId, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import {
   AlertCircle,
   Check,
@@ -11,7 +12,13 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { api } from '../../api';
+import { invalidateCalendarsAndPolls } from '../../api/queryClient';
+import {
+  useCreateSubscription,
+  useDeleteSubscription,
+  useSyncSubscription,
+  useUpdateSubscription,
+} from '../../generated/endpoints/calendars/calendars';
 import type { CalendarFilterConfig, SubscribedCalendarDto } from '../../types';
 import {
   CalendarFilterEditor,
@@ -22,10 +29,14 @@ import { ConfirmDialog } from '../ConfirmDialog';
 
 interface Props {
   subscriptions: SubscribedCalendarDto[];
-  onChanged: () => Promise<void>;
 }
 
-export function SubscribedCalendarsSection({ subscriptions, onChanged }: Props) {
+export function SubscribedCalendarsSection({ subscriptions }: Props) {
+  const queryClient = useQueryClient();
+  const createSubscriptionMutation = useCreateSubscription();
+  const updateSubscriptionMutation = useUpdateSubscription();
+  const syncSubscriptionMutation = useSyncSubscription();
+  const deleteSubscriptionMutation = useDeleteSubscription();
   const [subName, setSubName] = useState('');
   const [subUrl, setSubUrl] = useState('');
   const [subBusy, setSubBusy] = useState(false);
@@ -61,13 +72,15 @@ export function SubscribedCalendarsSection({ subscriptions, onChanged }: Props) 
     setSubError(null);
     setSubMessage(null);
     try {
-      const created = await api.createSubscription({
-        name: subName.trim(),
-        feedUrl: subUrl.trim(),
+      const created = await createSubscriptionMutation.mutateAsync({
+        data: {
+          name: subName.trim(),
+          feedUrl: subUrl.trim(),
+        },
       });
       setSubName('');
       setSubUrl('');
-      await onChanged();
+      await invalidateCalendarsAndPolls(queryClient);
       setSubMessage(
         `Subscribed to "${created.name}" (${created.lastEventCount} events parsed) and queued active polls for re-sync.`,
       );
@@ -82,8 +95,11 @@ export function SubscribedCalendarsSection({ subscriptions, onChanged }: Props) 
     setSubError(null);
     markSubBusy(sub.id, true);
     try {
-      await api.updateSubscription(sub.id, { isEnabled: !sub.isEnabled });
-      await onChanged();
+      await updateSubscriptionMutation.mutateAsync({
+        id: sub.id,
+        data: { isEnabled: !sub.isEnabled },
+      });
+      await invalidateCalendarsAndPolls(queryClient);
     } catch (err) {
       setSubError(err instanceof Error ? err.message : 'Failed to update subscription.');
     } finally {
@@ -101,10 +117,13 @@ export function SubscribedCalendarsSection({ subscriptions, onChanged }: Props) 
     setSubError(null);
     markSubBusy(subId, true);
     try {
-      await api.updateSubscription(subId, { name: trimmed });
+      await updateSubscriptionMutation.mutateAsync({
+        id: subId,
+        data: { name: trimmed },
+      });
       setRenamingSubId(null);
       setRenameDraft('');
-      await onChanged();
+      await invalidateCalendarsAndPolls(queryClient);
       setSubMessage(`Renamed calendar to "${trimmed}".`);
     } catch (err) {
       setSubError(err instanceof Error ? err.message : 'Failed to rename subscription.');
@@ -136,15 +155,18 @@ export function SubscribedCalendarsSection({ subscriptions, onChanged }: Props) 
     setSubError(null);
     setSubMessage(null);
     try {
-      await api.updateSubscription(subId, {
-        includeEventRegex: subFilterDraft.includeEventRegex?.trim() ?? '',
-        excludeEventRegex: subFilterDraft.excludeEventRegex?.trim() ?? '',
-        eventFilterFields: subFilterDraft.eventFilterFields,
-        ignoreAllDayEvents: subFilterDraft.ignoreAllDayEvents,
+      await updateSubscriptionMutation.mutateAsync({
+        id: subId,
+        data: {
+          includeEventRegex: subFilterDraft.includeEventRegex?.trim() ?? '',
+          excludeEventRegex: subFilterDraft.excludeEventRegex?.trim() ?? '',
+          eventFilterFields: subFilterDraft.eventFilterFields,
+          ignoreAllDayEvents: subFilterDraft.ignoreAllDayEvents,
+        },
       });
       setEditingSubFilterId(null);
       setSubFilterDraft(null);
-      await onChanged();
+      await invalidateCalendarsAndPolls(queryClient);
       setSubMessage('Global filter saved for subscribed calendar and active polls queued for re-sync.');
     } catch (err) {
       setSubError(err instanceof Error ? err.message : 'Failed to save calendar filter.');
@@ -158,8 +180,8 @@ export function SubscribedCalendarsSection({ subscriptions, onChanged }: Props) 
     setSubError(null);
     setSubMessage(null);
     try {
-      const updated = await api.syncSubscription(subId);
-      await onChanged();
+      const updated = await syncSubscriptionMutation.mutateAsync({ id: subId });
+      await invalidateCalendarsAndPolls(queryClient);
       if (updated.lastError) {
         setSubError(`Feed error on "${updated.name}": ${updated.lastError}`);
       } else {
@@ -178,7 +200,7 @@ export function SubscribedCalendarsSection({ subscriptions, onChanged }: Props) 
     setSubError(null);
     markSubBusy(subId, true);
     try {
-      await api.deleteSubscription(subId);
+      await deleteSubscriptionMutation.mutateAsync({ id: subId });
       if (editingSubFilterId === subId) {
         setEditingSubFilterId(null);
         setSubFilterDraft(null);
@@ -188,7 +210,7 @@ export function SubscribedCalendarsSection({ subscriptions, onChanged }: Props) 
         setRenameDraft('');
       }
       setPendingDelete(null);
-      await onChanged();
+      await invalidateCalendarsAndPolls(queryClient);
     } catch (err) {
       setSubError(err instanceof Error ? err.message : 'Failed to delete subscription.');
     } finally {

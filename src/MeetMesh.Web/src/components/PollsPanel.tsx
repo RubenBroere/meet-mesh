@@ -1,6 +1,8 @@
 import { useId, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { Layers } from 'lucide-react';
-import { api } from '../api';
+import { invalidatePollsAndGroups } from '../api/queryClient';
+import { useDeletePoll, useUpdatePoll } from '../generated/endpoints/polls/polls';
 import type { PollGroupDto, SyncedPollDto } from '../types';
 import { ConfirmDialog } from './ConfirmDialog';
 import { AddPollForm } from './polls/AddPollForm';
@@ -13,7 +15,6 @@ interface Props {
   defaultEmail: string;
   retryingIds: Set<string>;
   onRetry: (pollId: string) => void;
-  onChanged: () => Promise<void>;
 }
 
 type FilterTab = 'active' | 'errors' | 'archived';
@@ -25,8 +26,10 @@ export function PollsPanel({
   defaultEmail,
   retryingIds,
   onRetry,
-  onChanged,
 }: Props) {
+  const queryClient = useQueryClient();
+  const updatePollMutation = useUpdatePoll();
+  const deletePollMutation = useDeletePoll();
   const [filter, setFilter] = useState<FilterTab>('active');
   const [groupFilter, setGroupFilter] = useState<string>('all'); // 'all' | 'ungrouped' | groupId
   const [expandedPollId, setExpandedPollId] = useState<string | null>(null);
@@ -57,8 +60,11 @@ export function PollsPanel({
     setActionError(null);
     markBusy(poll.id, true);
     try {
-      await api.updatePoll(poll.id, { isEnabled: !poll.isEnabled });
-      await onChanged();
+      await updatePollMutation.mutateAsync({
+        id: poll.id,
+        data: { isEnabled: !poll.isEnabled },
+      });
+      await invalidatePollsAndGroups(queryClient);
     } catch (err) {
       setActionError(err instanceof Error ? err.message : 'Failed to update poll status.');
     } finally {
@@ -72,11 +78,11 @@ export function PollsPanel({
     setActionError(null);
     markBusy(pollId, true);
     try {
-      await api.deletePoll(pollId);
+      await deletePollMutation.mutateAsync({ id: pollId });
       if (editingPollId === pollId) setEditingPollId(null);
       if (expandedPollId === pollId) setExpandedPollId(null);
       setPendingDelete(null);
-      await onChanged();
+      await invalidatePollsAndGroups(queryClient);
     } catch (err) {
       setActionError(err instanceof Error ? err.message : 'Failed to delete poll.');
     } finally {
@@ -108,7 +114,6 @@ export function PollsPanel({
         pollGroups={pollGroups}
         defaultName={defaultName}
         defaultEmail={defaultEmail}
-        onCreated={onChanged}
       />
 
       <section className="rounded-xl border border-slate-800 bg-slate-900/70 p-6">
@@ -195,7 +200,7 @@ export function PollsPanel({
                 onRequestDelete={setPendingDelete}
                 onEditSaved={async () => {
                   setEditingPollId(null);
-                  await onChanged();
+                  await invalidatePollsAndGroups(queryClient);
                 }}
               />
             ))}

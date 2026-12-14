@@ -4,7 +4,7 @@ using Microsoft.Extensions.Options;
 
 namespace MeetMesh.Api.Auth;
 
-public sealed class SecurityHeadersMiddleware(RequestDelegate next)
+public sealed class SecurityHeadersMiddleware(RequestDelegate next, IHostEnvironment environment)
 {
     private const string SpaCsp =
         "default-src 'self'; " +
@@ -28,6 +28,18 @@ public sealed class SecurityHeadersMiddleware(RequestDelegate next)
         "base-uri 'self'; " +
         "frame-ancestors 'none'";
 
+    private const string DevApiDocsCsp =
+        "default-src 'self'; " +
+        "script-src 'self' 'unsafe-inline' 'unsafe-eval'; " +
+        "style-src 'self' 'unsafe-inline'; " +
+        "img-src 'self' data: blob:; " +
+        "font-src 'self' data: https://fonts.scalar.com; " +
+        "connect-src 'self'; " +
+        "worker-src 'self' blob:; " +
+        "object-src 'none'; " +
+        "base-uri 'self'; " +
+        "frame-ancestors 'none'";
+
     public Task InvokeAsync(HttpContext context)
     {
         context.Response.OnStarting(() =>
@@ -39,7 +51,11 @@ public sealed class SecurityHeadersMiddleware(RequestDelegate next)
             headers.TryAdd("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
 
             var isHangfire = context.Request.Path.StartsWithSegments("/hangfire", StringComparison.OrdinalIgnoreCase);
-            headers.TryAdd("Content-Security-Policy", isHangfire ? HangfireCsp : SpaCsp);
+            var isDevApiDocs = environment.IsDevelopment() &&
+                               context.Request.Path.StartsWithSegments("/api-docs", StringComparison.OrdinalIgnoreCase);
+
+            var csp = isDevApiDocs ? DevApiDocsCsp : (isHangfire ? HangfireCsp : SpaCsp);
+            headers.TryAdd("Content-Security-Policy", csp);
 
             return Task.CompletedTask;
         });

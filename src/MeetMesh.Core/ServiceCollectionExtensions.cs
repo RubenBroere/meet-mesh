@@ -18,7 +18,8 @@ public static class ServiceCollectionExtensions
 
     public static IServiceCollection AddMeetMeshCore(
         this IServiceCollection services,
-        IConfiguration configuration)
+        IConfiguration configuration,
+        bool persistDataProtectionKeysToDb = true)
     {
         services.Configure<MeetMeshOptions>(configuration.GetSection(MeetMeshOptions.SectionName));
         services.Configure<KeycloakOptions>(configuration.GetSection(KeycloakOptions.SectionName));
@@ -38,14 +39,22 @@ public static class ServiceCollectionExtensions
             }));
 
         var dpBuilder = services.AddDataProtection()
-            .SetApplicationName("MeetMesh")
-            .PersistKeysToDbContext<MeetMeshDbContext>();
+            .SetApplicationName("MeetMesh");
 
-        var masterKey = configuration.GetSection(MeetMeshOptions.SectionName)
-            .GetValue<string>(nameof(MeetMeshOptions.DataProtectionMasterKey));
-        if (!string.IsNullOrWhiteSpace(masterKey))
+        if (persistDataProtectionKeysToDb)
         {
-            dpBuilder.ProtectKeysWithMeetMeshMasterKey(masterKey);
+            dpBuilder.PersistKeysToDbContext<MeetMeshDbContext>();
+
+            var masterKey = configuration.GetSection(MeetMeshOptions.SectionName)
+                .GetValue<string>(nameof(MeetMeshOptions.DataProtectionMasterKey));
+            if (!string.IsNullOrWhiteSpace(masterKey))
+            {
+                dpBuilder.ProtectKeysWithMeetMeshMasterKey(masterKey);
+            }
+        }
+        else
+        {
+            dpBuilder.UseEphemeralDataProtectionProvider();
         }
 
         services.AddSingleton<IClock>(SystemClock.Instance);

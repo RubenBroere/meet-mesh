@@ -1,6 +1,9 @@
 import { useId, useState } from 'react';
 import { Clock, Save, UserCheck, X } from 'lucide-react';
-import { api } from '../../api';
+import {
+  useCreatePollGroup,
+  useUpdatePollGroup,
+} from '../../generated/endpoints/poll-groups/poll-groups';
 import type {
   PollGroupCalendarRule,
   UpsertPollGroupRequest,
@@ -44,6 +47,8 @@ export function PollGroupForm({
   onClose,
   onSaved,
 }: Props) {
+  const createPollGroupMutation = useCreatePollGroup();
+  const updatePollGroupMutation = useUpdatePollGroup();
   const [form, setForm] = useState<GroupFormState>(initialForm);
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
@@ -131,10 +136,10 @@ export function PollGroupForm({
       };
 
       if (editingGroupId === 'new') {
-        const created = await api.createPollGroup(payload);
+        const created = await createPollGroupMutation.mutateAsync({ data: payload });
         await onSaved(`Created poll group "${created.name}".`);
       } else {
-        const res = await api.updatePollGroup(editingGroupId, payload);
+        const res = await updatePollGroupMutation.mutateAsync({ id: editingGroupId, data: payload });
         await onSaved(
           `Saved "${res.group.name}".${res.resyncedPolls > 0 ? ` Queued ${res.resyncedPolls} assigned poll(s) for re-sync.` : ''}`,
         );

@@ -15,7 +15,7 @@ public static class AuthEndpoints
 {
     public static IEndpointRouteBuilder MapAuthEndpoints(this IEndpointRouteBuilder app)
     {
-        var group = app.MapGroup("/api/auth");
+        var group = app.MapGroup("/api/auth").WithTags("Auth");
 
         group.MapGet("/login", (string? returnUrl) =>
         {
@@ -26,17 +26,22 @@ public static class AuthEndpoints
                 [OpenIdConnectDefaults.AuthenticationScheme]);
         })
         .AllowAnonymous()
-        .RequireRateLimiting("auth");
+        .RequireRateLimiting("auth")
+        .WithName("login")
+        .WithSummary("Starts the Keycloak OIDC Authorization Code + PKCE login flow.")
+        .Produces(StatusCodes.Status302Found);
 
         group.MapGet("/antiforgery", (HttpContext httpContext, IAntiforgery antiforgery) =>
         {
             var tokens = antiforgery.GetAndStoreTokens(httpContext);
-            return Results.Ok(new
-            {
-                token = tokens.RequestToken,
-                formFieldName = tokens.FormFieldName
-            });
-        }).RequireAuthorization();
+            return Results.Ok(new AntiforgeryTokenDto(
+                tokens.RequestToken ?? string.Empty,
+                tokens.FormFieldName));
+        })
+        .RequireAuthorization()
+        .WithName("getAntiforgeryToken")
+        .WithSummary("Returns an ASP.NET Core anti-forgery token for top-level form posts.")
+        .Produces<AntiforgeryTokenDto>(StatusCodes.Status200OK);
 
         group.MapPost("/logout", async (HttpContext httpContext, IAntiforgery antiforgery) =>
         {
@@ -49,7 +54,7 @@ public static class AuthEndpoints
                 }
                 catch (AntiforgeryValidationException)
                 {
-                    return Results.BadRequest(new { error = "Invalid or missing anti-forgery token." });
+                    return Results.BadRequest(new ApiErrorResponse("Invalid or missing anti-forgery token."));
                 }
             }
 
@@ -68,8 +73,13 @@ public static class AuthEndpoints
             await httpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
             return isFormPost
                 ? Results.Redirect("/")
-                : Results.Ok(new { signedOut = true });
-        }).RequireAuthorization();
+                : Results.Ok(new LogoutResponse(true));
+        })
+        .RequireAuthorization()
+        .WithName("logout")
+        .WithSummary("Signs the current user out of MeetMesh (and Keycloak OIDC for form POSTs).")
+        .Produces<LogoutResponse>(StatusCodes.Status200OK)
+        .Produces<ApiErrorResponse>(StatusCodes.Status400BadRequest);
 
         group.MapGet("/me", async (
             ClaimsPrincipal principal,
@@ -80,10 +90,7 @@ public static class AuthEndpoints
         {
             if (principal.Identity?.IsAuthenticated != true)
             {
-                return Results.Ok(new
-                {
-                    authenticated = false
-                });
+                return Results.Ok(new AuthStateDto(false));
             }
 
             var user = await principal.GetRequiredCurrentUserAsync(
@@ -94,18 +101,14 @@ public static class AuthEndpoints
                 ct: ct);
             var isAdmin = principal.IsInRole(keycloakOptions.Value.AdminRole);
 
-            return Results.Ok(new
-            {
-                authenticated = true,
-                user = new
-                {
-                    id = user.Id,
-                    email = user.Email,
-                    displayName = user.DisplayName,
-                    isAdmin
-                }
-            });
-        }).AllowAnonymous();
+            return Results.Ok(new AuthStateDto(
+                true,
+                new AuthUserDto(user.Id, user.Email, user.DisplayName, isAdmin)));
+        })
+        .AllowAnonymous()
+        .WithName("getMe")
+        .WithSummary("Returns the current user's authentication state and profile.")
+        .Produces<AuthStateDto>(StatusCodes.Status200OK);
 
         return app;
     }

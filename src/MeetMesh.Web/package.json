@@ -4,14 +4,19 @@
   "version": "1.0.0",
   "type": "module",
   "scripts": {
-    "dev": "vite",
+    "generate:openapi": "dotnet build ../MeetMesh.Api/MeetMesh.Api.csproj -p:OpenApiGenerateDocuments=true --no-incremental -v minimal",
+    "generate:types": "orval --config orval.config.ts",
+    "generate:api": "npm run generate:openapi && npm run generate:types",
+    "ensure:api": "node scripts/ensure-api-generated.mjs",
+    "dev": "npm run ensure:api && vite",
     "lint": "eslint .",
-    "test": "vitest run",
-    "typecheck": "tsc --noEmit",
-    "build": "tsc --noEmit && vite build",
+    "test": "npm run ensure:api && vitest run",
+    "typecheck": "npm run ensure:api && tsc --noEmit",
+    "build": "npm run ensure:api && tsc --noEmit && vite build",
     "preview": "vite preview"
   },
   "dependencies": {
+    "@tanstack/react-query": "^5.108.7",
     "lucide-react": "^0.511.0",
     "react": "^19.1.0",
     "react-dom": "^19.1.0"
@@ -28,6 +33,7 @@
     "eslint-plugin-jsx-a11y": "^6.10.2",
     "eslint-plugin-react-hooks": "^7.1.1",
     "jsdom": "^31.3.0",
+    "orval": "^8.53.0",
     "tailwindcss": "^4.1.11",
     "typescript": "^5.8.3",
     "typescript-eslint": "^8.75.0",

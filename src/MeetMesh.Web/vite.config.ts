@@ -27,6 +27,14 @@ export default defineConfig({
         target: 'http://localhost:5000',
         changeOrigin: false,
       },
+      '/openapi': {
+        target: 'http://localhost:5000',
+        changeOrigin: false,
+      },
+      '/api-docs': {
+        target: 'http://localhost:5000',
+        changeOrigin: false,
+      },
     },
   },
   build: {

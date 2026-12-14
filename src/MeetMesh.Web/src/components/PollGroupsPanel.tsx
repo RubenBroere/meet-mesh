@@ -1,6 +1,8 @@
 import { useMemo, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { FolderPlus, Layers } from 'lucide-react';
-import { api } from '../api';
+import { invalidateWorkspaceQueries } from '../api/queryClient';
+import { useDeletePollGroup } from '../generated/endpoints/poll-groups/poll-groups';
 import type {
   CalendarConnectionSummary,
   PollGroupDto,
@@ -22,10 +24,11 @@ interface Props {
   polls: SyncedPollDto[];
   calendars: CalendarConnectionSummary | null;
   settings: UserSettingsDto | null;
-  onChanged: () => Promise<void>;
 }
 
-export function PollGroupsPanel({ groups, polls, calendars, settings, onChanged }: Props) {
+export function PollGroupsPanel({ groups, polls, calendars, settings }: Props) {
+  const queryClient = useQueryClient();
+  const deletePollGroupMutation = useDeletePollGroup();
   const calendarItems = useMemo(() => buildCalendarItems(calendars), [calendars]);
   const calendarsLoaded = calendars !== null;
 
@@ -63,11 +66,11 @@ export function PollGroupsPanel({ groups, polls, calendars, settings, onChanged 
     setBannerMessage(null);
     setBannerError(null);
     try {
-      await api.deletePollGroup(group.id);
+      await deletePollGroupMutation.mutateAsync({ id: group.id });
       if (editingGroupId === group.id) closeForm();
       if (expandedPollsGroupId === group.id) setExpandedPollsGroupId(null);
       setPendingDelete(null);
-      await onChanged();
+      await invalidateWorkspaceQueries(queryClient);
       setBannerMessage(`Deleted poll group "${group.name}".`);
     } catch (err) {
       setBannerError(err instanceof Error ? err.message : 'Failed to delete poll group.');
@@ -131,7 +134,7 @@ export function PollGroupsPanel({ groups, polls, calendars, settings, onChanged 
           settings={settings}
           onClose={closeForm}
           onSaved={async (msg) => {
-            await onChanged();
+            await invalidateWorkspaceQueries(queryClient);
             closeForm();
             setBannerMessage(msg);
           }}
@@ -168,7 +171,6 @@ export function PollGroupsPanel({ groups, polls, calendars, settings, onChanged 
                 }
                 onEdit={() => openEditForm(group)}
                 onRequestDelete={() => setPendingDelete(group)}
-                onChanged={onChanged}
                 onBanner={setBannerMessage}
               />
             );

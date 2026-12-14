@@ -1,15 +1,5 @@
-# Stage 1: Build React + Vite + Tailwind CSS v4 SPA
-FROM node:24-alpine AS web-build
-WORKDIR /src/web
-
-COPY src/MeetMesh.Web/package.json src/MeetMesh.Web/package-lock.json ./
-RUN npm ci
-
-COPY src/MeetMesh.Web/ ./
-RUN npm run build
-
-# Stage 2: Restore, build, and publish .NET 10 API + SyncWorker
-FROM mcr.microsoft.com/dotnet/sdk:10.0-noble AS dotnet-build
+# Stage 1: Restore .NET 10 solution & export OpenAPI specification offline
+FROM mcr.microsoft.com/dotnet/sdk:10.0-noble AS dotnet-openapi
 WORKDIR /src
 
 ENV DOTNET_CLI_TELEMETRY_OPTOUT=1
@@ -23,6 +13,28 @@ RUN dotnet restore src/MeetMesh.Api/MeetMesh.Api.csproj
 COPY src/MeetMesh.Core/ src/MeetMesh.Core/
 COPY src/MeetMesh.SyncWorker/ src/MeetMesh.SyncWorker/
 COPY src/MeetMesh.Api/ src/MeetMesh.Api/
+
+RUN dotnet build src/MeetMesh.Api/MeetMesh.Api.csproj \
+    -c Release \
+    -p:OpenApiGenerateDocuments=true \
+    --no-restore
+
+# Stage 2: Generate TypeScript DTOs/React Query hooks via Orval & build React + Vite SPA
+FROM node:24-alpine AS web-build
+WORKDIR /src/web
+
+COPY src/MeetMesh.Web/package.json src/MeetMesh.Web/package-lock.json ./
+RUN npm ci
+
+COPY src/MeetMesh.Web/ ./
+COPY --from=dotnet-openapi /src/src/MeetMesh.Api/obj/openapi/v1.json /src/openapi/v1.json
+
+RUN OPENAPI_SPEC_PATH=/src/openapi/v1.json npm run generate:types && npm run build
+
+# Stage 3: Bundle SPA into wwwroot & publish .NET 10 API + SyncWorker (reuses Stage 1 restore)
+FROM dotnet-openapi AS dotnet-build
+WORKDIR /src
+
 COPY --from=web-build /src/web/dist/ src/MeetMesh.Api/wwwroot/
 
 RUN dotnet publish src/MeetMesh.Api/MeetMesh.Api.csproj \
@@ -30,7 +42,7 @@ RUN dotnet publish src/MeetMesh.Api/MeetMesh.Api.csproj \
     -o /app/publish \
     --no-restore
 
-# Stage 3: Single-container Playwright + .NET runtime (API + Hangfire + SPA)
+# Stage 4: Single-container Playwright + .NET runtime (API + Hangfire + SPA)
 # Pinned to match Microsoft.Playwright 1.65.2 in Directory.Packages.props
 FROM mcr.microsoft.com/playwright/dotnet:v1.65.2-noble AS runtime
 WORKDIR /app

@@ -1,12 +1,13 @@
 import { useId, useMemo, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { Bell, Clock, Globe, Save, Send } from 'lucide-react';
-import { api } from '../api';
+import { invalidateSettingsAndPolls } from '../api/queryClient';
+import { useTestWebhook, useUpdateSettings } from '../generated/endpoints/settings/settings';
 import type { DailyWorkingWindow, UserSettingsDto } from '../types';
 import { normalizeAndValidateWindows, WorkingWindowsEditor } from './WorkingWindowsEditor';
 
 interface Props {
   settings: UserSettingsDto;
-  onSaved: () => Promise<void>;
 }
 
 const FALLBACK_TIMEZONES = [
@@ -46,7 +47,10 @@ function getSupportedTimeZones(currentTz: string): string[] {
   return Array.from(new Set([currentTz, browserTz, 'UTC', ...allZones].filter(Boolean)));
 }
 
-export function SettingsPanel({ settings, onSaved }: Props) {
+export function SettingsPanel({ settings }: Props) {
+  const queryClient = useQueryClient();
+  const updateSettingsMutation = useUpdateSettings();
+  const testWebhookMutation = useTestWebhook();
   const [timeZoneId, setTimeZoneId] = useState(settings.timeZoneId);
   const [bufferBefore, setBufferBefore] = useState(settings.bufferBeforeMinutes);
   const [bufferAfter, setBufferAfter] = useState(settings.bufferAfterMinutes);
@@ -97,15 +101,17 @@ export function SettingsPanel({ settings, onSaved }: Props) {
 
     setSaving(true);
     try {
-      const res = await api.updateSettings({
-        timeZoneId: trimmedTz,
-        bufferBeforeMinutes: bufferBefore,
-        bufferAfterMinutes: bufferAfter,
-        weeklyWindows: validation.normalized,
-        failureWebhookUrl: webhookUrl.trim() || null,
+      const res = await updateSettingsMutation.mutateAsync({
+        data: {
+          timeZoneId: trimmedTz,
+          bufferBeforeMinutes: bufferBefore,
+          bufferAfterMinutes: bufferAfter,
+          weeklyWindows: validation.normalized,
+          failureWebhookUrl: webhookUrl.trim() || null,
+        },
       });
       setWindows(validation.normalized);
-      await onSaved();
+      await invalidateSettingsAndPolls(queryClient);
       setMessage(
         `Settings saved.${res.resyncedPolls > 0 ? ` Queued ${res.resyncedPolls} active poll(s) for re-sync.` : ''}`,
       );
@@ -121,7 +127,9 @@ export function SettingsPanel({ settings, onSaved }: Props) {
     setError(null);
     setMessage(null);
     try {
-      const res = await api.testWebhook(webhookUrl.trim() || undefined);
+      const res = await testWebhookMutation.mutateAsync({
+        data: { webhookUrl: webhookUrl.trim() || null },
+      });
       setMessage(res.message);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Webhook test failed.');

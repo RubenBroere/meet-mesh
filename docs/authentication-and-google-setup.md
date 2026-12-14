@@ -67,12 +67,20 @@ Google__ClientId=<your-google-client-id>
 Google__ClientSecret=<your-google-client-secret>
 ```
 
+### Calendar Selection & Per-Calendar Event Filters
+- After connecting Google Calendar, MeetMesh fetches your paginated `CalendarList` so you can select which calendars count toward busy conflicts.
+- Both Google calendars and subscribed `.ics` URL calendars support per-calendar event filters (also overridable inside Poll Groups):
+  - `includeEventRegex` (max 500 chars): only matching events count as busy.
+  - `excludeEventRegex` (max 500 chars): matching events are ignored (takes precedence over include).
+  - `eventFilterFields`: match against `SummaryOnly` or `SummaryDescriptionLocation`.
+  - `ignoreAllDayEvents`: optionally skip all-day (`VALUE=DATE`) events.
+
 ### Push Notification Webhooks (`/api/webhooks/google`)
 - When `MeetMesh__PublicBaseUrl` uses **HTTPS**, MeetMesh automatically registers a Google Calendar push watch (`Events.Watch`) for every enabled calendar in `MonitoredCalendars`.
 - Each watch channel receives a unique `WebhookChannelId` and random 24-byte `WebhookChannelToken`.
 - Incoming requests to `POST /api/webhooks/google` are verified using constant-time comparison (`CryptographicOperations.FixedTimeEquals`) against the stored channel token, plus `X-Goog-Resource-ID` and channel expiration checks.
 - Initial `X-Goog-Resource-State: sync` pings return `200 OK`; subsequent `exists` notifications enqueue Hangfire sync jobs for all active, non-archived, non-`ActionRequired` polls that actually use the changed calendar (either globally or via a Poll Group's custom calendar rules).
-- Google Calendar watch channels expire after ~7 days. The recurring `WebhookRenewalJob` automatically renews watches expiring within 24 hours, and users can manually trigger renewal from the dashboard (**Renew Watches**).
+- Google Calendar watch channels expire after ~7 days. The recurring `WebhookRenewalJob` runs every 12 hours to automatically renew watches expiring within 24 hours, and users can manually trigger renewal from the dashboard (**Renew Watches**).
 - If running locally over `http://`, watch registration is skipped gracefully and periodic polling + manual **Sync Now** remain available.
 
 ### Encrypted Token Storage

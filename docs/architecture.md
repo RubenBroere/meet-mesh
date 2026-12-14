@@ -44,14 +44,29 @@ flowchart LR
 
 ---
 
+## Tech Stack
+
+| Layer | Technology |
+| --- | --- |
+| Backend API & Worker | .NET 10 (`net10.0`), ASP.NET Core Minimal APIs, Hangfire (`Hangfire.PostgreSql`), dev-only `Microsoft.AspNetCore.OpenApi` + `Scalar.AspNetCore` |
+| Database & Time | PostgreSQL 17, EF Core 10 (`Npgsql`), `NodaTime`, `btree_gist` |
+| Identity & Security | Keycloak 26 (OIDC), ASP.NET Core Data Protection (PostgreSQL key ring) |
+| Calendar & Connectors | `Google.Apis.Calendar.v3`, `Ical.Net` (RFC 5545 `.ics` feeds), `HttpClient` (LettuceMeet GraphQL & Timeful REST), `Microsoft.Playwright` `1.65.2` (Datumprikker) |
+| Frontend | React 19, TypeScript, Vite 6, Tailwind CSS v4 (`@tailwindcss/vite`), TanStack Query v5 (`@tanstack/react-query`), Orval codegen, Lucide Icons |
+| Testing | xUnit, `Microsoft.AspNetCore.Mvc.Testing`, `Testcontainers.PostgreSql`, Vitest, React Testing Library, ESLint 9 |
+
+> **Roadmap Status:** Phases **1, 2, 4, and 5** are implemented. **Phase 3** (public `/book/:slug` guest booking pages) is planned next; its PostgreSQL tables (`booking_links`, `bookings` with a `tstzrange` exclusion constraint preventing double-booking) and `NodaTime` slot-slicing engine are already in place.
+
+---
+
 ## Solution Structure
 
 | Project | Responsibility |
 | --- | --- |
 | `src/MeetMesh.Core` | EF Core `MeetMeshDbContext`, PostgreSQL migrations, `NodaTime` `AvailabilityEngine`, `ITokenProtector` & `MasterKeyXmlEncryptor`, `OutboundUrlValidator` & `OutboundHttpClientHandlerFactory`, `PollUrlParser`, `GoogleCalendarProvider`, `IcsCalendarParser`, `CalendarEventFilter`, `SubscribedCalendarService`, and `BusyIntervalService`. |
 | `src/MeetMesh.SyncWorker` | Hangfire configuration (`Hangfire.PostgreSql`), `PollSyncJob`, `WebhookRenewalJob`, `PeriodicPollSyncJob`, `SyncMaintenanceJob`, `HangfirePollSyncLockProvider`, `LettuceMeetConnector`, `DatumprikkerConnector`, `TimefulConnector`, `PlaywrightBrowserPool`, and SSRF-safe `FailureWebhookNotifier`. |
-| `src/MeetMesh.Api` | ASP.NET Core Minimal APIs, Keycloak OIDC + Cookie auth, CSRF & security-header middleware, rate limiting, Google Calendar OAuth callbacks, `/api/webhooks/google`, Hangfire dashboard (`/hangfire`), `/health`, and SPA static file hosting. |
-| `src/MeetMesh.Web` | React 19 + TypeScript + Vite + Tailwind CSS v4 host dashboard (with ESLint 9 + Vitest + React Testing Library). |
+| `src/MeetMesh.Api` | ASP.NET Core Minimal APIs, typed API DTOs, dev-only OpenAPI + Scalar docs (`/api-docs`), Keycloak OIDC + Cookie auth, CSRF & security-header middleware, rate limiting, Google Calendar OAuth callbacks, `/api/webhooks/google`, Hangfire dashboard (`/hangfire`), `/health`, and SPA static file hosting. |
+| `src/MeetMesh.Web` | React 19 + TypeScript + Vite + Tailwind CSS v4 host dashboard powered by Orval-generated `@tanstack/react-query` v5 hooks (with ESLint 9 + Vitest + React Testing Library). |
 | `tests/MeetMesh.Core.Tests` | Unit tests for `AvailabilityEngine`, DST/overnight handling, `IcsCalendarParser`, `PollUrlParser`, `OutboundUrlValidator`, `MasterKeyXmlEncryptor`, and `SyncedPoll`. |
 | `tests/MeetMesh.SyncWorker.Tests` | Unit tests for `LettuceMeetConnector`, `TimefulConnector`, `DatumprikkerConnector`, `PlaywrightBrowserPool`, `FailureWebhookNotifier`, and cron scheduling. |
 | `tests/MeetMesh.Api.Tests` | End-to-end integration tests running against a real `postgres:17-alpine` container via Testcontainers (multi-tenant isolation, poll groups, SSRF, CSRF, webhooks, auth). |

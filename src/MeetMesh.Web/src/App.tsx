@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import {
   Activity,
   AlertTriangle,
@@ -14,19 +15,23 @@ import {
   Sparkles,
   X,
 } from 'lucide-react';
-import { api, setUnauthorizedHandler } from './api';
+import { setUnauthorizedHandler } from './api/mutator';
+import { invalidatePollsAndGroups, invalidateWorkspaceQueries } from './api/queryClient';
 import { CalendarPanel } from './components/CalendarPanel';
 import { FailureAlertsBanner } from './components/FailureAlertsBanner';
 import { PollGroupsPanel } from './components/PollGroupsPanel';
 import { PollsPanel } from './components/PollsPanel';
 import { SettingsPanel } from './components/SettingsPanel';
-import type {
-  AuthState,
-  CalendarConnectionSummary,
-  PollGroupDto,
-  SyncedPollDto,
-  UserSettingsDto,
-} from './types';
+import {
+  getAntiforgeryToken,
+  getGetMeQueryKey,
+  useGetMe,
+  useLogout,
+} from './generated/endpoints/auth/auth';
+import { useGetCalendars } from './generated/endpoints/calendars/calendars';
+import { useGetPollGroups } from './generated/endpoints/poll-groups/poll-groups';
+import { useGetPolls, useRetrySyncPoll } from './generated/endpoints/polls/polls';
+import { useGetSettings } from './generated/endpoints/settings/settings';
 
 type Tab = 'polls' | 'groups' | 'calendars' | 'settings';
 
@@ -44,141 +49,93 @@ function mapOAuthErrorCode(rawCode: string): string {
 }
 
 export function App() {
-  const [auth, setAuth] = useState<AuthState | null>(null);
+  const queryClient = useQueryClient();
   const [sessionExpiredNotice, setSessionExpiredNotice] = useState(false);
   const [activeTab, setActiveTab] = useState<Tab>(() => {
     const params = new URLSearchParams(window.location.search);
     return params.get('calendarError') || params.get('calendar') === 'connected' ? 'calendars' : 'polls';
   });
-  const [polls, setPolls] = useState<SyncedPollDto[]>([]);
-  const [pollGroups, setPollGroups] = useState<PollGroupDto[]>([]);
-  const [calendars, setCalendars] = useState<CalendarConnectionSummary | null>(null);
-  const [settings, setSettings] = useState<UserSettingsDto | null>(null);
   const [retryingIds, setRetryingIds] = useState<Set<string>>(new Set());
-  const [loadError, setLoadError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [dismissedQueryError, setDismissedQueryError] = useState<string | null>(null);
   const [oauthError, setOauthError] = useState<string | null>(() => {
     const calErr = new URLSearchParams(window.location.search).get('calendarError');
     return calErr ? mapOAuthErrorCode(calErr) : null;
   });
   const [signingOut, setSigningOut] = useState(false);
 
-  useEffect(() => {
-    setUnauthorizedHandler(() => {
-      setAuth({ authenticated: false });
-      setSessionExpiredNotice(true);
-    });
-    return () => setUnauthorizedHandler(null);
-  }, []);
+  const meQuery = useGetMe();
+  const auth = meQuery.data ?? null;
+  const isAuthenticated = Boolean(auth?.authenticated && auth.user);
 
-  const loadWorkspace = useCallback(async (signal?: AbortSignal) => {
-    try {
-      const [pollsRes, groupsRes, calRes, settingsRes] = await Promise.all([
-        api.getPolls(true, signal),
-        api.getPollGroups(signal),
-        api.getCalendars(signal),
-        api.getSettings(signal),
-      ]);
-      if (signal?.aborted) return;
-      setPolls(pollsRes);
-      setPollGroups(groupsRes);
-      setCalendars(calRes);
-      setSettings(settingsRes);
-      setLoadError(null);
-    } catch (err) {
-      if (signal?.aborted) return;
-      setLoadError(err instanceof Error ? err.message : 'Failed to load workspace data.');
-    }
-  }, []);
+  const pollsQuery = useGetPolls(
+    { includeArchived: true },
+    {
+      query: {
+        enabled: isAuthenticated,
+        refetchInterval: (query) => {
+          const data = query.state.data;
+          const hasInFlight =
+            data?.some((p) => p.syncStatus === 'Pending' || p.syncStatus === 'Syncing') ?? false;
+          return hasInFlight ? 2500 : false;
+        },
+        refetchIntervalInBackground: false,
+      },
+    },
+  );
+
+  const pollGroupsQuery = useGetPollGroups({
+    query: { enabled: isAuthenticated },
+  });
+
+  const calendarsQuery = useGetCalendars({
+    query: { enabled: isAuthenticated },
+  });
+
+  const settingsQuery = useGetSettings({
+    query: { enabled: isAuthenticated },
+  });
+
+  const retrySyncMutation = useRetrySyncPoll();
+  const logoutMutation = useLogout();
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     if (params.get('calendarError') || params.get('calendar') === 'connected') {
       window.history.replaceState({}, '', '/');
     }
-
-    const controller = new AbortController();
-    api
-      .getMe(controller.signal)
-      .then(async (state) => {
-        if (controller.signal.aborted) return;
-        setAuth(state);
-        if (state.authenticated) {
-          setSessionExpiredNotice(false);
-          await loadWorkspace(controller.signal);
-        }
-      })
-      .catch((err) => {
-        if (controller.signal.aborted) return;
-        setLoadError(err instanceof Error ? err.message : 'Could not reach MeetMesh API.');
-      });
-
-    return () => controller.abort();
-  }, [loadWorkspace]);
-
-  // Sequential, visibility-aware polling of ONLY polls while any poll is Pending or Syncing
-  const hasInFlightPolls = polls.some(
-    (p) => p.syncStatus === 'Pending' || p.syncStatus === 'Syncing',
-  );
+  }, []);
 
   useEffect(() => {
-    if (!auth?.authenticated || !hasInFlightPolls) return;
+    setUnauthorizedHandler(() => {
+      queryClient.setQueryData(getGetMeQueryKey(), { authenticated: false });
+      setSessionExpiredNotice(true);
+    });
+    return () => setUnauthorizedHandler(null);
+  }, [queryClient]);
 
-    let cancelled = false;
-    let timeoutId: number | null = null;
-    let inFlightController: AbortController | null = null;
-
-    const scheduleNext = () => {
-      if (cancelled || document.visibilityState === 'hidden') return;
-      timeoutId = window.setTimeout(async () => {
-        if (cancelled || document.visibilityState === 'hidden') return;
-        inFlightController = new AbortController();
-        try {
-          const latestPolls = await api.getPolls(true, inFlightController.signal);
-          if (!cancelled) {
-            setPolls(latestPolls);
-          }
-        } catch {
-          // Transient background poll failure; retry on next tick
-        } finally {
-          inFlightController = null;
-          scheduleNext();
-        }
-      }, 2500);
-    };
-
-    const handleVisibilityChange = () => {
-      if (document.visibilityState === 'visible') {
-        if (timeoutId === null && inFlightController === null) {
-          scheduleNext();
-        }
-      } else if (timeoutId !== null) {
-        window.clearTimeout(timeoutId);
-        timeoutId = null;
-      }
-    };
-
-    document.addEventListener('visibilitychange', handleVisibilityChange);
-    scheduleNext();
-
-    return () => {
-      cancelled = true;
-      document.removeEventListener('visibilitychange', handleVisibilityChange);
-      if (timeoutId !== null) {
-        window.clearTimeout(timeoutId);
-      }
-      inFlightController?.abort();
-    };
-  }, [auth?.authenticated, hasInFlightPolls]);
+  const workspaceQueryError =
+    pollsQuery.error ?? pollGroupsQuery.error ?? calendarsQuery.error ?? settingsQuery.error;
+  const workspaceErrorMessage =
+    workspaceQueryError instanceof Error
+      ? workspaceQueryError.message
+      : workspaceQueryError
+        ? 'Failed to load workspace data.'
+        : null;
+  const visibleError =
+    actionError ??
+    (workspaceErrorMessage && workspaceErrorMessage !== dismissedQueryError
+      ? workspaceErrorMessage
+      : null);
 
   const handleRetrySync = async (pollId: string) => {
     setRetryingIds((prev) => new Set(prev).add(pollId));
+    setActionError(null);
     try {
-      await api.retrySyncPoll(pollId);
-      if (auth?.authenticated) {
-        await loadWorkspace();
-      }
+      await retrySyncMutation.mutateAsync({ id: pollId });
+      await invalidatePollsAndGroups(queryClient);
     } catch (err) {
-      setLoadError(err instanceof Error ? err.message : 'Failed to queue poll retry.');
+      setActionError(err instanceof Error ? err.message : 'Failed to queue poll retry.');
     } finally {
       setRetryingIds((prev) => {
         const next = new Set(prev);
@@ -193,7 +150,7 @@ export function App() {
     if (signingOut) return;
     setSigningOut(true);
     try {
-      const { token, formFieldName } = await api.getAntiforgeryToken();
+      const { token, formFieldName } = await getAntiforgeryToken();
       const form = document.createElement('form');
       form.method = 'POST';
       form.action = '/api/auth/logout';
@@ -209,7 +166,7 @@ export function App() {
       form.submit();
     } catch {
       try {
-        await api.logout();
+        await logoutMutation.mutateAsync();
       } catch {
         // Ignore network errors during fallback logout
       }
@@ -217,15 +174,17 @@ export function App() {
     }
   };
 
-  if (loadError && !auth) {
+  if (meQuery.isError && !auth) {
+    const errMsg =
+      meQuery.error instanceof Error ? meQuery.error.message : 'Could not reach MeetMesh API.';
     return (
       <div role="alert" className="flex min-h-screen items-center justify-center p-6">
         <div className="max-w-md rounded-xl border border-rose-500/30 bg-slate-900 p-6 text-center">
           <h1 className="text-lg font-semibold text-white">MeetMesh Unavailable</h1>
-          <p className="mt-2 text-sm text-rose-300">{loadError}</p>
+          <p className="mt-2 text-sm text-rose-300">{errMsg}</p>
           <button
             type="button"
-            onClick={() => window.location.reload()}
+            onClick={() => void meQuery.refetch()}
             className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-500"
           >
             <RefreshCw className="h-4 w-4" aria-hidden="true" />
@@ -284,6 +243,11 @@ export function App() {
       </div>
     );
   }
+
+  const polls = pollsQuery.data ?? [];
+  const pollGroups = pollGroupsQuery.data ?? [];
+  const calendars = calendarsQuery.data ?? null;
+  const settings = settingsQuery.data ?? null;
 
   const hasAnyCalendarSource =
     calendars !== null &&
@@ -353,26 +317,33 @@ export function App() {
       </header>
 
       <main id="main-content" className="mx-auto max-w-5xl space-y-6 px-4 py-6 sm:px-6">
-        {loadError && (
+        {visibleError && (
           <div
             role="alert"
             className="flex items-center justify-between gap-3 rounded-xl border border-rose-500/40 bg-rose-950/30 px-4 py-3 text-sm text-rose-200"
           >
             <div className="flex items-center gap-2">
               <AlertTriangle className="h-4 w-4 shrink-0 text-rose-400" aria-hidden="true" />
-              <span>{loadError}</span>
+              <span>{visibleError}</span>
             </div>
             <div className="flex shrink-0 items-center gap-2">
               <button
                 type="button"
-                onClick={() => void loadWorkspace()}
+                onClick={() => {
+                  setActionError(null);
+                  setDismissedQueryError(null);
+                  void invalidateWorkspaceQueries(queryClient);
+                }}
                 className="rounded-lg border border-rose-500/40 bg-rose-900/40 px-2.5 py-1 text-xs font-medium text-rose-100 hover:bg-rose-900/70"
               >
                 Retry
               </button>
               <button
                 type="button"
-                onClick={() => setLoadError(null)}
+                onClick={() => {
+                  setActionError(null);
+                  if (workspaceErrorMessage) setDismissedQueryError(workspaceErrorMessage);
+                }}
                 aria-label="Dismiss error"
                 className="rounded-lg p-1 text-rose-300 hover:bg-rose-900/40"
               >
@@ -449,7 +420,6 @@ export function App() {
               defaultEmail={auth.user.email}
               retryingIds={retryingIds}
               onRetry={handleRetrySync}
-              onChanged={() => loadWorkspace()}
             />
           )}
 
@@ -459,7 +429,6 @@ export function App() {
               polls={polls}
               calendars={calendars}
               settings={settings}
-              onChanged={() => loadWorkspace()}
             />
           )}
 
@@ -468,16 +437,10 @@ export function App() {
               summary={calendars}
               oauthError={oauthError}
               onDismissOAuthError={() => setOauthError(null)}
-              onChanged={() => loadWorkspace()}
             />
           )}
 
-          {activeTab === 'settings' && settings && (
-            <SettingsPanel
-              settings={settings}
-              onSaved={() => loadWorkspace()}
-            />
-          )}
+          {activeTab === 'settings' && settings && <SettingsPanel settings={settings} />}
         </div>
       </main>
     </div>

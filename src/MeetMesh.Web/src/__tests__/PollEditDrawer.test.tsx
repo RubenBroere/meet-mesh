@@ -1,6 +1,7 @@
+import { QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { api } from '../api';
+import { createQueryClient } from '../api/queryClient';
 import { PollEditDrawer } from '../components/polls/PollEditDrawer';
 import type { PollGroupDto, SyncedPollDto } from '../types';
 
@@ -58,18 +59,26 @@ describe('PollEditDrawer', () => {
   });
 
   it('preserves poll overrides when moving to a group with keepPollOverrides checked and allows clearing provider token', async () => {
-    const updateSpy = vi.spyOn(api, 'updatePoll').mockResolvedValue(samplePoll);
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(JSON.stringify(samplePoll), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    );
     const onSaved = vi.fn().mockResolvedValue(undefined);
+    const testQueryClient = createQueryClient();
 
     render(
-      <PollEditDrawer
-        poll={samplePoll}
-        pollGroups={[sampleGroup]}
-        defaultName="Alice"
-        defaultEmail="alice@meetmesh.local"
-        onCancel={vi.fn()}
-        onSaved={onSaved}
-      />,
+      <QueryClientProvider client={testQueryClient}>
+        <PollEditDrawer
+          poll={samplePoll}
+          pollGroups={[sampleGroup]}
+          defaultName="Alice"
+          defaultEmail="alice@meetmesh.local"
+          onCancel={vi.fn()}
+          onSaved={onSaved}
+        />
+      </QueryClientProvider>,
     );
 
     // Select the Poll Group
@@ -87,9 +96,11 @@ describe('PollEditDrawer', () => {
     // Save
     fireEvent.click(screen.getByRole('button', { name: /save & re-sync/i }));
 
-    await waitFor(() => expect(updateSpy).toHaveBeenCalledTimes(1));
-    expect(updateSpy).toHaveBeenCalledWith(
-      'poll-1',
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    const [url, init] = fetchMock.mock.calls[0]!;
+    expect(url).toBe('/api/polls/poll-1');
+    expect(init?.method).toBe('PATCH');
+    expect(JSON.parse(String(init?.body))).toEqual(
       expect.objectContaining({
         pollGroupId: 'group-1',
         keepPollOverrides: true,
@@ -97,6 +108,6 @@ describe('PollEditDrawer', () => {
         providerToken: '',
       }),
     );
-    expect(onSaved).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
   });
 });

@@ -1,6 +1,9 @@
 import { useId, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { ExternalLink, Plus } from 'lucide-react';
-import { api } from '../../api';
+import { invalidatePollsAndGroups } from '../../api/queryClient';
+import { useAssignPollsToGroup } from '../../generated/endpoints/poll-groups/poll-groups';
+import { useCreatePoll, useUpdatePoll } from '../../generated/endpoints/polls/polls';
 import type { PollGroupDto, SyncedPollDto } from '../../types';
 import { detectProvider, isSafeHttpUrl } from '../../utils/pollUrl';
 
@@ -8,7 +11,6 @@ interface Props {
   group: PollGroupDto;
   groupPolls: SyncedPollDto[];
   assignablePolls: SyncedPollDto[];
-  onChanged: () => Promise<void>;
   onBanner: (message: string) => void;
 }
 
@@ -16,9 +18,12 @@ export function PollGroupPollsDrawer({
   group,
   groupPolls,
   assignablePolls,
-  onChanged,
   onBanner,
 }: Props) {
+  const queryClient = useQueryClient();
+  const createPollMutation = useCreatePoll();
+  const assignPollsMutation = useAssignPollsToGroup();
+  const updatePollMutation = useUpdatePoll();
   const [quickPollUrl, setQuickPollUrl] = useState('');
   const [quickProviderToken, setQuickProviderToken] = useState('');
   const [quickPollBusy, setQuickPollBusy] = useState(false);
@@ -38,14 +43,16 @@ export function PollGroupPollsDrawer({
     setQuickPollBusy(true);
     setError(null);
     try {
-      await api.createPoll({
-        pollUrl: quickPollUrl.trim(),
-        providerToken: quickProviderToken.trim() || undefined,
-        pollGroupId: group.id,
+      await createPollMutation.mutateAsync({
+        data: {
+          pollUrl: quickPollUrl.trim(),
+          providerToken: quickProviderToken.trim() || undefined,
+          pollGroupId: group.id,
+        },
       });
       setQuickPollUrl('');
       setQuickProviderToken('');
-      await onChanged();
+      await invalidatePollsAndGroups(queryClient);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not add poll to group.');
     } finally {
@@ -58,13 +65,15 @@ export function PollGroupPollsDrawer({
     setAssignBusy(true);
     setError(null);
     try {
-      const res = await api.assignPollsToGroup(
-        group.id,
-        Array.from(selectedAssignIds),
-        keepOverridesOnAssign,
-      );
+      const res = await assignPollsMutation.mutateAsync({
+        id: group.id,
+        data: {
+          pollIds: Array.from(selectedAssignIds),
+          keepPollOverrides: keepOverridesOnAssign,
+        },
+      });
       setSelectedAssignIds(new Set());
-      await onChanged();
+      await invalidatePollsAndGroups(queryClient);
       onBanner(
         `Assigned ${res.assigned} poll(s) to "${group.name}"${res.resyncedPolls > 0 ? ` and queued ${res.resyncedPolls} for re-sync` : ''}.`,
       );
@@ -79,8 +88,11 @@ export function PollGroupPollsDrawer({
     setError(null);
     setRemovingIds((prev) => new Set(prev).add(pollId));
     try {
-      await api.updatePoll(pollId, { clearPollGroup: true });
-      await onChanged();
+      await updatePollMutation.mutateAsync({
+        id: pollId,
+        data: { clearPollGroup: true },
+      });
+      await invalidatePollsAndGroups(queryClient);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to remove poll from group.');
     } finally {

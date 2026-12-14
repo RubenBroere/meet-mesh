@@ -79,7 +79,7 @@ public static class WebhookEndpoints
             if (string.Equals(resourceState, "sync", StringComparison.OrdinalIgnoreCase))
             {
                 logger.LogInformation("Acknowledged Google Calendar watch sync ping for channel {ChannelId}", channelId);
-                return Results.Ok(new { acknowledged = true, state = "sync" });
+                return Results.Ok(new GoogleWebhookResponse(Acknowledged: true, State: "sync"));
             }
 
             var userId = calendar.UserConnection.UserId;
@@ -98,7 +98,7 @@ public static class WebhookEndpoints
 
             if (activePolls.Count == 0)
             {
-                return Results.Ok(new { enqueued = 0, ignored = !calendar.IsEnabled });
+                return Results.Ok(new GoogleWebhookResponse(Enqueued: 0, Ignored: !calendar.IsEnabled));
             }
 
             foreach (var poll in activePolls)
@@ -118,10 +118,15 @@ public static class WebhookEndpoints
                 "Google webhook ({State}) on calendar {CalendarId} enqueued {Count} poll sync job(s) for user {UserId}.",
                 resourceState, calendar.GoogleCalendarId, activePolls.Count, userId);
 
-            return Results.Ok(new { enqueued = activePolls.Count });
+            return Results.Ok(new GoogleWebhookResponse(Enqueued: activePolls.Count));
         })
         .AllowAnonymous()
-        .RequireRateLimiting("webhook");
+        .RequireRateLimiting("webhook")
+        .WithTags("Webhooks")
+        .WithName("receiveGoogleWebhook")
+        .WithSummary("Receives Google Calendar push notifications and enqueues affected poll sync jobs.")
+        .Produces<GoogleWebhookResponse>(StatusCodes.Status200OK)
+        .Produces(StatusCodes.Status401Unauthorized);
 
         return app;
     }

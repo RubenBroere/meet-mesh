@@ -1,6 +1,8 @@
 import { useId, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { Layers, Link2, Plus } from 'lucide-react';
-import { api } from '../../api';
+import { invalidatePollsAndGroups } from '../../api/queryClient';
+import { useCreatePoll } from '../../generated/endpoints/polls/polls';
 import type { PollGroupDto } from '../../types';
 import { detectProvider, supportsBufferOverlapAsMaybe } from '../../utils/pollUrl';
 
@@ -8,10 +10,11 @@ interface Props {
   pollGroups: PollGroupDto[];
   defaultName: string;
   defaultEmail: string;
-  onCreated: () => Promise<void>;
 }
 
-export function AddPollForm({ pollGroups, defaultName, defaultEmail, onCreated }: Props) {
+export function AddPollForm({ pollGroups, defaultName, defaultEmail }: Props) {
+  const queryClient = useQueryClient();
+  const createPollMutation = useCreatePoll();
   const [pollUrl, setPollUrl] = useState('');
   const [selectedGroupId, setSelectedGroupId] = useState<string>('');
   const [customizeGroupedPoll, setCustomizeGroupedPoll] = useState(false);
@@ -57,23 +60,25 @@ export function AddPollForm({ pollGroups, defaultName, defaultEmail, onCreated }
     try {
       const useGroupDefaults = selectedGroup !== null && !customizeGroupedPoll;
 
-      await api.createPoll({
-        pollUrl,
-        pollGroupId: selectedGroup?.id ?? null,
-        participantName: useGroupDefaults ? null : participantName || undefined,
-        participantEmail: useGroupDefaults ? null : participantEmail || undefined,
-        respectWorkingHours: useGroupDefaults ? null : respectWorkingHours,
-        markBufferOverlapAsMaybe: useGroupDefaults
-          ? null
-          : supportsBufferOverlapAsMaybe(detected)
-            ? markBufferOverlapAsMaybe
-            : false,
-        providerToken: providerToken || undefined,
+      await createPollMutation.mutateAsync({
+        data: {
+          pollUrl,
+          pollGroupId: selectedGroup?.id ?? null,
+          participantName: useGroupDefaults ? null : participantName || undefined,
+          participantEmail: useGroupDefaults ? null : participantEmail || undefined,
+          respectWorkingHours: useGroupDefaults ? null : respectWorkingHours,
+          markBufferOverlapAsMaybe: useGroupDefaults
+            ? null
+            : supportsBufferOverlapAsMaybe(detected)
+              ? markBufferOverlapAsMaybe
+              : false,
+          providerToken: providerToken || undefined,
+        },
       });
       setPollUrl('');
       setProviderToken('');
       setCustomizeGroupedPoll(false);
-      await onCreated();
+      await invalidatePollsAndGroups(queryClient);
     } catch (err) {
       setFormError(err instanceof Error ? err.message : 'Could not add poll.');
     } finally {

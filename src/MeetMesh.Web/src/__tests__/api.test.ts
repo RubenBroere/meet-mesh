@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ApiError, request, setUnauthorizedHandler } from '../api';
+import { ApiError, customFetch, setUnauthorizedHandler } from '../api/mutator';
 
-describe('api client', () => {
+describe('api mutator (customFetch)', () => {
   afterEach(() => {
     setUnauthorizedHandler(null);
     vi.restoreAllMocks();
@@ -15,7 +15,7 @@ describe('api client', () => {
       }),
     );
 
-    const res = await request<{ ok: boolean }>('/api/polls', {
+    const res = await customFetch<{ ok: boolean }>('/api/polls', {
       method: 'POST',
       headers: { 'X-Custom-Header': 'demo' },
       body: JSON.stringify({ pollUrl: 'https://timeful.app/e/abc' }),
@@ -44,7 +44,7 @@ describe('api client', () => {
       ),
     );
 
-    await expect(request('/api/settings', { method: 'PUT' })).rejects.toThrowError(
+    await expect(customFetch('/api/settings', { method: 'PUT' })).rejects.toThrowError(
       new ApiError('Buffer minutes must be between 0 and 180.', 400),
     );
   });
@@ -60,7 +60,7 @@ describe('api client', () => {
       }),
     );
 
-    await expect(request('/api/polls')).rejects.toMatchObject({ status: 401 });
+    await expect(customFetch('/api/polls')).rejects.toMatchObject({ status: 401 });
     expect(onUnauth).toHaveBeenCalledTimes(1);
   });
 });

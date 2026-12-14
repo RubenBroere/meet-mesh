@@ -58,9 +58,29 @@ MeetMesh uses **full-mirror sync semantics**: every time a poll sync runs, MeetM
 
 ---
 
+## Poll Groups & Live Inheritance
+
+Polls can be organized into reusable **Poll Groups** (e.g., *Work*, *Social*, *Hobbies*) with:
+- Custom weekly working hours (supporting multiple ranges per day and overnight windows crossing midnight),
+- Before/after buffer overrides,
+- Default **Respect working hours** and **"If needed" (Maybe)** flags,
+- Participant display name and email overrides, and
+- Per-group calendar selection & per-calendar include/exclude regex and all-day filter overrides.
+
+Member polls without explicit per-poll overrides **inherit live** from their group — editing a group automatically re-queues all active member polls for re-sync (and updates Google Calendar push watches for newly referenced calendars).
+
+---
+
+## Auto-Archiving & Failure Alerts
+
+- **Auto-Archiving:** Polls whose candidate dates have all passed or that are marked finalized/closed on the provider automatically transition to `Archived` so background workers stop polling them.
+- **Failure Alerts & One-Click Retry:** Permanent failures (DOM selector drift, GraphQL schema changes, missing auth, or anti-bot/CAPTCHA gates resulting in `Failed` or `ActionRequired`) surface in a prominent dashboard alert banner with one-click **Retry Sync** and an optional SSRF-validated failure alert webhook (Discord, Slack, ntfy, or custom — see [Production Deployment](deployment.md#failure-notification-webhooks)).
+
+---
+
 ## Per-Poll Behavior Options
 
 | Option | Default | Effect |
 | --- | --- | --- |
-| `Respect working hours` | `true` | When `true`, slots outside your weekly working hours (in your IANA timezone) are marked unavailable. Turn `false` for evening/weekend social polls so only Google Calendar busy conflicts are checked. |
+| `Respect working hours` | `true` | When `true`, slots outside your weekly working hours (in your IANA timezone) are marked unavailable. Turn `false` for evening/weekend social polls so only calendar busy conflicts are checked. |
 | `Mark buffer overlaps as "If needed"` *(Datumprikker & Timeful)* | `false` | Maps slots that are free of direct calendar conflicts—but overlap your before/after buffer—to Datumprikker's **"If needed" (Maybe)** option or Timeful's **`ifNeeded`** tier instead of Unavailable. |

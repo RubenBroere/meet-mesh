@@ -19,13 +19,13 @@ public static class CalendarEndpoints
     private const int MaxEnabledCalendarsCount = 200;
     private const int MaxSubscriptionNameLength = 200;
 
-    public sealed record UpdateCalendarSelectionRequest(List<string>? EnabledCalendarIds);
+    public sealed record UpdateCalendarSelectionRequest(List<string> EnabledCalendarIds);
     public sealed record UpdateCalendarFilterRequest(
         string? IncludeEventRegex,
         string? ExcludeEventRegex,
         CalendarEventFilterFields EventFilterFields = CalendarEventFilterFields.SummaryOnly,
         bool IgnoreAllDayEvents = false);
-    public sealed record CreateSubscriptionRequest(string? Name, string? FeedUrl);
+    public sealed record CreateSubscriptionRequest(string Name, string FeedUrl);
     public sealed record UpdateSubscriptionRequest(
         string? Name = null,
         bool? IsEnabled = null,
@@ -36,7 +36,9 @@ public static class CalendarEndpoints
 
     public static IEndpointRouteBuilder MapCalendarEndpoints(this IEndpointRouteBuilder app)
     {
-        var group = app.MapGroup("/api/calendars").RequireAuthorization();
+        var group = app.MapGroup("/api/calendars")
+            .RequireAuthorization()
+            .WithTags("Calendars");
 
         group.MapGet("", async (
             ClaimsPrincipal principal,
@@ -74,7 +76,10 @@ public static class CalendarEndpoints
                 connection.ConnectedAt,
                 calendars,
                 subscriptions));
-        });
+        })
+        .WithName("getCalendars")
+        .WithSummary("Gets Google Calendar connection status, monitored calendars, and subscribed URL feeds.")
+        .Produces<CalendarConnectionSummary>(StatusCodes.Status200OK);
 
         group.MapGet("/connect", async (
             ClaimsPrincipal principal,
@@ -117,7 +122,10 @@ public static class CalendarEndpoints
                     .LogWarning(ex, "Google Calendar OAuth connect failed: credentials not configured.");
                 return Results.Redirect("/?calendarError=not_configured");
             }
-        });
+        })
+        .WithName("connectGoogleCalendar")
+        .WithSummary("Starts the Google Calendar OAuth 2.0 authorization redirect.")
+        .Produces(StatusCodes.Status302Found);
 
         group.MapGet("/callback", async (
             string? code,
@@ -192,7 +200,10 @@ public static class CalendarEndpoints
                 logger.LogError(ex, "Google Calendar OAuth authorization failed for user {UserId}", user.Id);
                 return Results.Redirect("/?calendarError=oauth_failed");
             }
-        });
+        })
+        .WithName("googleCalendarCallback")
+        .WithSummary("Handles the Google Calendar OAuth 2.0 callback and redirects back to the UI.")
+        .Produces(StatusCodes.Status302Found);
 
         group.MapPost("/refresh", async (
             ClaimsPrincipal principal,
@@ -206,11 +217,11 @@ public static class CalendarEndpoints
             try
             {
                 var calendars = await calendarProvider.RefreshCalendarListAsync(user.Id, ct);
-                return Results.Ok(calendars.Select(ToMonitoredDto));
+                return Results.Ok(calendars.Select(ToMonitoredDto).ToList());
             }
             catch (InvalidOperationException ex)
             {
-                return Results.BadRequest(new { error = ex.Message });
+                return Results.BadRequest(new ApiErrorResponse(ex.Message));
             }
             catch (Exception ex)
             {
@@ -221,7 +232,13 @@ public static class CalendarEndpoints
                     title: "Google Calendar Error",
                     detail: "Could not refresh calendars from Google Calendar.");
             }
-        }).RequireRateLimiting("expensive");
+        })
+        .RequireRateLimiting("expensive")
+        .WithName("refreshCalendars")
+        .WithSummary("Refreshes the user's monitored Google Calendar list from Google.")
+        .Produces<List<MonitoredCalendarDto>>(StatusCodes.Status200OK)
+        .Produces<ApiErrorResponse>(StatusCodes.Status400BadRequest)
+        .ProducesProblem(StatusCodes.Status502BadGateway);
 
         group.MapPut("/selection", async (
             UpdateCalendarSelectionRequest request,
@@ -238,7 +255,7 @@ public static class CalendarEndpoints
             var ids = request.EnabledCalendarIds ?? [];
             if (ids.Count > MaxEnabledCalendarsCount)
             {
-                return Results.BadRequest(new { error = $"At most {MaxEnabledCalendarsCount} calendar IDs may be selected." });
+                return Results.BadRequest(new ApiErrorResponse($"At most {MaxEnabledCalendarsCount} calendar IDs may be selected."));
             }
 
             var user = await principal.GetRequiredCurrentUserAsync(db, clock, ct);
@@ -247,11 +264,11 @@ public static class CalendarEndpoints
             {
                 var updated = await calendarProvider.UpdateCalendarSelectionAsync(user.Id, ids, webhookUri, ct);
                 await EndpointHelpers.EnqueueActivePollsAsync(db, backgroundJobs, clock, user.Id, ct: ct);
-                return Results.Ok(updated.Select(ToMonitoredDto));
+                return Results.Ok(updated.Select(ToMonitoredDto).ToList());
             }
             catch (InvalidOperationException ex)
             {
-                return Results.BadRequest(new { error = ex.Message });
+                return Results.BadRequest(new ApiErrorResponse(ex.Message));
             }
             catch (Exception ex)
             {
@@ -262,7 +279,12 @@ public static class CalendarEndpoints
                     title: "Google Calendar Error",
                     detail: "Could not update Google Calendar selection.");
             }
-        });
+        })
+        .WithName("updateCalendarSelection")
+        .WithSummary("Updates which Google calendars count toward busy conflicts and re-syncs active polls.")
+        .Produces<List<MonitoredCalendarDto>>(StatusCodes.Status200OK)
+        .Produces<ApiErrorResponse>(StatusCodes.Status400BadRequest)
+        .ProducesProblem(StatusCodes.Status502BadGateway);
 
         group.MapPut("/google/{id:guid}/filter", async (
             Guid id,
@@ -275,7 +297,7 @@ public static class CalendarEndpoints
         {
             if (!Enum.IsDefined(request.EventFilterFields))
             {
-                return Results.BadRequest(new { error = $"Invalid event filter field scope '{request.EventFilterFields}'." });
+                return Results.BadRequest(new ApiErrorResponse($"Invalid event filter field scope '{request.EventFilterFields}'."));
             }
 
             var (valid, error, normInclude, normExclude) = CalendarEventFilter.Validate(
@@ -283,7 +305,7 @@ public static class CalendarEndpoints
                 request.ExcludeEventRegex);
             if (!valid)
             {
-                return Results.BadRequest(new { error });
+                return Results.BadRequest(new ApiErrorResponse(error ?? "Invalid event filter regex."));
             }
 
             var user = await principal.GetRequiredCurrentUserAsync(db, clock, ct);
@@ -305,7 +327,12 @@ public static class CalendarEndpoints
             await EndpointHelpers.EnqueueActivePollsAsync(db, backgroundJobs, clock, user.Id, ct: ct);
 
             return Results.Ok(ToMonitoredDto(cal));
-        });
+        })
+        .WithName("updateGoogleCalendarFilter")
+        .WithSummary("Updates per-calendar include/exclude regex and all-day event filters for a Google calendar.")
+        .Produces<MonitoredCalendarDto>(StatusCodes.Status200OK)
+        .Produces<ApiErrorResponse>(StatusCodes.Status400BadRequest)
+        .Produces(StatusCodes.Status404NotFound);
 
         group.MapPost("/watch/renew", async (
             ClaimsPrincipal principal,
@@ -326,7 +353,7 @@ public static class CalendarEndpoints
                     webhookUri,
                     Duration.FromDays(30),
                     ct);
-                return Results.Ok(new { renewed });
+                return Results.Ok(new RenewWatchesResponse(renewed));
             }
             catch (Exception ex)
             {
@@ -337,7 +364,12 @@ public static class CalendarEndpoints
                     title: "Google Calendar Error",
                     detail: "Could not renew Google Calendar push watches.");
             }
-        }).RequireRateLimiting("expensive");
+        })
+        .RequireRateLimiting("expensive")
+        .WithName("renewWatches")
+        .WithSummary("Renews Google Calendar push notification watch channels for the current user.")
+        .Produces<RenewWatchesResponse>(StatusCodes.Status200OK)
+        .ProducesProblem(StatusCodes.Status502BadGateway);
 
         group.MapDelete("/disconnect", async (
             ClaimsPrincipal principal,
@@ -351,7 +383,10 @@ public static class CalendarEndpoints
             await calendarProvider.DisconnectAsync(user.Id, ct);
             await EndpointHelpers.EnqueueActivePollsAsync(db, backgroundJobs, clock, user.Id, ct: ct);
             return Results.NoContent();
-        });
+        })
+        .WithName("disconnectCalendar")
+        .WithSummary("Stops active Google watch channels, disconnects Google Calendar, and re-syncs active polls.")
+        .Produces(StatusCodes.Status204NoContent);
 
         // Subscribed URL Calendars (iCalendar / .ics / webcal:// feeds)
         var subsGroup = group.MapGroup("/subscriptions");
@@ -371,7 +406,10 @@ public static class CalendarEndpoints
                 .ToListAsync(ct);
 
             return Results.Ok(subs);
-        });
+        })
+        .WithName("getSubscriptions")
+        .WithSummary("Lists the current user's subscribed iCalendar (.ics) URL feeds.")
+        .Produces<List<SubscribedCalendarDto>>(StatusCodes.Status200OK);
 
         subsGroup.MapPost("", async (
             CreateSubscriptionRequest request,
@@ -385,12 +423,12 @@ public static class CalendarEndpoints
         {
             if (string.IsNullOrWhiteSpace(request.FeedUrl))
             {
-                return Results.BadRequest(new { error = "Calendar feed URL is required." });
+                return Results.BadRequest(new ApiErrorResponse("Calendar feed URL is required."));
             }
 
             if (request.Name is { Length: > MaxSubscriptionNameLength })
             {
-                return Results.BadRequest(new { error = $"Calendar name must be {MaxSubscriptionNameLength} characters or fewer." });
+                return Results.BadRequest(new ApiErrorResponse($"Calendar name must be {MaxSubscriptionNameLength} characters or fewer."));
             }
 
             var user = await principal.GetRequiredCurrentUserAsync(db, clock, ct);
@@ -407,27 +445,33 @@ public static class CalendarEndpoints
             }
             catch (ArgumentException ex)
             {
-                return Results.BadRequest(new { error = ex.Message });
+                return Results.BadRequest(new ApiErrorResponse(ex.Message));
             }
             catch (InvalidOperationException ex) when (ex.Message.Contains("already subscribed", StringComparison.OrdinalIgnoreCase))
             {
-                return Results.Conflict(new { error = ex.Message });
+                return Results.Conflict(new ApiErrorResponse(ex.Message));
             }
             catch (DbUpdateException ex) when (EndpointHelpers.IsUniqueConstraintViolation(ex))
             {
-                return Results.Conflict(new { error = "You are already subscribed to this calendar URL." });
+                return Results.Conflict(new ApiErrorResponse("You are already subscribed to this calendar URL."));
             }
             catch (InvalidOperationException ex)
             {
-                return Results.BadRequest(new { error = ex.Message });
+                return Results.BadRequest(new ApiErrorResponse(ex.Message));
             }
             catch (HttpRequestException ex)
             {
                 loggerFactory.CreateLogger("MeetMesh.Subscriptions")
                     .LogWarning(ex, "Failed to fetch subscribed calendar URL during subscribe for user {UserId}", user.Id);
-                return Results.BadRequest(new { error = "Could not fetch the calendar feed URL. Verify the URL is reachable and returns a valid .ics feed." });
+                return Results.BadRequest(new ApiErrorResponse("Could not fetch the calendar feed URL. Verify the URL is reachable and returns a valid .ics feed."));
             }
-        }).RequireRateLimiting("expensive");
+        })
+        .RequireRateLimiting("expensive")
+        .WithName("createSubscription")
+        .WithSummary("Subscribes to an iCalendar (.ics / webcal://) URL feed and re-syncs active polls.")
+        .Produces<SubscribedCalendarDto>(StatusCodes.Status201Created)
+        .Produces<ApiErrorResponse>(StatusCodes.Status400BadRequest)
+        .Produces<ApiErrorResponse>(StatusCodes.Status409Conflict);
 
         subsGroup.MapPatch("/{id:guid}", async (
             Guid id,
@@ -450,12 +494,12 @@ public static class CalendarEndpoints
                 var trimmedName = request.Name.Trim();
                 if (string.IsNullOrWhiteSpace(trimmedName))
                 {
-                    return Results.BadRequest(new { error = "Calendar name cannot be empty." });
+                    return Results.BadRequest(new ApiErrorResponse("Calendar name cannot be empty."));
                 }
 
                 if (trimmedName.Length > MaxSubscriptionNameLength)
                 {
-                    return Results.BadRequest(new { error = $"Calendar name must be {MaxSubscriptionNameLength} characters or fewer." });
+                    return Results.BadRequest(new ApiErrorResponse($"Calendar name must be {MaxSubscriptionNameLength} characters or fewer."));
                 }
 
                 sub.Name = trimmedName;
@@ -472,7 +516,7 @@ public static class CalendarEndpoints
             {
                 if (!Enum.IsDefined(request.EventFilterFields.Value))
                 {
-                    return Results.BadRequest(new { error = $"Invalid event filter field scope '{request.EventFilterFields.Value}'." });
+                    return Results.BadRequest(new ApiErrorResponse($"Invalid event filter field scope '{request.EventFilterFields.Value}'."));
                 }
 
                 if (sub.EventFilterFields != request.EventFilterFields.Value)
@@ -495,7 +539,7 @@ public static class CalendarEndpoints
                 var (valid, error, normInclude, normExclude) = CalendarEventFilter.Validate(nextInclude, nextExclude);
                 if (!valid)
                 {
-                    return Results.BadRequest(new { error });
+                    return Results.BadRequest(new ApiErrorResponse(error ?? "Invalid event filter regex."));
                 }
 
                 if (sub.IncludeEventRegex != normInclude || sub.ExcludeEventRegex != normExclude)
@@ -515,7 +559,12 @@ public static class CalendarEndpoints
             }
 
             return Results.Ok(ToDto(sub));
-        });
+        })
+        .WithName("updateSubscription")
+        .WithSummary("Updates a subscribed URL calendar's name, enabled state, or event filters.")
+        .Produces<SubscribedCalendarDto>(StatusCodes.Status200OK)
+        .Produces<ApiErrorResponse>(StatusCodes.Status400BadRequest)
+        .Produces(StatusCodes.Status404NotFound);
 
         subsGroup.MapPost("/{id:guid}/sync", async (
             Guid id,
@@ -541,7 +590,12 @@ public static class CalendarEndpoints
             {
                 return Results.NotFound();
             }
-        }).RequireRateLimiting("expensive");
+        })
+        .RequireRateLimiting("expensive")
+        .WithName("syncSubscription")
+        .WithSummary("Immediately re-fetches a subscribed .ics feed and re-syncs active polls.")
+        .Produces<SubscribedCalendarDto>(StatusCodes.Status200OK)
+        .Produces(StatusCodes.Status404NotFound);
 
         subsGroup.MapDelete("/{id:guid}", async (
             Guid id,
@@ -563,7 +617,11 @@ public static class CalendarEndpoints
 
             await EndpointHelpers.EnqueueActivePollsAsync(db, backgroundJobs, clock, user.Id, ct: ct);
             return Results.NoContent();
-        });
+        })
+        .WithName("deleteSubscription")
+        .WithSummary("Deletes a subscribed URL calendar and re-syncs active polls.")
+        .Produces(StatusCodes.Status204NoContent)
+        .Produces(StatusCodes.Status404NotFound);
 
         return app;
     }

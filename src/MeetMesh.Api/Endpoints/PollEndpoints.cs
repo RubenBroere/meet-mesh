@@ -19,7 +19,7 @@ public static class PollEndpoints
     private const int MaxListLimit = 200;
 
     public sealed record CreatePollRequest(
-        string? PollUrl,
+        string PollUrl,
         string? ParticipantName = null,
         string? ParticipantEmail = null,
         bool? RespectWorkingHours = null,
@@ -83,7 +83,9 @@ public static class PollEndpoints
 
     public static IEndpointRouteBuilder MapPollEndpoints(this IEndpointRouteBuilder app)
     {
-        var group = app.MapGroup("/api/polls").RequireAuthorization();
+        var group = app.MapGroup("/api/polls")
+            .RequireAuthorization()
+            .WithTags("Polls");
 
         group.MapGet("", async (
             bool? includeArchived,
@@ -121,8 +123,11 @@ public static class PollEndpoints
                 })
                 .ToListAsync(ct);
 
-            return Results.Ok(polls.Select(x => ToDto(x.Poll, user, x.LatestAttempt)));
-        });
+            return Results.Ok(polls.Select(x => ToDto(x.Poll, user, x.LatestAttempt)).ToList());
+        })
+        .WithName("getPolls")
+        .WithSummary("Lists the current user's synced polls with effective settings and latest sync attempt.")
+        .Produces<List<SyncedPollDto>>(StatusCodes.Status200OK);
 
         group.MapPost("", async (
             CreatePollRequest request,
@@ -135,7 +140,7 @@ public static class PollEndpoints
         {
             if (!PollUrlParser.TryParse(request.PollUrl, out var parsed, out var parseError) || parsed is null)
             {
-                return Results.BadRequest(new { error = parseError ?? "Invalid poll URL." });
+                return Results.BadRequest(new ApiErrorResponse(parseError ?? "Invalid poll URL."));
             }
 
             var validationError = ValidateParticipantAndToken(
@@ -144,7 +149,7 @@ public static class PollEndpoints
                 request.ProviderToken);
             if (validationError is not null)
             {
-                return Results.BadRequest(new { error = validationError });
+                return Results.BadRequest(new ApiErrorResponse(validationError));
             }
 
             var user = await principal.GetRequiredCurrentUserAsync(db, clock, ct);
@@ -156,7 +161,7 @@ public static class PollEndpoints
 
             if (exists)
             {
-                return Results.Conflict(new { error = "This poll is already being tracked in your MeetMesh workspace." });
+                return Results.Conflict(new ApiErrorResponse("This poll is already being tracked in your MeetMesh workspace."));
             }
 
             PollGroup? pollGroup = null;
@@ -167,7 +172,7 @@ public static class PollEndpoints
                     ct);
                 if (pollGroup is null)
                 {
-                    return Results.BadRequest(new { error = "Selected poll group was not found." });
+                    return Results.BadRequest(new ApiErrorResponse("Selected poll group was not found."));
                 }
             }
 
@@ -212,13 +217,18 @@ public static class PollEndpoints
             }
             catch (DbUpdateException ex) when (EndpointHelpers.IsUniqueConstraintViolation(ex))
             {
-                return Results.Conflict(new { error = "This poll is already being tracked in your MeetMesh workspace." });
+                return Results.Conflict(new ApiErrorResponse("This poll is already being tracked in your MeetMesh workspace."));
             }
 
             backgroundJobs.Enqueue<IPollSyncJob>(job => job.SyncPollAsync(poll.Id, CancellationToken.None));
 
             return Results.Created($"/api/polls/{poll.Id}", ToDto(poll, user, null));
-        });
+        })
+        .WithName("createPoll")
+        .WithSummary("Creates a new tracked poll and enqueues an immediate sync job.")
+        .Produces<SyncedPollDto>(StatusCodes.Status201Created)
+        .Produces<ApiErrorResponse>(StatusCodes.Status400BadRequest)
+        .Produces<ApiErrorResponse>(StatusCodes.Status409Conflict);
 
         group.MapPatch("/{id:guid}", async (
             Guid id,
@@ -236,7 +246,7 @@ public static class PollEndpoints
                 request.ProviderToken);
             if (validationError is not null)
             {
-                return Results.BadRequest(new { error = validationError });
+                return Results.BadRequest(new ApiErrorResponse(validationError));
             }
 
             var user = await principal.GetRequiredCurrentUserAsync(db, clock, ct);
@@ -266,7 +276,7 @@ public static class PollEndpoints
                     ct);
                 if (targetGroup is null)
                 {
-                    return Results.BadRequest(new { error = "Selected poll group was not found." });
+                    return Results.BadRequest(new ApiErrorResponse("Selected poll group was not found."));
                 }
 
                 if (poll.PollGroupId != targetGroup.Id)
@@ -398,7 +408,12 @@ public static class PollEndpoints
                 .FirstOrDefaultAsync(ct);
 
             return Results.Ok(ToDto(poll, user, latestAttempt));
-        });
+        })
+        .WithName("updatePoll")
+        .WithSummary("Updates a tracked poll's group membership, overrides, enabled state, or provider token.")
+        .Produces<SyncedPollDto>(StatusCodes.Status200OK)
+        .Produces<ApiErrorResponse>(StatusCodes.Status400BadRequest)
+        .Produces(StatusCodes.Status404NotFound);
 
         group.MapPost("/{id:guid}/sync", async (
             Guid id,
@@ -424,8 +439,13 @@ public static class PollEndpoints
             await db.SaveChangesAsync(ct);
 
             var jobId = backgroundJobs.Enqueue<IPollSyncJob>(job => job.SyncPollAsync(poll.Id, CancellationToken.None));
-            return Results.Accepted($"/api/polls/{poll.Id}", new { pollId = poll.Id, jobId, status = PollSyncStatus.Pending });
-        }).RequireRateLimiting("expensive");
+            return Results.Accepted($"/api/polls/{poll.Id}", new TriggerPollSyncResponse(poll.Id, jobId, PollSyncStatus.Pending));
+        })
+        .RequireRateLimiting("expensive")
+        .WithName("retrySyncPoll")
+        .WithSummary("Resets error state and enqueues an immediate background sync job for a poll.")
+        .Produces<TriggerPollSyncResponse>(StatusCodes.Status202Accepted)
+        .Produces(StatusCodes.Status404NotFound);
 
         group.MapGet("/{id:guid}/attempts", async (
             Guid id,
@@ -459,7 +479,11 @@ public static class PollEndpoints
                 .ToListAsync(ct);
 
             return Results.Ok(attempts);
-        });
+        })
+        .WithName("getPollAttempts")
+        .WithSummary("Returns the 20 most recent sync attempts for a poll.")
+        .Produces<List<PollAttemptSummaryDto>>(StatusCodes.Status200OK)
+        .Produces(StatusCodes.Status404NotFound);
 
         group.MapDelete("/{id:guid}", async (
             Guid id,
@@ -478,7 +502,11 @@ public static class PollEndpoints
             db.SyncedPolls.Remove(poll);
             await db.SaveChangesAsync(ct);
             return Results.NoContent();
-        });
+        })
+        .WithName("deletePoll")
+        .WithSummary("Deletes a tracked poll and its sync history.")
+        .Produces(StatusCodes.Status204NoContent)
+        .Produces(StatusCodes.Status404NotFound);
 
         return app;
     }
