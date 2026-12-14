@@ -24,12 +24,15 @@ public sealed class GoogleCalendarProvider(
     IClock clock,
     ILogger<GoogleCalendarProvider> logger) : ICalendarProvider
 {
+    private const int FreeBusyBatchSize = 50;
+    private const int MaxPaginationPages = 20;
+    private const int MaxCalendarSummaryLength = 320;
+
     private static readonly string[] Scopes =
     [
         "openid",
         "email",
-        CalendarService.Scope.CalendarReadonly,
-        CalendarService.Scope.CalendarEvents
+        CalendarService.Scope.CalendarReadonly
     ];
 
     public Uri BuildAuthorizationUrl(string state, Uri redirectUri)
@@ -81,8 +84,8 @@ public sealed class GoogleCalendarProvider(
         var credential = new UserCredential(flow, userId.ToString(), token);
         using var service = CreateCalendarService(credential);
 
-        var calendarList = await service.CalendarList.List().ExecuteAsync(ct);
-        var primaryCal = calendarList.Items?.FirstOrDefault(i => i.Primary == true);
+        var calendarEntries = await ListAllCalendarsAsync(service, ct);
+        var primaryCal = calendarEntries.FirstOrDefault(i => i.Primary == true);
         var googleEmail = primaryCal?.Id ?? (await db.Users.Where(u => u.Id == userId).Select(u => u.Email).FirstAsync(ct));
 
         if (existing is null)
@@ -112,13 +115,23 @@ public sealed class GoogleCalendarProvider(
             existing.UpdatedAt = now;
         }
 
-        UpsertMonitoredCalendars(existing, calendarList.Items ?? []);
+        var removedCalendars = UpsertMonitoredCalendars(existing, calendarEntries);
+        foreach (var removed in removedCalendars)
+        {
+            if (removed.WebhookChannelId is not null && removed.WebhookResourceId is not null)
+            {
+                await TryStopWatchAsync(service, removed, ct);
+            }
+
+            existing.MonitoredCalendars.Remove(removed);
+            db.MonitoredCalendars.Remove(removed);
+        }
+
         await db.SaveChangesAsync(ct);
 
         if (webhookCallbackUrl is not null && webhookCallbackUrl.Scheme == Uri.UriSchemeHttps)
         {
             await SyncWatchesForConnectionAsync(existing, webhookCallbackUrl, ct);
-            await db.SaveChangesAsync(ct);
         }
         else
         {
@@ -137,9 +150,20 @@ public sealed class GoogleCalendarProvider(
             .FirstOrDefaultAsync(c => c.UserId == userId, ct)
             ?? throw new InvalidOperationException("Google Calendar is not connected.");
 
-        using var service = await CreateAuthorizedServiceAsync(connection, ct);
-        var list = await service.CalendarList.List().ExecuteAsync(ct);
-        UpsertMonitoredCalendars(connection, list.Items ?? []);
+        using var lease = await CreateAuthorizedServiceAsync(connection, ct);
+        var entries = await ListAllCalendarsAsync(lease.Service, ct);
+        var removedCalendars = UpsertMonitoredCalendars(connection, entries);
+        foreach (var removed in removedCalendars)
+        {
+            if (removed.WebhookChannelId is not null && removed.WebhookResourceId is not null)
+            {
+                await TryStopWatchAsync(lease.Service, removed, ct);
+            }
+
+            connection.MonitoredCalendars.Remove(removed);
+            db.MonitoredCalendars.Remove(removed);
+        }
+
         await db.SaveChangesAsync(ct);
 
         return connection.MonitoredCalendars.OrderByDescending(c => c.IsPrimary).ThenBy(c => c.Summary).ToList();
@@ -162,8 +186,8 @@ public sealed class GoogleCalendarProvider(
             cal.IsEnabled = enabledSet.Contains(cal.GoogleCalendarId);
         }
 
-        await SyncWatchesForConnectionAsync(connection, webhookCallbackUrl, ct);
         await db.SaveChangesAsync(ct);
+        await SyncWatchesForConnectionAsync(connection, webhookCallbackUrl, ct);
         return connection.MonitoredCalendars.OrderByDescending(c => c.IsPrimary).ThenBy(c => c.Summary).ToList();
     }
 
@@ -182,7 +206,6 @@ public sealed class GoogleCalendarProvider(
         }
 
         await SyncWatchesForConnectionAsync(connection, webhookCallbackUrl, ct);
-        await db.SaveChangesAsync(ct);
     }
 
     private async Task SyncWatchesForConnectionAsync(
@@ -211,32 +234,59 @@ public sealed class GoogleCalendarProvider(
             return;
         }
 
-        using var service = await CreateAuthorizedServiceAsync(connection, ct);
-        foreach (var cal in needsStop)
+        var dirty = false;
+        try
         {
-            await TryStopWatchAsync(service, cal, ct);
-        }
-
-        if (canRegister && webhookCallbackUrl is not null)
-        {
-            foreach (var cal in needsStart)
+            using var lease = await CreateAuthorizedServiceAsync(connection, ct);
+            foreach (var cal in needsStop)
             {
-                await RegisterWatchAsync(service, cal, webhookCallbackUrl, ct);
+                await TryStopWatchAsync(lease.Service, cal, ct);
+                dirty = true;
+            }
+
+            if (canRegister && webhookCallbackUrl is not null)
+            {
+                foreach (var cal in needsStart)
+                {
+                    if (cal.WebhookChannelId is not null && cal.WebhookResourceId is not null)
+                    {
+                        await TryStopWatchAsync(lease.Service, cal, ct);
+                        dirty = true;
+                    }
+
+                    await RegisterWatchAsync(lease.Service, cal, webhookCallbackUrl, ct);
+                    dirty = true;
+                }
+            }
+        }
+        finally
+        {
+            if (dirty)
+            {
+                // Persist any stopped/registered channels even if a later calendar fails
+                await db.SaveChangesAsync(CancellationToken.None);
             }
         }
     }
 
     private async Task<HashSet<string>> GetWatchedCalendarIdsAsync(UserConnection connection, CancellationToken ct)
     {
-        var watched = new HashSet<string>(
-            connection.MonitoredCalendars.Where(c => c.IsEnabled).Select(c => c.GoogleCalendarId),
-            StringComparer.OrdinalIgnoreCase);
-
         var customGroupRules = await db.PollGroups
             .AsNoTracking()
             .Where(g => g.UserId == connection.UserId && g.UseCustomCalendarSelection)
             .Select(g => g.CalendarRules)
             .ToListAsync(ct);
+
+        return BuildWatchedCalendarIdSet(connection, customGroupRules);
+    }
+
+    private static HashSet<string> BuildWatchedCalendarIdSet(
+        UserConnection connection,
+        IEnumerable<List<PollGroupCalendarRule>> customGroupRules)
+    {
+        var watched = new HashSet<string>(
+            connection.MonitoredCalendars.Where(c => c.IsEnabled).Select(c => c.GoogleCalendarId),
+            StringComparer.OrdinalIgnoreCase);
 
         foreach (var rules in customGroupRules)
         {
@@ -276,11 +326,31 @@ public sealed class GoogleCalendarProvider(
         }
 
         var connections = await query.ToListAsync(ct);
+        if (connections.Count == 0)
+        {
+            return 0;
+        }
+
+        // Batch-load custom PollGroup calendar rules across all connections to avoid N+1 queries
+        var userIds = connections.Select(c => c.UserId).Distinct().ToList();
+        var groupRulesByUser = (await db.PollGroups
+                .AsNoTracking()
+                .Where(g => userIds.Contains(g.UserId) && g.UseCustomCalendarSelection)
+                .Select(g => new { g.UserId, g.CalendarRules })
+                .ToListAsync(ct))
+            .GroupBy(x => x.UserId)
+            .ToDictionary(g => g.Key, g => g.Select(x => x.CalendarRules).ToList());
+
         var renewed = 0;
 
         foreach (var connection in connections)
         {
-            var watchedIds = await GetWatchedCalendarIdsAsync(connection, ct);
+            ct.ThrowIfCancellationRequested();
+
+            var userGroupRules = groupRulesByUser.TryGetValue(connection.UserId, out var rules)
+                ? rules
+                : [];
+            var watchedIds = BuildWatchedCalendarIdSet(connection, userGroupRules);
             var needsRenewal = connection.MonitoredCalendars
                 .Where(c => watchedIds.Contains(c.GoogleCalendarId) &&
                             (c.WebhookExpiresAt is null || c.WebhookExpiresAt <= threshold))
@@ -291,25 +361,36 @@ public sealed class GoogleCalendarProvider(
                 continue;
             }
 
+            var renewedForConnection = 0;
             try
             {
-                using var service = await CreateAuthorizedServiceAsync(connection, ct);
+                using var lease = await CreateAuthorizedServiceAsync(connection, ct);
                 foreach (var cal in needsRenewal)
                 {
                     if (cal.WebhookChannelId is not null && cal.WebhookResourceId is not null)
                     {
-                        await TryStopWatchAsync(service, cal, ct);
+                        await TryStopWatchAsync(lease.Service, cal, ct);
                     }
 
-                    await RegisterWatchAsync(service, cal, webhookCallbackUrl, ct);
-                    renewed++;
+                    await RegisterWatchAsync(lease.Service, cal, webhookCallbackUrl, ct);
+                    renewedForConnection++;
                 }
-
-                await db.SaveChangesAsync(ct);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw;
             }
             catch (Exception ex)
             {
                 logger.LogError(ex, "Failed to renew Google Calendar watch channels for user {UserId}", connection.UserId);
+            }
+            finally
+            {
+                if (renewedForConnection > 0)
+                {
+                    await db.SaveChangesAsync(CancellationToken.None);
+                    renewed += renewedForConnection;
+                }
             }
         }
 
@@ -329,11 +410,15 @@ public sealed class GoogleCalendarProvider(
 
         try
         {
-            using var service = await CreateAuthorizedServiceAsync(connection, ct);
+            using var lease = await CreateAuthorizedServiceAsync(connection, ct);
             foreach (var cal in connection.MonitoredCalendars.Where(c => c.WebhookChannelId is not null))
             {
-                await TryStopWatchAsync(service, cal, ct);
+                await TryStopWatchAsync(lease.Service, cal, ct);
             }
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
         }
         catch (Exception ex)
         {
@@ -357,10 +442,13 @@ public sealed class GoogleCalendarProvider(
         IReadOnlyList<GoogleCalendarQuery>? calendarQueries,
         CancellationToken ct = default)
     {
-        var connection = await db.UserConnections
-            .Include(c => c.MonitoredCalendars)
-            .FirstOrDefaultAsync(c => c.UserId == userId, ct);
+        var query = db.UserConnections.AsNoTracking();
+        if (calendarQueries is null)
+        {
+            query = query.Include(c => c.MonitoredCalendars);
+        }
 
+        var connection = await query.FirstOrDefaultAsync(c => c.UserId == userId, ct);
         if (connection is null)
         {
             return [];
@@ -387,24 +475,49 @@ public sealed class GoogleCalendarProvider(
             .ToList();
 
         var results = new List<Interval>();
-        using var service = await CreateAuthorizedServiceAsync(connection, ct);
+        using var lease = await CreateAuthorizedServiceAsync(connection, ct);
 
         if (unfilteredIds.Count > 0)
         {
-            var request = new FreeBusyRequest
+            foreach (var batch in unfilteredIds.Chunk(FreeBusyBatchSize))
             {
-                TimeMinDateTimeOffset = window.Start.ToDateTimeOffset(),
-                TimeMaxDateTimeOffset = window.End.ToDateTimeOffset(),
-                TimeZone = "UTC",
-                Items = unfilteredIds.Select(id => new FreeBusyRequestItem { Id = id }).ToList()
-            };
-
-            var response = await service.Freebusy.Query(request).ExecuteAsync(ct);
-            if (response.Calendars is not null)
-            {
-                foreach (var entry in response.Calendars.Values)
+                var request = new FreeBusyRequest
                 {
-                    if (entry.Busy is null) continue;
+                    TimeMinDateTimeOffset = window.Start.ToDateTimeOffset(),
+                    TimeMaxDateTimeOffset = window.End.ToDateTimeOffset(),
+                    TimeZone = "UTC",
+                    Items = batch.Select(id => new FreeBusyRequestItem { Id = id }).ToList()
+                };
+
+                var response = await lease.Service.Freebusy.Query(request).ExecuteAsync(ct);
+                if (response.Calendars is null)
+                {
+                    throw new InvalidOperationException("Google Calendar FreeBusy response did not include calendar entries.");
+                }
+
+                foreach (var requestedId in batch)
+                {
+                    if (!response.Calendars.TryGetValue(requestedId, out var entry))
+                    {
+                        throw new InvalidOperationException(
+                            $"Google Calendar FreeBusy response omitted requested calendar '{requestedId}'.");
+                    }
+
+                    if (entry.Errors is { Count: > 0 })
+                    {
+                        var reasons = string.Join(", ", entry.Errors.Select(e => e.Reason ?? e.Domain ?? "unknown"));
+                        logger.LogWarning(
+                            "Google FreeBusy returned errors for calendar {CalendarId}: {Reasons}",
+                            requestedId, reasons);
+                        throw new InvalidOperationException(
+                            $"Google Calendar FreeBusy error for calendar '{requestedId}': {reasons}");
+                    }
+
+                    if (entry.Busy is null)
+                    {
+                        continue;
+                    }
+
                     foreach (var period in entry.Busy)
                     {
                         if (period.StartDateTimeOffset.HasValue && period.EndDateTimeOffset.HasValue)
@@ -423,15 +536,44 @@ public sealed class GoogleCalendarProvider(
 
         if (filteredQueries.Count > 0)
         {
-            var fallbackZone = DateTimeZoneProviders.Tzdb.GetZoneOrNull(fallbackTimeZoneId) ?? DateTimeZone.Utc;
-            foreach (var query in filteredQueries)
+            var fallbackZone = string.IsNullOrWhiteSpace(fallbackTimeZoneId)
+                ? DateTimeZone.Utc
+                : DateTimeZoneProviders.Tzdb.GetZoneOrNull(fallbackTimeZoneId) ?? DateTimeZone.Utc;
+
+            foreach (var filteredQuery in filteredQueries)
             {
-                var events = await ListEventsInWindowAsync(service, query.GoogleCalendarId, window, ct);
-                results.AddRange(ExtractBusyIntervalsFromEvents(events, window, fallbackZone, query.Filter));
+                var events = await ListEventsInWindowAsync(lease.Service, filteredQuery.GoogleCalendarId, window, ct);
+                results.AddRange(ExtractBusyIntervalsFromEvents(events, window, fallbackZone, filteredQuery.Filter));
             }
         }
 
         return results;
+    }
+
+    private static async Task<List<CalendarListEntry>> ListAllCalendarsAsync(
+        CalendarService service,
+        CancellationToken ct)
+    {
+        var collected = new List<CalendarListEntry>();
+        string? pageToken = null;
+        for (var pageIndex = 0; pageIndex < MaxPaginationPages; pageIndex++)
+        {
+            var req = service.CalendarList.List();
+            req.PageToken = pageToken;
+            var page = await req.ExecuteAsync(ct);
+            if (page.Items is { Count: > 0 })
+            {
+                collected.AddRange(page.Items);
+            }
+
+            pageToken = page.NextPageToken;
+            if (string.IsNullOrEmpty(pageToken))
+            {
+                break;
+            }
+        }
+
+        return collected;
     }
 
     private static async Task<List<Event>> ListEventsInWindowAsync(
@@ -442,7 +584,7 @@ public sealed class GoogleCalendarProvider(
     {
         var collected = new List<Event>();
         string? pageToken = null;
-        do
+        for (var pageIndex = 0; pageIndex < MaxPaginationPages; pageIndex++)
         {
             var listReq = service.Events.List(calendarId);
             listReq.SingleEvents = true;
@@ -450,6 +592,7 @@ public sealed class GoogleCalendarProvider(
             listReq.TimeMinDateTimeOffset = (window.Start - Duration.FromDays(1)).ToDateTimeOffset();
             listReq.TimeMaxDateTimeOffset = (window.End + Duration.FromDays(1)).ToDateTimeOffset();
             listReq.MaxResults = 2500;
+            listReq.Fields = "nextPageToken,items(status,transparency,eventType,summary,description,location,start,end,attendees(self,responseStatus))";
             listReq.PageToken = pageToken;
 
             var page = await listReq.ExecuteAsync(ct);
@@ -459,7 +602,11 @@ public sealed class GoogleCalendarProvider(
             }
 
             pageToken = page.NextPageToken;
-        } while (!string.IsNullOrEmpty(pageToken));
+            if (string.IsNullOrEmpty(pageToken))
+            {
+                break;
+            }
+        }
 
         return collected;
     }
@@ -479,6 +626,11 @@ public sealed class GoogleCalendarProvider(
             }
 
             if (string.Equals(ev.Transparency, "transparent", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            if (string.Equals(ev.EventType, "workingLocation", StringComparison.OrdinalIgnoreCase))
             {
                 continue;
             }
@@ -564,45 +716,78 @@ public sealed class GoogleCalendarProvider(
         });
     }
 
-    private async Task<CalendarService> CreateAuthorizedServiceAsync(UserConnection connection, CancellationToken ct)
+    private async Task<AuthorizedCalendarLease> CreateAuthorizedServiceAsync(UserConnection connection, CancellationToken ct)
     {
         var flow = CreateFlow();
-        var refreshToken = tokenProtector.Unprotect(connection.EncryptedRefreshToken);
-        var accessToken = string.IsNullOrEmpty(connection.EncryptedAccessToken)
-            ? null
-            : tokenProtector.Unprotect(connection.EncryptedAccessToken);
-
-        var now = clock.GetCurrentInstant();
-        var expiresIn = connection.AccessTokenExpiresAt.HasValue
-            ? (long?)(connection.AccessTokenExpiresAt.Value - now).TotalSeconds
-            : null;
-
-        var token = new TokenResponse
+        try
         {
-            RefreshToken = refreshToken,
-            AccessToken = accessToken,
-            ExpiresInSeconds = expiresIn
-        };
+            var refreshToken = tokenProtector.Unprotect(connection.EncryptedRefreshToken);
+            var accessToken = string.IsNullOrEmpty(connection.EncryptedAccessToken)
+                ? null
+                : tokenProtector.Unprotect(connection.EncryptedAccessToken);
 
-        if (string.IsNullOrEmpty(accessToken) || !expiresIn.HasValue || expiresIn.Value < 120)
-        {
-            token = await flow.RefreshTokenAsync(connection.UserId.ToString(), refreshToken, ct);
-            connection.EncryptedAccessToken = tokenProtector.Protect(token.AccessToken);
-            connection.AccessTokenExpiresAt = token.ExpiresInSeconds.HasValue
-                ? now + Duration.FromSeconds(token.ExpiresInSeconds.Value)
-                : now + Duration.FromMinutes(55);
-            connection.UpdatedAt = now;
-            await db.SaveChangesAsync(ct);
+            var now = clock.GetCurrentInstant();
+            var expiresIn = connection.AccessTokenExpiresAt.HasValue
+                ? (long?)(connection.AccessTokenExpiresAt.Value - now).TotalSeconds
+                : null;
+
+            var token = new TokenResponse
+            {
+                RefreshToken = refreshToken,
+                AccessToken = accessToken,
+                ExpiresInSeconds = expiresIn,
+                IssuedUtc = now.ToDateTimeUtc()
+            };
+
+            if (string.IsNullOrEmpty(accessToken) || !expiresIn.HasValue || expiresIn.Value < 120)
+            {
+                token = await flow.RefreshTokenAsync(connection.UserId.ToString(), refreshToken, ct);
+                token.IssuedUtc = now.ToDateTimeUtc();
+
+                var newEncryptedAccess = string.IsNullOrEmpty(token.AccessToken)
+                    ? null
+                    : tokenProtector.Protect(token.AccessToken);
+                var newEncryptedRefresh = !string.IsNullOrWhiteSpace(token.RefreshToken)
+                    ? tokenProtector.Protect(token.RefreshToken)
+                    : connection.EncryptedRefreshToken;
+                var newExpiresAt = token.ExpiresInSeconds.HasValue
+                    ? now + Duration.FromSeconds(token.ExpiresInSeconds.Value)
+                    : now + Duration.FromMinutes(55);
+
+                // Update via ExecuteUpdateAsync so we never flush unrelated pending changes on caller's DbContext
+                await db.UserConnections
+                    .Where(c => c.Id == connection.Id)
+                    .ExecuteUpdateAsync(setters => setters
+                        .SetProperty(c => c.EncryptedAccessToken, newEncryptedAccess)
+                        .SetProperty(c => c.EncryptedRefreshToken, newEncryptedRefresh)
+                        .SetProperty(c => c.AccessTokenExpiresAt, newExpiresAt)
+                        .SetProperty(c => c.UpdatedAt, now),
+                        ct);
+
+                connection.EncryptedAccessToken = newEncryptedAccess;
+                connection.EncryptedRefreshToken = newEncryptedRefresh;
+                connection.AccessTokenExpiresAt = newExpiresAt;
+                connection.UpdatedAt = now;
+            }
+
+            var credential = new UserCredential(flow, connection.UserId.ToString(), token);
+            var service = CreateCalendarService(credential);
+            return new AuthorizedCalendarLease(flow, service);
         }
-
-        var credential = new UserCredential(flow, connection.UserId.ToString(), token);
-        return CreateCalendarService(credential);
+        catch
+        {
+            flow.Dispose();
+            throw;
+        }
     }
 
-    private static void UpsertMonitoredCalendars(UserConnection connection, IList<CalendarListEntry> entries)
+    internal static List<MonitoredCalendar> UpsertMonitoredCalendars(
+        UserConnection connection,
+        IList<CalendarListEntry> entries)
     {
         var existingById = connection.MonitoredCalendars.ToDictionary(c => c.GoogleCalendarId, StringComparer.OrdinalIgnoreCase);
         var hasAnyExisting = connection.MonitoredCalendars.Count > 0;
+        var seenIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         foreach (var entry in entries)
         {
@@ -611,10 +796,15 @@ public sealed class GoogleCalendarProvider(
                 continue;
             }
 
+            seenIds.Add(entry.Id);
+
             var isPrimary = entry.Primary == true;
-            var summary = string.IsNullOrWhiteSpace(entry.SummaryOverride)
+            var rawSummary = string.IsNullOrWhiteSpace(entry.SummaryOverride)
                 ? (entry.Summary ?? entry.Id)
                 : entry.SummaryOverride;
+            var summary = rawSummary.Length <= MaxCalendarSummaryLength
+                ? rawSummary
+                : rawSummary[..MaxCalendarSummaryLength];
 
             if (existingById.TryGetValue(entry.Id, out var existing))
             {
@@ -623,34 +813,22 @@ public sealed class GoogleCalendarProvider(
             }
             else
             {
-                connection.MonitoredCalendars.Add(new MonitoredCalendar
+                var created = new MonitoredCalendar
                 {
                     UserConnection = connection,
                     GoogleCalendarId = entry.Id,
                     Summary = summary,
                     IsPrimary = isPrimary,
                     IsEnabled = !hasAnyExisting && isPrimary
-                });
+                };
+                connection.MonitoredCalendars.Add(created);
+                existingById[entry.Id] = created;
             }
         }
-    }
 
-    private async Task EnsureWatchesForConnectionAsync(
-        CalendarService service,
-        UserConnection connection,
-        Uri webhookCallbackUrl,
-        CancellationToken ct)
-    {
-        var now = clock.GetCurrentInstant();
-        foreach (var cal in connection.MonitoredCalendars.Where(c => c.IsEnabled))
-        {
-            if (cal.WebhookChannelId is not null && cal.WebhookExpiresAt > now + Duration.FromHours(12))
-            {
-                continue;
-            }
-
-            await RegisterWatchAsync(service, cal, webhookCallbackUrl, ct);
-        }
+        return connection.MonitoredCalendars
+            .Where(c => !seenIds.Contains(c.GoogleCalendarId))
+            .ToList();
     }
 
     private async Task RegisterWatchAsync(
@@ -689,6 +867,10 @@ public sealed class GoogleCalendarProvider(
                 ResourceId = cal.WebhookResourceId
             }).ExecuteAsync(ct);
         }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
         catch (Exception ex)
         {
             logger.LogWarning(ex, "Failed to stop Google Calendar channel {ChannelId}", cal.WebhookChannelId);
@@ -699,6 +881,19 @@ public sealed class GoogleCalendarProvider(
             cal.WebhookResourceId = null;
             cal.WebhookChannelToken = null;
             cal.WebhookExpiresAt = null;
+        }
+    }
+
+    private sealed class AuthorizedCalendarLease(
+        GoogleAuthorizationCodeFlow flow,
+        CalendarService service) : IDisposable
+    {
+        public CalendarService Service { get; } = service;
+
+        public void Dispose()
+        {
+            Service.Dispose();
+            flow.Dispose();
         }
     }
 }

@@ -7,6 +7,7 @@ namespace MeetMesh.Core.Data;
 public static class DatabaseMigrationExtensions
 {
     private const long MigrationAdvisoryLockKey = 738291045L;
+    private const int LockTimeoutSeconds = 30;
 
     public static async Task ApplyMigrationsWithAdvisoryLockAsync(
         this IServiceProvider services,
@@ -18,12 +19,24 @@ public static class DatabaseMigrationExtensions
             .CreateLogger("MeetMesh.DatabaseMigration");
 
         await db.Database.OpenConnectionAsync(cancellationToken);
+        var lockAcquired = false;
         try
         {
-            logger.LogInformation("Acquiring PostgreSQL advisory lock ({LockKey}) for EF Core migrations...", MigrationAdvisoryLockKey);
+            logger.LogInformation(
+                "Acquiring PostgreSQL advisory lock ({LockKey}) for EF Core migrations (timeout {TimeoutSeconds}s)...",
+                MigrationAdvisoryLockKey,
+                LockTimeoutSeconds);
+
             await db.Database.ExecuteSqlRawAsync(
+                $"SET lock_timeout = '{LockTimeoutSeconds}s'",
+                cancellationToken);
+
+            await db.Database.ExecuteSqlAsync(
                 $"SELECT pg_advisory_lock({MigrationAdvisoryLockKey})",
                 cancellationToken);
+            lockAcquired = true;
+
+            await db.Database.ExecuteSqlRawAsync("RESET lock_timeout", cancellationToken);
 
             var pending = (await db.Database.GetPendingMigrationsAsync(cancellationToken)).ToList();
             if (pending.Count > 0)
@@ -39,15 +52,18 @@ public static class DatabaseMigrationExtensions
         }
         finally
         {
-            try
+            if (lockAcquired)
             {
-                await db.Database.ExecuteSqlRawAsync(
-                    $"SELECT pg_advisory_unlock({MigrationAdvisoryLockKey})",
-                    CancellationToken.None);
-            }
-            catch (Exception ex)
-            {
-                logger.LogWarning(ex, "Failed to explicitly release advisory lock; it will release automatically when connection closes.");
+                try
+                {
+                    await db.Database.ExecuteSqlAsync(
+                        $"SELECT pg_advisory_unlock({MigrationAdvisoryLockKey})",
+                        CancellationToken.None);
+                }
+                catch (Exception ex)
+                {
+                    logger.LogWarning(ex, "Failed to explicitly release advisory lock; it will release when the session terminates.");
+                }
             }
 
             await db.Database.CloseConnectionAsync();

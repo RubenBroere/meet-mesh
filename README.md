@@ -8,10 +8,11 @@ Connect your Google Calendars once, paste your **LettuceMeet**, **Datumprikker**
 
 ## Features
 
-- **Multi-User Authentication via Keycloak (OIDC):** Each host signs in with their own Keycloak account and gets a strictly isolated workspace. The `/hangfire` job queue dashboard is restricted to users with the `meetmesh-admin` realm role.
-- **Selectable Google Calendars & Push Webhooks:** Connect your real Google Calendar via OAuth 2.0 independently from Keycloak login, pick which calendars (`CalendarList`) count toward busy conflicts, and receive per-calendar Google push notification watches (`/api/webhooks/google`) with automatic 12-hour watch renewal.
-- **Subscribed URL Calendars (iCal / `.ics` / `webcal://`):** Subscribe to any public or secret iCalendar feed (Outlook, Apple iCloud, Fastmail, Nextcloud, Google secret ICS) alongside or instead of Google Calendar. Recurring events (`RRULE`), all-day events, and `TRANSP:TRANSPARENT` / `STATUS:CANCELLED` flags are parsed automatically via `Ical.Net`.
-- **NodaTime Availability Engine:** Evaluates candidate slots across IANA timezones (including DST transitions), buffer before/after windows, and configurable weekly working hours — with a per-poll **Respect working hours** toggle for evening/weekend social polls.
+- **Multi-User Authentication via Keycloak (OIDC):** Each host signs in with their own Keycloak account (Authorization Code + PKCE S256) and gets a strictly isolated workspace. The `/hangfire` job queue dashboard is restricted to users with the `meetmesh-admin` realm role.
+- **Selectable Google Calendars & Push Webhooks:** Connect your Google Calendar via OAuth 2.0 (`calendar.readonly` least-privilege scope) independently from Keycloak login, pick which calendars (`CalendarList`) count toward busy conflicts, apply per-calendar include/exclude regex filters, and receive per-calendar Google push notification watches (`/api/webhooks/google`) with automatic 12-hour watch renewal.
+- **Subscribed URL Calendars (iCal / `.ics` / `webcal://`):** Subscribe to any public or secret iCalendar feed (Outlook, Apple iCloud, Fastmail, Nextcloud, Google secret ICS) alongside or instead of Google Calendar, with per-feed regex and all-day event filters. Recurring events (`RRULE`), all-day events, and `TRANSP:TRANSPARENT` / `STATUS:CANCELLED` flags are parsed automatically via `Ical.Net`.
+- **Poll Groups & Live Inheritance:** Group polls by context (e.g., *Work*, *Social*, *Hobbies*) with custom multi-range or overnight weekly working hours, buffer overrides, participant identity overrides, and per-group calendar selection & regex rules that propagate live to member polls.
+- **NodaTime Availability Engine:** Evaluates candidate slots across IANA timezones (including DST transitions, multiple ranges per day, and overnight windows crossing midnight), buffer before/after windows, and configurable weekly working hours — with a per-poll **Respect working hours** toggle for evening/weekend social polls.
 - **Automated Poll Syncing (Hangfire + PostgreSQL):**
   - **LettuceMeet:** Queries and submits availability directly via GraphQL (`HttpClient`), with optional encrypted per-poll session tokens.
   - **Datumprikker:** Automates form submission in isolated headless Chromium contexts (`Microsoft.Playwright`, capped at 2 concurrent tabs) with optional **"If needed" (Maybe)** mapping for buffer-only overlaps.
@@ -33,7 +34,7 @@ Connect your Google Calendars once, paste your **LettuceMeet**, **Datumprikker**
 | Identity & Security | Keycloak 26 (OIDC), ASP.NET Core Data Protection (PostgreSQL key ring) |
 | Calendar & Connectors | `Google.Apis.Calendar.v3`, `Ical.Net` (RFC 5545 `.ics` feeds), `HttpClient` (LettuceMeet GraphQL & Timeful REST), `Microsoft.Playwright` `1.65.2` (Datumprikker) |
 | Frontend | React 19, TypeScript, Vite 6, Tailwind CSS v4 (`@tailwindcss/vite`), Lucide Icons |
-| Testing | xUnit, `Microsoft.AspNetCore.Mvc.Testing`, `Testcontainers.PostgreSql` |
+| Testing | xUnit, `Microsoft.AspNetCore.Mvc.Testing`, `Testcontainers.PostgreSql`, Vitest, React Testing Library, ESLint 9 |
 
 ---
 
@@ -90,16 +91,16 @@ Open **http://localhost:5173**.
 
 ## Running Tests
 
-Unit tests (`MeetMesh.Core.Tests`) and PostgreSQL 17 integration tests (`MeetMesh.Api.Tests`, using Testcontainers):
+Unit tests (`MeetMesh.Core.Tests`, `MeetMesh.SyncWorker.Tests`) and PostgreSQL 17 integration tests (`MeetMesh.Api.Tests`, using Testcontainers):
 
 ```bash
-dotnet test MeetMesh.slnx
+dotnet test MeetMesh.slnx -c Release
 ```
 
-Frontend typecheck and production bundle:
+Frontend lint, typecheck, unit/component tests, and production bundle:
 
 ```bash
-cd src/MeetMesh.Web && npm run build
+cd src/MeetMesh.Web && npm run lint && npm run typecheck && npm test && npm run build
 ```
 
 ---

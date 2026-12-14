@@ -18,8 +18,8 @@ public sealed class SyncedPoll
     public string? ExternalResponseId { get; set; }
     public string? EncryptedProviderToken { get; set; }
 
-    public bool? RespectWorkingHours { get; set; } = true;
-    public bool? MarkBufferOverlapAsMaybe { get; set; } = false;
+    public bool? RespectWorkingHours { get; set; }
+    public bool? MarkBufferOverlapAsMaybe { get; set; }
     public bool IsEnabled { get; set; } = true;
 
     public PollSyncStatus SyncStatus { get; set; } = PollSyncStatus.Pending;

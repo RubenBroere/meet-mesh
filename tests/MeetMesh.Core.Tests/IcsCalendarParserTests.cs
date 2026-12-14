@@ -152,4 +152,61 @@ public sealed class IcsCalendarParserTests
         Assert.Equal(Instant.FromUtc(2026, 12, 14, 10, 0), parsedFull.BusyIntervals[0].Start);
         Assert.Equal(Instant.FromUtc(2026, 12, 14, 11, 0), parsedFull.BusyIntervals[0].End);
     }
+
+    [Fact]
+    public void ParseBusyIntervals_SkipsSecondlyRecurrenceAndIsolatesMalformedEvents()
+    {
+        const string ics = """
+            BEGIN:VCALENDAR
+            VERSION:2.0
+            PRODID:-//MeetMesh//Test//EN
+            BEGIN:VEVENT
+            UID:dos-secondly@meetmesh
+            DTSTART:20261214T100000Z
+            DTEND:20261214T100001Z
+            RRULE:FREQ=SECONDLY;COUNT=50000
+            SUMMARY:DoS Event
+            END:VEVENT
+            BEGIN:VEVENT
+            UID:valid-after@meetmesh
+            DTSTART:20261214T140000Z
+            DTEND:20261214T150000Z
+            SUMMARY:Real Meeting
+            END:VEVENT
+            END:VCALENDAR
+            """;
+
+        var window = new Interval(
+            Instant.FromUtc(2026, 12, 14, 0, 0),
+            Instant.FromUtc(2026, 12, 15, 0, 0));
+
+        var parsed = IcsCalendarParser.ParseBusyIntervals(ics, window, "UTC");
+        Assert.Single(parsed.BusyIntervals);
+        Assert.Equal(Instant.FromUtc(2026, 12, 14, 14, 0), parsed.BusyIntervals[0].Start);
+    }
+
+    [Fact]
+    public void ParseBusyIntervals_RespectsMaxExpandedOccurrencesCap()
+    {
+        const string ics = """
+            BEGIN:VCALENDAR
+            VERSION:2.0
+            PRODID:-//MeetMesh//Test//EN
+            BEGIN:VEVENT
+            UID:minutely-heavy@meetmesh
+            DTSTART:20261214T000000Z
+            DTEND:20261214T000100Z
+            RRULE:FREQ=MINUTELY;COUNT=15000
+            SUMMARY:Dense Event
+            END:VEVENT
+            END:VCALENDAR
+            """;
+
+        var window = new Interval(
+            Instant.FromUtc(2026, 12, 14, 0, 0),
+            Instant.FromUtc(2026, 12, 30, 0, 0));
+
+        Assert.Throws<InvalidOperationException>(() =>
+            IcsCalendarParser.ParseBusyIntervals(ics, window, "UTC"));
+    }
 }

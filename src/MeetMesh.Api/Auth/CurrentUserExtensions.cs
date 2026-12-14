@@ -8,10 +8,19 @@ namespace MeetMesh.Api.Auth;
 
 public static class CurrentUserExtensions
 {
+    public static Task<User> GetRequiredCurrentUserAsync(
+        this ClaimsPrincipal principal,
+        MeetMeshDbContext db,
+        IClock clock,
+        CancellationToken ct = default) =>
+        principal.GetRequiredCurrentUserAsync(db, clock, allowVerifiedEmailRelink: false, logger: null, ct);
+
     public static async Task<User> GetRequiredCurrentUserAsync(
         this ClaimsPrincipal principal,
         MeetMeshDbContext db,
         IClock clock,
+        bool allowVerifiedEmailRelink,
+        ILogger? logger = null,
         CancellationToken ct = default)
     {
         var userIdClaim = principal.FindFirst(KeycloakAuthExtensions.MeetMeshUserIdClaim)?.Value;
@@ -41,6 +50,7 @@ public static class CurrentUserExtensions
             ?? principal.FindFirst("preferred_username")?.Value
             ?? email;
 
-        return await KeycloakAuthExtensions.UpsertUserAsync(db, clock, sub, email, displayName, emailVerified, ct);
+        return await KeycloakAuthExtensions.UpsertUserAsync(
+            db, clock, sub, email, displayName, emailVerified, allowVerifiedEmailRelink, logger, ct);
     }
 }

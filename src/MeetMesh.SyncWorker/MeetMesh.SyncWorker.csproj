@@ -9,4 +9,7 @@
     <PackageReference Include="Microsoft.Extensions.Http" />
     <PackageReference Include="Microsoft.Playwright" />
   </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="MeetMesh.SyncWorker.Tests" />
+  </ItemGroup>
 </Project>

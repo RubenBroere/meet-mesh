@@ -13,8 +13,13 @@ namespace MeetMesh.Api.Endpoints;
 
 public static class PollEndpoints
 {
+    private const int MaxParticipantNameLength = 200;
+    private const int MaxParticipantEmailLength = 320;
+    private const int MaxProviderTokenLength = 4096;
+    private const int MaxListLimit = 200;
+
     public sealed record CreatePollRequest(
-        string PollUrl,
+        string? PollUrl,
         string? ParticipantName = null,
         string? ParticipantEmail = null,
         bool? RespectWorkingHours = null,
@@ -82,6 +87,8 @@ public static class PollEndpoints
 
         group.MapGet("", async (
             bool? includeArchived,
+            int? limit,
+            int? offset,
             ClaimsPrincipal principal,
             MeetMeshDbContext db,
             IClock clock,
@@ -98,8 +105,13 @@ public static class PollEndpoints
                 query = query.Where(p => p.SyncStatus != PollSyncStatus.Archived);
             }
 
+            var take = Math.Clamp(limit ?? MaxListLimit, 1, MaxListLimit);
+            var skip = Math.Max(0, offset ?? 0);
+
             var polls = await query
                 .OrderByDescending(p => p.UpdatedAt)
+                .Skip(skip)
+                .Take(take)
                 .Select(p => new
                 {
                     Poll = p,
@@ -124,6 +136,15 @@ public static class PollEndpoints
             if (!PollUrlParser.TryParse(request.PollUrl, out var parsed, out var parseError) || parsed is null)
             {
                 return Results.BadRequest(new { error = parseError ?? "Invalid poll URL." });
+            }
+
+            var validationError = ValidateParticipantAndToken(
+                request.ParticipantName,
+                request.ParticipantEmail,
+                request.ProviderToken);
+            if (validationError is not null)
+            {
+                return Results.BadRequest(new { error = validationError });
             }
 
             var user = await principal.GetRequiredCurrentUserAsync(db, clock, ct);
@@ -153,34 +174,15 @@ public static class PollEndpoints
             var now = clock.GetCurrentInstant();
             var supportsMaybe = SyncedPoll.SupportsBufferOverlapAsMaybe(parsed.Provider);
 
-            string? participantName;
-            string? participantEmail;
-            bool? respectWorkingHours;
-            bool? markBufferOverlapAsMaybe;
-
-            if (pollGroup is not null)
-            {
-                // Leave null when omitted so the poll inherits live from its Poll Group
-                participantName = string.IsNullOrWhiteSpace(request.ParticipantName)
-                    ? null
-                    : request.ParticipantName.Trim();
-                participantEmail = string.IsNullOrWhiteSpace(request.ParticipantEmail)
-                    ? null
-                    : request.ParticipantEmail.Trim();
-                respectWorkingHours = request.RespectWorkingHours;
-                markBufferOverlapAsMaybe = supportsMaybe ? request.MarkBufferOverlapAsMaybe : null;
-            }
-            else
-            {
-                participantName = string.IsNullOrWhiteSpace(request.ParticipantName)
-                    ? user.DisplayName
-                    : request.ParticipantName.Trim();
-                participantEmail = string.IsNullOrWhiteSpace(request.ParticipantEmail)
-                    ? user.Email
-                    : request.ParticipantEmail.Trim();
-                respectWorkingHours = request.RespectWorkingHours ?? true;
-                markBufferOverlapAsMaybe = supportsMaybe && (request.MarkBufferOverlapAsMaybe ?? false);
-            }
+            // Leave override properties null when omitted so polls inherit live from their group or user profile
+            var participantName = string.IsNullOrWhiteSpace(request.ParticipantName)
+                ? null
+                : request.ParticipantName.Trim();
+            var participantEmail = string.IsNullOrWhiteSpace(request.ParticipantEmail)
+                ? null
+                : request.ParticipantEmail.Trim();
+            var respectWorkingHours = request.RespectWorkingHours;
+            var markBufferOverlapAsMaybe = supportsMaybe ? request.MarkBufferOverlapAsMaybe : null;
 
             var poll = new SyncedPoll
             {
@@ -204,7 +206,14 @@ public static class PollEndpoints
             };
 
             db.SyncedPolls.Add(poll);
-            await db.SaveChangesAsync(ct);
+            try
+            {
+                await db.SaveChangesAsync(ct);
+            }
+            catch (DbUpdateException ex) when (EndpointHelpers.IsUniqueConstraintViolation(ex))
+            {
+                return Results.Conflict(new { error = "This poll is already being tracked in your MeetMesh workspace." });
+            }
 
             backgroundJobs.Enqueue<IPollSyncJob>(job => job.SyncPollAsync(poll.Id, CancellationToken.None));
 
@@ -221,6 +230,15 @@ public static class PollEndpoints
             IClock clock,
             CancellationToken ct) =>
         {
+            var validationError = ValidateParticipantAndToken(
+                request.ParticipantName,
+                request.ParticipantEmail,
+                request.ProviderToken);
+            if (validationError is not null)
+            {
+                return Results.BadRequest(new { error = validationError });
+            }
+
             var user = await principal.GetRequiredCurrentUserAsync(db, clock, ct);
             var poll = await db.SyncedPolls
                 .Include(p => p.PollGroup)
@@ -289,13 +307,22 @@ public static class PollEndpoints
 
             if (request.ClearParticipantEmailOverride)
             {
-                poll.ParticipantEmail = null;
+                if (poll.ParticipantEmail is not null)
+                {
+                    poll.ParticipantEmail = null;
+                    needsResync = true;
+                }
             }
             else if (request.ParticipantEmail is not null)
             {
-                poll.ParticipantEmail = string.IsNullOrWhiteSpace(request.ParticipantEmail)
+                var trimmedEmail = string.IsNullOrWhiteSpace(request.ParticipantEmail)
                     ? null
                     : request.ParticipantEmail.Trim();
+                if (poll.ParticipantEmail != trimmedEmail)
+                {
+                    poll.ParticipantEmail = trimmedEmail;
+                    needsResync = true;
+                }
             }
 
             if (request.ClearRespectWorkingHoursOverride)
@@ -336,13 +363,16 @@ public static class PollEndpoints
                 needsResync = true;
             }
 
-            if (request.IsEnabled.HasValue)
+            if (request.IsEnabled.HasValue && poll.IsEnabled != request.IsEnabled.Value)
             {
                 poll.IsEnabled = request.IsEnabled.Value;
-                if (poll.IsEnabled && poll.SyncStatus == PollSyncStatus.Archived)
+                if (poll.IsEnabled)
                 {
-                    poll.SyncStatus = PollSyncStatus.Pending;
-                    poll.LatestCandidateEndAt = null;
+                    if (poll.SyncStatus == PollSyncStatus.Archived)
+                    {
+                        poll.LatestCandidateEndAt = null;
+                    }
+
                     needsResync = true;
                 }
             }
@@ -395,7 +425,7 @@ public static class PollEndpoints
 
             var jobId = backgroundJobs.Enqueue<IPollSyncJob>(job => job.SyncPollAsync(poll.Id, CancellationToken.None));
             return Results.Accepted($"/api/polls/{poll.Id}", new { pollId = poll.Id, jobId, status = PollSyncStatus.Pending });
-        });
+        }).RequireRateLimiting("expensive");
 
         group.MapGet("/{id:guid}/attempts", async (
             Guid id,
@@ -453,6 +483,33 @@ public static class PollEndpoints
         return app;
     }
 
+    private static string? ValidateParticipantAndToken(
+        string? participantName,
+        string? participantEmail,
+        string? providerToken)
+    {
+        if (!string.IsNullOrWhiteSpace(participantName) && participantName.Trim().Length > MaxParticipantNameLength)
+        {
+            return $"Participant name must be {MaxParticipantNameLength} characters or fewer.";
+        }
+
+        if (!string.IsNullOrWhiteSpace(participantEmail))
+        {
+            var trimmedEmail = participantEmail.Trim();
+            if (trimmedEmail.Length > MaxParticipantEmailLength || !EndpointHelpers.IsValidEmail(trimmedEmail))
+            {
+                return "Participant email must be a valid email address.";
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(providerToken) && providerToken.Trim().Length > MaxProviderTokenLength)
+        {
+            return $"Provider token must be {MaxProviderTokenLength} characters or fewer.";
+        }
+
+        return null;
+    }
+
     private static SyncedPollDto ToDto(SyncedPoll poll, User user, PollSyncAttempt? latestAttempt) => new(
         poll.Id,
         poll.PollGroupId,
@@ -464,7 +521,7 @@ public static class PollEndpoints
         poll.ResolveEffectiveParticipantName(user),
         poll.ResolveEffectiveParticipantEmail(user),
         !string.IsNullOrWhiteSpace(poll.ParticipantName),
-        poll.ParticipantEmail is not null,
+        !string.IsNullOrWhiteSpace(poll.ParticipantEmail),
         !string.IsNullOrEmpty(poll.EncryptedProviderToken),
         poll.ResolveEffectiveRespectWorkingHours(),
         poll.RespectWorkingHours.HasValue,

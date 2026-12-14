@@ -1,11 +1,11 @@
 using System.Security.Claims;
+using System.Security.Cryptography;
 using Hangfire;
 using MeetMesh.Api.Auth;
 using MeetMesh.Core.Calendar;
 using MeetMesh.Core.Data;
 using MeetMesh.Core.Entities;
 using MeetMesh.Core.Options;
-using MeetMesh.SyncWorker.Jobs;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
@@ -15,13 +15,17 @@ namespace MeetMesh.Api.Endpoints;
 
 public static class CalendarEndpoints
 {
-    public sealed record UpdateCalendarSelectionRequest(List<string> EnabledCalendarIds);
+    private const string OAuthNonceCookieName = "meetmesh.gcal_oauth_nonce";
+    private const int MaxEnabledCalendarsCount = 200;
+    private const int MaxSubscriptionNameLength = 200;
+
+    public sealed record UpdateCalendarSelectionRequest(List<string>? EnabledCalendarIds);
     public sealed record UpdateCalendarFilterRequest(
         string? IncludeEventRegex,
         string? ExcludeEventRegex,
         CalendarEventFilterFields EventFilterFields = CalendarEventFilterFields.SummaryOnly,
         bool IgnoreAllDayEvents = false);
-    public sealed record CreateSubscriptionRequest(string Name, string FeedUrl);
+    public sealed record CreateSubscriptionRequest(string? Name, string? FeedUrl);
     public sealed record UpdateSubscriptionRequest(
         string? Name = null,
         bool? IsEnabled = null,
@@ -75,19 +79,32 @@ public static class CalendarEndpoints
         group.MapGet("/connect", async (
             ClaimsPrincipal principal,
             HttpContext httpContext,
+            IHostEnvironment environment,
             MeetMeshDbContext db,
             ICalendarProvider calendarProvider,
             IDataProtectionProvider dataProtection,
             IOptions<MeetMeshOptions> options,
+            ILoggerFactory loggerFactory,
             IClock clock,
             CancellationToken ct) =>
         {
             var user = await principal.GetRequiredCurrentUserAsync(db, clock, ct);
-            var redirectUri = BuildCallbackUri(httpContext, options.Value);
+            var redirectUri = EndpointHelpers.BuildCallbackUri(httpContext, options.Value);
 
+            var nonce = Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
             var stateProtector = dataProtection.CreateProtector("MeetMesh.GoogleOAuthState.v1");
-            var statePayload = $"{user.Id:N}|{clock.GetCurrentInstant().ToUnixTimeSeconds()}";
+            var statePayload = $"{user.Id:N}|{clock.GetCurrentInstant().ToUnixTimeSeconds()}|{nonce}";
             var state = stateProtector.Protect(statePayload);
+
+            var isDevOrTest = environment.IsDevelopment() || environment.IsEnvironment("Testing");
+            httpContext.Response.Cookies.Append(OAuthNonceCookieName, nonce, new CookieOptions
+            {
+                HttpOnly = true,
+                SameSite = SameSiteMode.Lax,
+                Secure = !isDevOrTest || httpContext.Request.IsHttps,
+                MaxAge = TimeSpan.FromMinutes(15),
+                IsEssential = true
+            });
 
             try
             {
@@ -96,7 +113,9 @@ public static class CalendarEndpoints
             }
             catch (InvalidOperationException ex)
             {
-                return Results.Redirect($"/?calendarError={Uri.EscapeDataString(ex.Message)}");
+                loggerFactory.CreateLogger("MeetMesh.GoogleOAuth")
+                    .LogWarning(ex, "Google Calendar OAuth connect failed: credentials not configured.");
+                return Results.Redirect("/?calendarError=not_configured");
             }
         });
 
@@ -110,12 +129,27 @@ public static class CalendarEndpoints
             ICalendarProvider calendarProvider,
             IDataProtectionProvider dataProtection,
             IOptions<MeetMeshOptions> options,
+            ILoggerFactory loggerFactory,
             IClock clock,
             CancellationToken ct) =>
         {
-            if (!string.IsNullOrWhiteSpace(error) || string.IsNullOrWhiteSpace(code) || string.IsNullOrWhiteSpace(state))
+            var logger = loggerFactory.CreateLogger("MeetMesh.GoogleOAuth");
+
+            // Always consume the single-use OAuth nonce cookie
+            var cookieNonce = httpContext.Request.Cookies[OAuthNonceCookieName];
+            httpContext.Response.Cookies.Delete(OAuthNonceCookieName);
+
+            if (!string.IsNullOrWhiteSpace(error))
             {
-                return Results.Redirect($"/?calendarError={Uri.EscapeDataString(error ?? "missing_code")}");
+                var safeCode = string.Equals(error, "access_denied", StringComparison.OrdinalIgnoreCase)
+                    ? "access_denied"
+                    : "oauth_failed";
+                return Results.Redirect($"/?calendarError={safeCode}");
+            }
+
+            if (string.IsNullOrWhiteSpace(code) || string.IsNullOrWhiteSpace(state))
+            {
+                return Results.Redirect("/?calendarError=missing_code");
             }
 
             var user = await principal.GetRequiredCurrentUserAsync(db, clock, ct);
@@ -132,32 +166,62 @@ public static class CalendarEndpoints
             }
 
             var parts = unprotected.Split('|');
-            if (parts.Length != 2 ||
+            if (parts.Length != 3 ||
                 !Guid.TryParseExact(parts[0], "N", out var stateUserId) ||
                 stateUserId != user.Id ||
                 !long.TryParse(parts[1], out var issuedUnix) ||
-                clock.GetCurrentInstant().ToUnixTimeSeconds() - issuedUnix > 900)
+                clock.GetCurrentInstant().ToUnixTimeSeconds() - issuedUnix > 900 ||
+                string.IsNullOrEmpty(cookieNonce) ||
+                !CryptographicOperations.FixedTimeEquals(
+                    System.Text.Encoding.UTF8.GetBytes(parts[2]),
+                    System.Text.Encoding.UTF8.GetBytes(cookieNonce)))
             {
                 return Results.Redirect("/?calendarError=expired_state");
             }
 
-            var redirectUri = BuildCallbackUri(httpContext, options.Value);
-            var webhookUri = BuildWebhookUri(httpContext, options.Value);
-            await calendarProvider.CompleteAuthorizationAsync(user.Id, code, redirectUri, webhookUri, ct);
-            return Results.Redirect("/?calendar=connected");
+            var redirectUri = EndpointHelpers.BuildCallbackUri(httpContext, options.Value);
+            var webhookUri = EndpointHelpers.BuildWebhookUri(httpContext, options.Value);
+
+            try
+            {
+                await calendarProvider.CompleteAuthorizationAsync(user.Id, code, redirectUri, webhookUri, ct);
+                return Results.Redirect("/?calendar=connected");
+            }
+            catch (Exception ex)
+            {
+                logger.LogError(ex, "Google Calendar OAuth authorization failed for user {UserId}", user.Id);
+                return Results.Redirect("/?calendarError=oauth_failed");
+            }
         });
 
         group.MapPost("/refresh", async (
             ClaimsPrincipal principal,
             MeetMeshDbContext db,
             ICalendarProvider calendarProvider,
+            ILoggerFactory loggerFactory,
             IClock clock,
             CancellationToken ct) =>
         {
             var user = await principal.GetRequiredCurrentUserAsync(db, clock, ct);
-            var calendars = await calendarProvider.RefreshCalendarListAsync(user.Id, ct);
-            return Results.Ok(calendars.Select(ToMonitoredDto));
-        });
+            try
+            {
+                var calendars = await calendarProvider.RefreshCalendarListAsync(user.Id, ct);
+                return Results.Ok(calendars.Select(ToMonitoredDto));
+            }
+            catch (InvalidOperationException ex)
+            {
+                return Results.BadRequest(new { error = ex.Message });
+            }
+            catch (Exception ex)
+            {
+                loggerFactory.CreateLogger("MeetMesh.Calendars")
+                    .LogError(ex, "Failed to refresh Google Calendar list for user {UserId}", user.Id);
+                return Results.Problem(
+                    statusCode: StatusCodes.Status502BadGateway,
+                    title: "Google Calendar Error",
+                    detail: "Could not refresh calendars from Google Calendar.");
+            }
+        }).RequireRateLimiting("expensive");
 
         group.MapPut("/selection", async (
             UpdateCalendarSelectionRequest request,
@@ -167,20 +231,37 @@ public static class CalendarEndpoints
             ICalendarProvider calendarProvider,
             IBackgroundJobClient backgroundJobs,
             IOptions<MeetMeshOptions> options,
+            ILoggerFactory loggerFactory,
             IClock clock,
             CancellationToken ct) =>
         {
+            var ids = request.EnabledCalendarIds ?? [];
+            if (ids.Count > MaxEnabledCalendarsCount)
+            {
+                return Results.BadRequest(new { error = $"At most {MaxEnabledCalendarsCount} calendar IDs may be selected." });
+            }
+
             var user = await principal.GetRequiredCurrentUserAsync(db, clock, ct);
-            var webhookUri = BuildWebhookUri(httpContext, options.Value);
-            var updated = await calendarProvider.UpdateCalendarSelectionAsync(
-                user.Id,
-                request.EnabledCalendarIds ?? [],
-                webhookUri,
-                ct);
-
-            await EnqueueActivePollsAsync(db, backgroundJobs, user.Id, ct);
-
-            return Results.Ok(updated.Select(ToMonitoredDto));
+            var webhookUri = EndpointHelpers.BuildWebhookUri(httpContext, options.Value);
+            try
+            {
+                var updated = await calendarProvider.UpdateCalendarSelectionAsync(user.Id, ids, webhookUri, ct);
+                await EndpointHelpers.EnqueueActivePollsAsync(db, backgroundJobs, clock, user.Id, ct: ct);
+                return Results.Ok(updated.Select(ToMonitoredDto));
+            }
+            catch (InvalidOperationException ex)
+            {
+                return Results.BadRequest(new { error = ex.Message });
+            }
+            catch (Exception ex)
+            {
+                loggerFactory.CreateLogger("MeetMesh.Calendars")
+                    .LogError(ex, "Failed to update Google Calendar selection for user {UserId}", user.Id);
+                return Results.Problem(
+                    statusCode: StatusCodes.Status502BadGateway,
+                    title: "Google Calendar Error",
+                    detail: "Could not update Google Calendar selection.");
+            }
         });
 
         group.MapPut("/google/{id:guid}/filter", async (
@@ -221,7 +302,7 @@ public static class CalendarEndpoints
             cal.IgnoreAllDayEvents = request.IgnoreAllDayEvents;
 
             await db.SaveChangesAsync(ct);
-            await EnqueueActivePollsAsync(db, backgroundJobs, user.Id, ct);
+            await EndpointHelpers.EnqueueActivePollsAsync(db, backgroundJobs, clock, user.Id, ct: ct);
 
             return Results.Ok(ToMonitoredDto(cal));
         });
@@ -232,28 +313,43 @@ public static class CalendarEndpoints
             MeetMeshDbContext db,
             ICalendarProvider calendarProvider,
             IOptions<MeetMeshOptions> options,
+            ILoggerFactory loggerFactory,
             IClock clock,
             CancellationToken ct) =>
         {
             var user = await principal.GetRequiredCurrentUserAsync(db, clock, ct);
-            var webhookUri = BuildWebhookUri(httpContext, options.Value);
-            var renewed = await calendarProvider.RenewExpiringWatchesAsync(
-                user.Id,
-                webhookUri,
-                Duration.FromDays(30),
-                ct);
-            return Results.Ok(new { renewed });
-        });
+            var webhookUri = EndpointHelpers.BuildWebhookUri(httpContext, options.Value);
+            try
+            {
+                var renewed = await calendarProvider.RenewExpiringWatchesAsync(
+                    user.Id,
+                    webhookUri,
+                    Duration.FromDays(30),
+                    ct);
+                return Results.Ok(new { renewed });
+            }
+            catch (Exception ex)
+            {
+                loggerFactory.CreateLogger("MeetMesh.Calendars")
+                    .LogError(ex, "Failed to renew Google watch channels for user {UserId}", user.Id);
+                return Results.Problem(
+                    statusCode: StatusCodes.Status502BadGateway,
+                    title: "Google Calendar Error",
+                    detail: "Could not renew Google Calendar push watches.");
+            }
+        }).RequireRateLimiting("expensive");
 
         group.MapDelete("/disconnect", async (
             ClaimsPrincipal principal,
             MeetMeshDbContext db,
             ICalendarProvider calendarProvider,
+            IBackgroundJobClient backgroundJobs,
             IClock clock,
             CancellationToken ct) =>
         {
             var user = await principal.GetRequiredCurrentUserAsync(db, clock, ct);
             await calendarProvider.DisconnectAsync(user.Id, ct);
+            await EndpointHelpers.EnqueueActivePollsAsync(db, backgroundJobs, clock, user.Id, ct: ct);
             return Results.NoContent();
         });
 
@@ -283,19 +379,30 @@ public static class CalendarEndpoints
             MeetMeshDbContext db,
             ISubscribedCalendarService subscribedCalendarService,
             IBackgroundJobClient backgroundJobs,
+            ILoggerFactory loggerFactory,
             IClock clock,
             CancellationToken ct) =>
         {
+            if (string.IsNullOrWhiteSpace(request.FeedUrl))
+            {
+                return Results.BadRequest(new { error = "Calendar feed URL is required." });
+            }
+
+            if (request.Name is { Length: > MaxSubscriptionNameLength })
+            {
+                return Results.BadRequest(new { error = $"Calendar name must be {MaxSubscriptionNameLength} characters or fewer." });
+            }
+
             var user = await principal.GetRequiredCurrentUserAsync(db, clock, ct);
             try
             {
                 var created = await subscribedCalendarService.SubscribeAsync(
                     user.Id,
-                    request.Name,
+                    request.Name ?? string.Empty,
                     request.FeedUrl,
                     ct);
 
-                await EnqueueActivePollsAsync(db, backgroundJobs, user.Id, ct);
+                await EndpointHelpers.EnqueueActivePollsAsync(db, backgroundJobs, clock, user.Id, ct: ct);
                 return Results.Created($"/api/calendars/subscriptions/{created.Id}", ToDto(created));
             }
             catch (ArgumentException ex)
@@ -306,11 +413,21 @@ public static class CalendarEndpoints
             {
                 return Results.Conflict(new { error = ex.Message });
             }
-            catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException)
+            catch (DbUpdateException ex) when (EndpointHelpers.IsUniqueConstraintViolation(ex))
+            {
+                return Results.Conflict(new { error = "You are already subscribed to this calendar URL." });
+            }
+            catch (InvalidOperationException ex)
             {
                 return Results.BadRequest(new { error = ex.Message });
             }
-        });
+            catch (HttpRequestException ex)
+            {
+                loggerFactory.CreateLogger("MeetMesh.Subscriptions")
+                    .LogWarning(ex, "Failed to fetch subscribed calendar URL during subscribe for user {UserId}", user.Id);
+                return Results.BadRequest(new { error = "Could not fetch the calendar feed URL. Verify the URL is reachable and returns a valid .ics feed." });
+            }
+        }).RequireRateLimiting("expensive");
 
         subsGroup.MapPatch("/{id:guid}", async (
             Guid id,
@@ -328,9 +445,20 @@ public static class CalendarEndpoints
                 return Results.NotFound();
             }
 
-            if (!string.IsNullOrWhiteSpace(request.Name))
+            if (request.Name is not null)
             {
-                sub.Name = request.Name.Trim();
+                var trimmedName = request.Name.Trim();
+                if (string.IsNullOrWhiteSpace(trimmedName))
+                {
+                    return Results.BadRequest(new { error = "Calendar name cannot be empty." });
+                }
+
+                if (trimmedName.Length > MaxSubscriptionNameLength)
+                {
+                    return Results.BadRequest(new { error = $"Calendar name must be {MaxSubscriptionNameLength} characters or fewer." });
+                }
+
+                sub.Name = trimmedName;
             }
 
             var resyncNeeded = false;
@@ -383,7 +511,7 @@ public static class CalendarEndpoints
 
             if (resyncNeeded)
             {
-                await EnqueueActivePollsAsync(db, backgroundJobs, user.Id, ct);
+                await EndpointHelpers.EnqueueActivePollsAsync(db, backgroundJobs, clock, user.Id, ct: ct);
             }
 
             return Results.Ok(ToDto(sub));
@@ -404,7 +532,7 @@ public static class CalendarEndpoints
                 var updated = await subscribedCalendarService.RefreshAsync(user.Id, id, ct);
                 if (updated.IsEnabled && updated.LastError is null)
                 {
-                    await EnqueueActivePollsAsync(db, backgroundJobs, user.Id, ct);
+                    await EndpointHelpers.EnqueueActivePollsAsync(db, backgroundJobs, clock, user.Id, ct: ct);
                 }
 
                 return Results.Ok(ToDto(updated));
@@ -413,7 +541,7 @@ public static class CalendarEndpoints
             {
                 return Results.NotFound();
             }
-        });
+        }).RequireRateLimiting("expensive");
 
         subsGroup.MapDelete("/{id:guid}", async (
             Guid id,
@@ -433,29 +561,11 @@ public static class CalendarEndpoints
             db.SubscribedCalendars.Remove(sub);
             await db.SaveChangesAsync(ct);
 
-            await EnqueueActivePollsAsync(db, backgroundJobs, user.Id, ct);
+            await EndpointHelpers.EnqueueActivePollsAsync(db, backgroundJobs, clock, user.Id, ct: ct);
             return Results.NoContent();
         });
 
         return app;
-    }
-
-    private static async Task EnqueueActivePollsAsync(
-        MeetMeshDbContext db,
-        IBackgroundJobClient backgroundJobs,
-        Guid userId,
-        CancellationToken ct)
-    {
-        var activePollIds = await db.SyncedPolls
-            .AsNoTracking()
-            .Where(p => p.UserId == userId && p.IsEnabled && p.SyncStatus != PollSyncStatus.Archived)
-            .Select(p => p.Id)
-            .ToListAsync(ct);
-
-        foreach (var pollId in activePollIds)
-        {
-            backgroundJobs.Enqueue<IPollSyncJob>(job => job.SyncPollAsync(pollId, CancellationToken.None));
-        }
     }
 
     private static MonitoredCalendarDto ToMonitoredDto(MonitoredCalendar c) => new(
@@ -468,7 +578,7 @@ public static class CalendarEndpoints
         c.ExcludeEventRegex,
         c.EventFilterFields,
         c.IgnoreAllDayEvents,
-        c.WebhookChannelId,
+        !string.IsNullOrEmpty(c.WebhookChannelId),
         c.WebhookExpiresAt);
 
     private static SubscribedCalendarDto ToDto(SubscribedCalendar s) => new(
@@ -484,20 +594,4 @@ public static class CalendarEndpoints
         s.LastEventCount,
         s.LastError,
         s.CreatedAt);
-
-    private static Uri BuildCallbackUri(HttpContext httpContext, MeetMeshOptions options)
-    {
-        var baseUrl = !string.IsNullOrWhiteSpace(options.PublicBaseUrl)
-            ? options.PublicBaseUrl.TrimEnd('/')
-            : $"{httpContext.Request.Scheme}://{httpContext.Request.Host}";
-        return new Uri($"{baseUrl}/api/calendars/callback");
-    }
-
-    private static Uri BuildWebhookUri(HttpContext httpContext, MeetMeshOptions options)
-    {
-        var baseUrl = !string.IsNullOrWhiteSpace(options.PublicBaseUrl)
-            ? options.PublicBaseUrl.TrimEnd('/')
-            : $"{httpContext.Request.Scheme}://{httpContext.Request.Host}";
-        return new Uri($"{baseUrl}/api/webhooks/google");
-    }
 }

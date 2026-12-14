@@ -29,7 +29,7 @@ public sealed class MonitoredCalendar
     public string? IncludeEventRegex { get; set; }
     public string? ExcludeEventRegex { get; set; }
     public CalendarEventFilterFields EventFilterFields { get; set; } = CalendarEventFilterFields.SummaryOnly;
-    public bool IgnoreAllDayEvents { get; set; } = false;
+    public bool IgnoreAllDayEvents { get; set; }
 
     public string? WebhookChannelId { get; set; }
     public string? WebhookResourceId { get; set; }

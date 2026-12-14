@@ -1,5 +1,6 @@
 import { AlertTriangle, ExternalLink, RefreshCw, ShieldAlert } from 'lucide-react';
 import type { SyncedPollDto } from '../types';
+import { isSafeHttpUrl } from '../utils/pollUrl';
 
 interface Props {
   polls: SyncedPollDto[];
@@ -18,11 +19,13 @@ export function FailureAlertsBanner({ polls, retryingIds, onRetry }: Props) {
 
   return (
     <section
+      role="alert"
+      aria-live="polite"
       aria-label="Sync Failure Alerts"
       className="rounded-xl border border-rose-500/40 bg-rose-950/30 p-4 shadow-lg shadow-rose-950/20"
     >
       <div className="mb-3 flex items-center gap-2 text-rose-300">
-        <AlertTriangle className="h-5 w-5 shrink-0" />
+        <AlertTriangle className="h-5 w-5 shrink-0" aria-hidden="true" />
         <h2 className="text-sm font-semibold tracking-wide uppercase">
           {failingPolls.length} Poll Sync {failingPolls.length === 1 ? 'Alert' : 'Alerts'} Requiring Attention
         </h2>
@@ -32,6 +35,7 @@ export function FailureAlertsBanner({ polls, retryingIds, onRetry }: Props) {
         {failingPolls.map((poll) => {
           const isActionRequired = poll.syncStatus === 'ActionRequired';
           const isRetrying = retryingIds.has(poll.id);
+          const safeUrl = isSafeHttpUrl(poll.pollUrl) ? poll.pollUrl : null;
 
           return (
             <div
@@ -48,9 +52,9 @@ export function FailureAlertsBanner({ polls, retryingIds, onRetry }: Props) {
                     }`}
                   >
                     {isActionRequired ? (
-                      <ShieldAlert className="h-3.5 w-3.5" />
+                      <ShieldAlert className="h-3.5 w-3.5" aria-hidden="true" />
                     ) : (
-                      <AlertTriangle className="h-3.5 w-3.5" />
+                      <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
                     )}
                     {poll.syncStatus}
                   </span>
@@ -60,15 +64,21 @@ export function FailureAlertsBanner({ polls, retryingIds, onRetry }: Props) {
                   {poll.lastErrorCode !== 'None' && (
                     <span className="font-mono text-xs text-rose-300/90">{poll.lastErrorCode}</span>
                   )}
-                  <a
-                    href={poll.pollUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center gap-1 truncate text-sm font-medium text-slate-100 hover:text-indigo-300"
-                  >
-                    {poll.title ?? poll.externalPollId}
-                    <ExternalLink className="h-3.5 w-3.5 shrink-0 opacity-70" />
-                  </a>
+                  {safeUrl ? (
+                    <a
+                      href={safeUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 truncate text-sm font-medium text-slate-100 hover:text-indigo-300"
+                    >
+                      {poll.title ?? poll.externalPollId}
+                      <ExternalLink className="h-3.5 w-3.5 shrink-0 opacity-70" aria-hidden="true" />
+                    </a>
+                  ) : (
+                    <span className="truncate text-sm font-medium text-slate-100">
+                      {poll.title ?? poll.externalPollId}
+                    </span>
+                  )}
                 </div>
                 <p className="text-sm text-slate-300">
                   {poll.lastErrorMessage ?? 'Sync failed unexpectedly.'}
@@ -85,7 +95,7 @@ export function FailureAlertsBanner({ polls, retryingIds, onRetry }: Props) {
                 onClick={() => onRetry(poll.id)}
                 className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg bg-rose-600 px-3.5 py-2 text-sm font-medium text-white transition hover:bg-rose-500 disabled:opacity-50"
               >
-                <RefreshCw className={`h-4 w-4 ${isRetrying ? 'animate-spin' : ''}`} />
+                <RefreshCw className={`h-4 w-4 ${isRetrying ? 'animate-spin' : ''}`} aria-hidden="true" />
                 {isRetrying ? 'Retrying…' : 'Retry Sync'}
               </button>
             </div>

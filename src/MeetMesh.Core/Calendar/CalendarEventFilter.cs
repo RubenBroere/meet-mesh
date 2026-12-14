@@ -6,7 +6,9 @@ namespace MeetMesh.Core.Calendar;
 public sealed class CalendarEventFilter
 {
     public const int MaxPatternLength = 500;
-    public static readonly TimeSpan MatchTimeout = TimeSpan.FromMilliseconds(100);
+    private const int MaxEvaluatedInputLength = 10_000;
+    public static readonly TimeSpan MatchTimeout = TimeSpan.FromMilliseconds(200);
+    private static readonly TimeSpan BacktrackingFallbackTimeout = TimeSpan.FromMilliseconds(50);
 
     public static readonly CalendarEventFilter None = new(null, null, CalendarEventFilterFields.SummaryOnly, false);
 
@@ -19,8 +21,8 @@ public sealed class CalendarEventFilter
     public bool IgnoreAllDayEvents { get; }
 
     public bool RequiresEventMetadata =>
-        !string.IsNullOrWhiteSpace(IncludeRegex) ||
-        !string.IsNullOrWhiteSpace(ExcludeRegex) ||
+        _includeCompiled is not null ||
+        _excludeCompiled is not null ||
         IgnoreAllDayEvents;
 
     public CalendarEventFilter(
@@ -94,12 +96,14 @@ public sealed class CalendarEventFilter
             return false;
         }
 
-        if (_includeCompiled is not null && !MatchesAnyField(_includeCompiled, summary, description, location))
+        // Fail closed (matchOnTimeout: true) for include regex so a timeout never silently drops a busy event
+        if (_includeCompiled is not null && !MatchesAnyField(_includeCompiled, summary, description, location, matchOnTimeout: true))
         {
             return false;
         }
 
-        if (_excludeCompiled is not null && MatchesAnyField(_excludeCompiled, summary, description, location))
+        // Fail closed (matchOnTimeout: false) for exclude regex so a timeout never silently excludes a busy event
+        if (_excludeCompiled is not null && MatchesAnyField(_excludeCompiled, summary, description, location, matchOnTimeout: false))
         {
             return false;
         }
@@ -107,16 +111,16 @@ public sealed class CalendarEventFilter
         return true;
     }
 
-    private bool MatchesAnyField(Regex regex, string? summary, string? description, string? location)
+    private bool MatchesAnyField(Regex regex, string? summary, string? description, string? location, bool matchOnTimeout)
     {
-        if (SafeIsMatch(regex, summary))
+        if (SafeIsMatch(regex, summary, matchOnTimeout))
         {
             return true;
         }
 
         if (Fields == CalendarEventFilterFields.SummaryDescriptionLocation)
         {
-            if (SafeIsMatch(regex, description) || SafeIsMatch(regex, location))
+            if (SafeIsMatch(regex, description, matchOnTimeout) || SafeIsMatch(regex, location, matchOnTimeout))
             {
                 return true;
             }
@@ -125,20 +129,21 @@ public sealed class CalendarEventFilter
         return false;
     }
 
-    private static bool SafeIsMatch(Regex regex, string? input)
+    private static bool SafeIsMatch(Regex regex, string? input, bool matchOnTimeout)
     {
         if (string.IsNullOrEmpty(input))
         {
             return false;
         }
 
+        var bounded = input.Length <= MaxEvaluatedInputLength ? input : input[..MaxEvaluatedInputLength];
         try
         {
-            return regex.IsMatch(input);
+            return regex.IsMatch(bounded);
         }
         catch (RegexMatchTimeoutException)
         {
-            return false;
+            return matchOnTimeout;
         }
     }
 
@@ -147,14 +152,14 @@ public sealed class CalendarEventFilter
 
     private static Regex? CompileSafe(string? pattern)
     {
-        if (string.IsNullOrWhiteSpace(pattern))
+        if (string.IsNullOrWhiteSpace(pattern) || pattern.Length > MaxPatternLength)
         {
             return null;
         }
 
         try
         {
-            return new Regex(pattern, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, MatchTimeout);
+            return CompilePattern(pattern);
         }
         catch (ArgumentException)
         {
@@ -162,11 +167,31 @@ public sealed class CalendarEventFilter
         }
     }
 
+    private static Regex CompilePattern(string pattern)
+    {
+        // Prefer the linear-time NonBacktracking engine to prevent ReDoS;
+        // fall back to standard engine with a strict timeout only for unsupported constructs (e.g. lookarounds).
+        try
+        {
+            return new Regex(
+                pattern,
+                RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking,
+                MatchTimeout);
+        }
+        catch (NotSupportedException)
+        {
+            return new Regex(
+                pattern,
+                RegexOptions.IgnoreCase | RegexOptions.CultureInvariant,
+                BacktrackingFallbackTimeout);
+        }
+    }
+
     private static bool TryValidateSingle(string pattern, out string? error)
     {
         try
         {
-            _ = new Regex(pattern, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, MatchTimeout);
+            _ = CompilePattern(pattern);
             error = null;
             return true;
         }

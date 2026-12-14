@@ -1,3 +1,4 @@
+using System.Net;
 using System.Text;
 using MeetMesh.Core.Data;
 using MeetMesh.Core.Entities;
@@ -39,6 +40,12 @@ public sealed class SubscribedCalendarService(
     ILogger<SubscribedCalendarService> logger) : ISubscribedCalendarService
 {
     private const int MaxFeedBytes = 5 * 1024 * 1024; // 5 MB safety limit
+    private const int MaxRedirects = 3;
+    private const int MaxNameLength = 200;
+    private const int MaxFeedUrlLength = 2048;
+    private const int MaxETagLength = 256;
+    private const int MaxLastModifiedLength = 128;
+    private const int MaxLastErrorLength = 500;
 
     public async Task<SubscribedCalendar> SubscribeAsync(
         Guid userId,
@@ -58,6 +65,17 @@ public sealed class SubscribedCalendarService(
         }
 
         var normalizedUrl = normalizedUri.ToString();
+        if (normalizedUrl.Length > MaxFeedUrlLength)
+        {
+            throw new ArgumentException($"Calendar feed URL exceeds the maximum length of {MaxFeedUrlLength} characters.");
+        }
+
+        var resolvedName = string.IsNullOrWhiteSpace(name) ? normalizedUri.Host : name.Trim();
+        if (resolvedName.Length > MaxNameLength)
+        {
+            throw new ArgumentException($"Calendar name exceeds the maximum length of {MaxNameLength} characters.");
+        }
+
         var exists = await db.SubscribedCalendars.AnyAsync(
             s => s.UserId == userId && s.FeedUrl == normalizedUrl,
             ct);
@@ -71,16 +89,16 @@ public sealed class SubscribedCalendarService(
         var (icsContent, etag, lastModified) = await FetchIcsContentAsync(normalizedUri, ct);
         var now = clock.GetCurrentInstant();
         var probeWindow = new Interval(now - Duration.FromDays(1), now + Duration.FromDays(30));
-        var parsed = IcsCalendarParser.ParseBusyIntervals(icsContent, probeWindow);
+        var parsed = IcsCalendarParser.ParseBusyIntervals(icsContent, probeWindow, ct: ct);
 
         var subscription = new SubscribedCalendar
         {
             UserId = userId,
-            Name = string.IsNullOrWhiteSpace(name) ? normalizedUri.Host : name.Trim(),
+            Name = resolvedName,
             FeedUrl = normalizedUrl,
             IsEnabled = true,
-            ETag = etag,
-            LastModifiedHeader = lastModified,
+            ETag = TruncateOrNull(etag, MaxETagLength),
+            LastModifiedHeader = TruncateOrNull(lastModified, MaxLastModifiedLength),
             LastSyncedAt = now,
             LastEventCount = parsed.TotalEventsInFeed,
             LastError = null,
@@ -110,7 +128,37 @@ public sealed class SubscribedCalendarService(
             .Select(s => s.TimeZoneId)
             .FirstOrDefaultAsync(ct) ?? "UTC";
 
-        await FetchAndUpdateSubscriptionAsync(subscription, probeWindow, userTz, CalendarEventFilter.FromCalendar(subscription), ct);
+        try
+        {
+            var (parsed, etag, lastModified) = await FetchAndParseAsync(
+                subscription,
+                probeWindow,
+                userTz,
+                CalendarEventFilter.FromCalendar(subscription),
+                ct);
+
+            subscription.ETag = TruncateOrNull(etag, MaxETagLength);
+            subscription.LastModifiedHeader = TruncateOrNull(lastModified, MaxLastModifiedLength);
+            subscription.LastSyncedAt = now;
+            subscription.LastEventCount = parsed.TotalEventsInFeed;
+            subscription.LastError = null;
+            subscription.UpdatedAt = now;
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(
+                ex,
+                "Manual refresh failed for subscribed calendar {SubscriptionId} ({Host})",
+                subscription.Id,
+                GetSafeHost(subscription.FeedUrl));
+            subscription.LastError = Truncate(ex.Message, MaxLastErrorLength);
+            subscription.UpdatedAt = now;
+        }
+
         await db.SaveChangesAsync(ct);
         return subscription;
     }
@@ -126,6 +174,7 @@ public sealed class SubscribedCalendarService(
         if (calendarQueries is null)
         {
             var enabled = await db.SubscribedCalendars
+                .AsNoTracking()
                 .Where(s => s.UserId == userId && s.IsEnabled)
                 .ToListAsync(ct);
 
@@ -142,6 +191,7 @@ public sealed class SubscribedCalendarService(
 
             var targetIds = calendarQueries.Select(q => q.SubscriptionId).Distinct().ToList();
             var subsById = await db.SubscribedCalendars
+                .AsNoTracking()
                 .Where(s => s.UserId == userId && targetIds.Contains(s.Id))
                 .ToDictionaryAsync(s => s.Id, ct);
 
@@ -163,101 +213,201 @@ public sealed class SubscribedCalendarService(
         var busyIntervals = new List<Interval>();
         foreach (var (sub, filter) in targets)
         {
-            var intervals = await FetchAndUpdateSubscriptionAsync(sub, window, fallbackTimeZoneId, filter, ct);
-            busyIntervals.AddRange(intervals);
+            ct.ThrowIfCancellationRequested();
+            var now = clock.GetCurrentInstant();
+
+            try
+            {
+                var (parsed, etag, lastModified) = await FetchAndParseAsync(
+                    sub,
+                    window,
+                    fallbackTimeZoneId,
+                    filter,
+                    ct);
+
+                var safeEtag = TruncateOrNull(etag, MaxETagLength);
+                var safeLastModified = TruncateOrNull(lastModified, MaxLastModifiedLength);
+                await db.SubscribedCalendars
+                    .Where(s => s.Id == sub.Id)
+                    .ExecuteUpdateAsync(setters => setters
+                        .SetProperty(s => s.ETag, safeEtag)
+                        .SetProperty(s => s.LastModifiedHeader, safeLastModified)
+                        .SetProperty(s => s.LastSyncedAt, now)
+                        .SetProperty(s => s.LastEventCount, parsed.TotalEventsInFeed)
+                        .SetProperty(s => s.LastError, (string?)null)
+                        .SetProperty(s => s.UpdatedAt, now),
+                        ct);
+
+                busyIntervals.AddRange(parsed.BusyIntervals);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                var truncatedError = Truncate(ex.Message, MaxLastErrorLength);
+                logger.LogWarning(
+                    ex,
+                    "Failed to fetch or parse subscribed calendar {SubscriptionId} ({Host}); failing closed to avoid double-bookings.",
+                    sub.Id,
+                    GetSafeHost(sub.FeedUrl));
+
+                await db.SubscribedCalendars
+                    .Where(s => s.Id == sub.Id)
+                    .ExecuteUpdateAsync(setters => setters
+                        .SetProperty(s => s.LastError, truncatedError)
+                        .SetProperty(s => s.UpdatedAt, now),
+                        ct);
+
+                // Fail closed: propagate the failure so callers retry instead of voting Available while blind
+                throw new InvalidOperationException(
+                    $"Failed to load subscribed calendar '{sub.Name}': {truncatedError}",
+                    ex);
+            }
         }
 
-        await db.SaveChangesAsync(ct);
         return busyIntervals;
     }
 
-    private async Task<IReadOnlyList<Interval>> FetchAndUpdateSubscriptionAsync(
+    private async Task<(ParsedIcsFeed Parsed, string? ETag, string? LastModified)> FetchAndParseAsync(
         SubscribedCalendar subscription,
         Interval window,
         string fallbackTimeZoneId,
         CalendarEventFilter eventFilter,
         CancellationToken ct)
     {
-        var now = clock.GetCurrentInstant();
-        try
+        var (isValid, uri, error) = await OutboundUrlValidator.ValidateOutboundUrlAsync(
+            subscription.FeedUrl,
+            allowPrivateAndHttp: options.Value.AllowPrivateCalendarFeeds,
+            normalizeWebcal: true,
+            ct);
+
+        if (!isValid || uri is null)
         {
-            var (isValid, uri, error) = await OutboundUrlValidator.ValidateOutboundUrlAsync(
-                subscription.FeedUrl,
-                allowPrivateAndHttp: options.Value.AllowPrivateCalendarFeeds,
-                normalizeWebcal: true,
-                ct);
-
-            if (!isValid || uri is null)
-            {
-                subscription.LastError = error ?? "Calendar feed URL failed validation.";
-                subscription.UpdatedAt = now;
-                return [];
-            }
-
-            var (icsContent, etag, lastModified) = await FetchIcsContentAsync(uri, ct);
-            var parsed = IcsCalendarParser.ParseBusyIntervals(icsContent, window, fallbackTimeZoneId, eventFilter);
-
-            subscription.ETag = etag;
-            subscription.LastModifiedHeader = lastModified;
-            subscription.LastSyncedAt = now;
-            subscription.LastEventCount = parsed.TotalEventsInFeed;
-            subscription.LastError = null;
-            subscription.UpdatedAt = now;
-
-            return parsed.BusyIntervals;
+            throw new InvalidOperationException(error ?? "Calendar feed URL failed validation.");
         }
-        catch (Exception ex)
-        {
-            logger.LogWarning(ex, "Failed to fetch or parse subscribed calendar {SubscriptionId} ({Url})", subscription.Id, subscription.FeedUrl);
-            subscription.LastError = Truncate(ex.Message, 500);
-            subscription.UpdatedAt = now;
-            return [];
-        }
+
+        var (icsContent, etag, lastModified) = await FetchIcsContentAsync(uri, ct);
+        var parsed = IcsCalendarParser.ParseBusyIntervals(icsContent, window, fallbackTimeZoneId, eventFilter, ct);
+        return (parsed, etag, lastModified);
     }
 
     private async Task<(string Content, string? ETag, string? LastModified)> FetchIcsContentAsync(
-        Uri feedUri,
+        Uri initialUri,
         CancellationToken ct)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Get, feedUri);
-        request.Headers.UserAgent.ParseAdd("MeetMesh/1.0 (+https://meetmesh.local)");
-        request.Headers.Accept.ParseAdd("text/calendar, text/plain;q=0.9, */*;q=0.1");
-
-        using var response = await httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
-        if (!response.IsSuccessStatusCode)
+        var currentUri = initialUri;
+        for (var redirectCount = 0; redirectCount <= MaxRedirects; redirectCount++)
         {
-            throw new HttpRequestException($"Calendar feed returned HTTP {(int)response.StatusCode} ({response.ReasonPhrase}).");
-        }
+            using var request = new HttpRequestMessage(HttpMethod.Get, currentUri);
+            request.Headers.UserAgent.ParseAdd("MeetMesh/1.0 (+https://meetmesh.local)");
+            request.Headers.Accept.ParseAdd("text/calendar, text/plain;q=0.9, */*;q=0.1");
 
-        if (response.Content.Headers.ContentLength > MaxFeedBytes)
-        {
-            throw new InvalidOperationException($"Calendar feed exceeds the {MaxFeedBytes / (1024 * 1024)} MB size limit.");
-        }
+            using var response = await httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
 
-        await using var stream = await response.Content.ReadAsStreamAsync(ct);
-        using var ms = new MemoryStream();
-        var buffer = new byte[16 * 1024];
-        int read;
-        while ((read = await stream.ReadAsync(buffer, ct)) > 0)
-        {
-            if (ms.Length + read > MaxFeedBytes)
+            if (IsRedirectStatusCode(response.StatusCode))
+            {
+                if (redirectCount == MaxRedirects)
+                {
+                    throw new HttpRequestException($"Calendar feed exceeded maximum redirect limit ({MaxRedirects}).");
+                }
+
+                var location = response.Headers.Location
+                    ?? throw new HttpRequestException("Calendar feed returned a redirect without a Location header.");
+
+                var nextUri = location.IsAbsoluteUri ? location : new Uri(currentUri, location);
+                var (hopValid, validatedHop, hopError) = await OutboundUrlValidator.ValidateOutboundUrlAsync(
+                    nextUri.ToString(),
+                    allowPrivateAndHttp: options.Value.AllowPrivateCalendarFeeds,
+                    normalizeWebcal: false,
+                    ct);
+
+                if (!hopValid || validatedHop is null)
+                {
+                    throw new HttpRequestException(
+                        $"Calendar feed redirected to a blocked URL: {hopError ?? "invalid redirect target"}");
+                }
+
+                currentUri = validatedHop;
+                continue;
+            }
+
+            if (!response.IsSuccessStatusCode)
+            {
+                throw new HttpRequestException($"Calendar feed returned HTTP {(int)response.StatusCode} ({response.ReasonPhrase}).");
+            }
+
+            if (response.Content.Headers.ContentLength > MaxFeedBytes)
             {
                 throw new InvalidOperationException($"Calendar feed exceeds the {MaxFeedBytes / (1024 * 1024)} MB size limit.");
             }
 
-            ms.Write(buffer, 0, read);
+            await using var stream = await response.Content.ReadAsStreamAsync(ct);
+            using var ms = new MemoryStream();
+            var buffer = new byte[16 * 1024];
+            int read;
+            while ((read = await stream.ReadAsync(buffer, ct)) > 0)
+            {
+                if (ms.Length + read > MaxFeedBytes)
+                {
+                    throw new InvalidOperationException($"Calendar feed exceeds the {MaxFeedBytes / (1024 * 1024)} MB size limit.");
+                }
+
+                ms.Write(buffer, 0, read);
+            }
+
+            var content = DecodeUtf8(ms);
+            if (!content.Contains("BEGIN:VCALENDAR", StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidOperationException("URL did not return a valid iCalendar (.ics) document (missing BEGIN:VCALENDAR).");
+            }
+
+            var etag = response.Headers.ETag?.Tag;
+            var lastModified = response.Content.Headers.LastModified?.ToString("R");
+            return (content, etag, lastModified);
         }
 
-        var content = Encoding.UTF8.GetString(ms.ToArray());
-        if (!content.Contains("BEGIN:VCALENDAR", StringComparison.OrdinalIgnoreCase))
-        {
-            throw new InvalidOperationException("URL did not return a valid iCalendar (.ics) document (missing BEGIN:VCALENDAR).");
-        }
-
-        var etag = response.Headers.ETag?.Tag;
-        var lastModified = response.Content.Headers.LastModified?.ToString("R");
-        return (content, etag, lastModified);
+        throw new HttpRequestException($"Calendar feed exceeded maximum redirect limit ({MaxRedirects}).");
     }
 
-    private static string Truncate(string s, int max) => s.Length <= max ? s : s[..max] + "...";
+    private static bool IsRedirectStatusCode(HttpStatusCode statusCode) =>
+        statusCode is HttpStatusCode.MovedPermanently or
+            HttpStatusCode.Found or
+            HttpStatusCode.SeeOther or
+            HttpStatusCode.TemporaryRedirect or
+            HttpStatusCode.PermanentRedirect;
+
+    private static string DecodeUtf8(MemoryStream ms)
+    {
+        ReadOnlySpan<byte> span = ms.TryGetBuffer(out var segment)
+            ? segment.AsSpan()
+            : ms.ToArray();
+
+        // Strip UTF-8 BOM if present
+        if (span.Length >= 3 && span[0] == 0xEF && span[1] == 0xBB && span[2] == 0xBF)
+        {
+            span = span[3..];
+        }
+
+        return Encoding.UTF8.GetString(span);
+    }
+
+    private static string GetSafeHost(string rawUrl) =>
+        Uri.TryCreate(OutboundUrlValidator.NormalizeCalendarFeedUrl(rawUrl), UriKind.Absolute, out var uri)
+            ? uri.Host
+            : "<invalid-url>";
+
+    private static string Truncate(string s, int max)
+    {
+        if (s.Length <= max)
+        {
+            return s;
+        }
+
+        return max <= 3 ? s[..max] : s[..(max - 3)] + "...";
+    }
+
+    private static string? TruncateOrNull(string? s, int max) =>
+        string.IsNullOrEmpty(s) ? s : (s.Length <= max ? s : s[..max]);
 }

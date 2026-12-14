@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -20,6 +21,10 @@ public sealed class TimefulConnector(
 
     internal const string GuestResponseIdPrefix = "guest:";
     internal const string SessionResponseId = "session";
+
+    private const int MaxEventDates = 366;
+    private const int MaxCandidateSlots = 10_000;
+    private const float MaxEventDurationHours = 24f;
 
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -165,11 +170,22 @@ public sealed class TimefulConnector(
                 ? eventData.Id
                 : context.Poll.ExternalPollId;
 
+            var responseId = isSessionMode
+                ? SessionResponseId
+                : $"{GuestResponseIdPrefix}{context.ParticipantName}";
+
             if (!isSessionMode &&
                 TryExtractPreviousGuestName(context.Poll.ExternalResponseId, out var previousGuestName) &&
                 !string.Equals(previousGuestName, context.ParticipantName, StringComparison.Ordinal))
             {
                 await RenameGuestAsync(targetEventId, previousGuestName, context.ParticipantName, ct);
+
+                // Persist the updated guest ID immediately so a transient failure during SubmitResponseAsync
+                // does not retry RenameGuestAsync with the stale oldName and permanently fail with HTTP 400.
+                if (context.PersistExternalResponseIdAsync is not null)
+                {
+                    await context.PersistExternalResponseIdAsync(responseId, ct);
+                }
             }
 
             await SubmitResponseAsync(
@@ -181,10 +197,6 @@ public sealed class TimefulConnector(
                 ifNeededTimestamps,
                 sessionCookie,
                 ct);
-
-            var responseId = isSessionMode
-                ? SessionResponseId
-                : $"{GuestResponseIdPrefix}{context.ParticipantName}";
 
             return PollSyncResult.Success(
                 evaluated: candidates.Count,
@@ -247,9 +259,15 @@ public sealed class TimefulConnector(
 
             var engine = availabilityEngine ?? new AvailabilityEngine();
             var hostZone = DateTimeZoneProviders.Tzdb.GetZoneOrNull(settings.TimeZoneId) ?? DateTimeZone.Utc;
+            var dateCount = 0;
 
             foreach (var rawDate in ev.Dates)
             {
+                if (++dateCount > MaxEventDates || candidatesBySubmitTimestamp.Count >= MaxCandidateSlots)
+                {
+                    break;
+                }
+
                 if (!TryParseInstant(rawDate, out var submitInstant))
                 {
                     continue;
@@ -267,16 +285,16 @@ public sealed class TimefulConnector(
                     }
                     else
                     {
-                        var fallbackStart = hostZone.AtLeniently(localDate + new LocalTime(9, 0)).ToInstant();
-                        var fallbackEnd = hostZone.AtLeniently(localDate + new LocalTime(17, 0)).ToInstant();
-                        span = new Interval(fallbackStart, fallbackEnd);
+                        span = new Interval(
+                            hostZone.AtStartOfDay(localDate).ToInstant(),
+                            hostZone.AtStartOfDay(localDate.PlusDays(1)).ToInstant());
                     }
                 }
                 else
                 {
-                    var fallbackStart = hostZone.AtLeniently(localDate + new LocalTime(9, 0)).ToInstant();
-                    var fallbackEnd = hostZone.AtLeniently(localDate + new LocalTime(17, 0)).ToInstant();
-                    span = new Interval(fallbackStart, fallbackEnd);
+                    span = new Interval(
+                        hostZone.AtStartOfDay(localDate).ToInstant(),
+                        hostZone.AtStartOfDay(localDate.PlusDays(1)).ToInstant());
                 }
 
                 if (span.Duration <= Duration.Zero)
@@ -293,6 +311,11 @@ public sealed class TimefulConnector(
         {
             foreach (var rawTime in ev.Times)
             {
+                if (candidatesBySubmitTimestamp.Count >= MaxCandidateSlots)
+                {
+                    break;
+                }
+
                 if (!TryParseInstant(rawTime, out var startInstant))
                 {
                     continue;
@@ -305,21 +328,28 @@ public sealed class TimefulConnector(
         }
         else
         {
-            if (ev.Dates is null || ev.Dates.Count == 0 || ev.Duration is null or <= 0)
+            if (ev.Dates is null || ev.Dates.Count == 0 || ev.Duration is null or <= 0 || float.IsNaN(ev.Duration.Value) || float.IsInfinity(ev.Duration.Value))
             {
                 return [];
             }
 
-            var totalMinutes = (long)Math.Round(ev.Duration.Value * 60d);
+            var clampedHours = Math.Min(ev.Duration.Value, MaxEventDurationHours);
+            var totalMinutes = (long)Math.Round(clampedHours * 60d);
             if (totalMinutes <= 0)
             {
                 return [];
             }
 
             var windowDuration = Duration.FromMinutes(totalMinutes);
+            var dateCount = 0;
 
             foreach (var rawDate in ev.Dates)
             {
+                if (++dateCount > MaxEventDates || candidatesBySubmitTimestamp.Count >= MaxCandidateSlots)
+                {
+                    break;
+                }
+
                 if (!TryParseInstant(rawDate, out var dayStart))
                 {
                     continue;
@@ -327,7 +357,7 @@ public sealed class TimefulConnector(
 
                 var dayEnd = dayStart + windowDuration;
                 var cursor = dayStart;
-                while (cursor + slotDuration <= dayEnd)
+                while (cursor + slotDuration <= dayEnd && candidatesBySubmitTimestamp.Count < MaxCandidateSlots)
                 {
                     candidatesBySubmitTimestamp.TryAdd(
                         cursor,
@@ -514,7 +544,7 @@ public sealed class TimefulConnector(
             requiresAction: false);
     }
 
-    private static string? NormalizeSessionCookie(string? rawToken)
+    internal static string? NormalizeSessionCookie(string? rawToken)
     {
         if (string.IsNullOrWhiteSpace(rawToken))
         {
@@ -522,6 +552,18 @@ public sealed class TimefulConnector(
         }
 
         var trimmed = rawToken.Trim();
+        foreach (var ch in trimmed)
+        {
+            if (ch < 0x20 || ch == 0x7F)
+            {
+                throw new TimefulApiException(
+                    PollSyncErrorCode.AuthRequired,
+                    "Timeful session cookie contains invalid control characters. Please re-enter a clean cookie value.",
+                    isTransient: false,
+                    requiresAction: true);
+            }
+        }
+
         return trimmed.Contains('=', StringComparison.Ordinal)
             ? trimmed
             : $"session={trimmed}";
@@ -569,7 +611,11 @@ public sealed class TimefulConnector(
             return true;
         }
 
-        if (DateTimeOffset.TryParse(trimmed, out var dto))
+        if (DateTimeOffset.TryParse(
+            trimmed,
+            CultureInfo.InvariantCulture,
+            DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal,
+            out var dto))
         {
             instant = Instant.FromDateTimeOffset(dto);
             return true;
@@ -629,7 +675,8 @@ public sealed class TimefulConnector(
         return null;
     }
 
-    private static string Truncate(string s, int max) => s.Length <= max ? s : s[..max] + "...";
+    private static string Truncate(string s, int max) =>
+        s.Length <= max ? s : (max <= 3 ? s[..max] : s[..(max - 3)] + "...");
 
     internal readonly record struct TimefulCandidate(
         Interval EvaluationSlot,

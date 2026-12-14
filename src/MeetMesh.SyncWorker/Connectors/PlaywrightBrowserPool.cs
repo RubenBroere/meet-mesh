@@ -1,4 +1,6 @@
+using System.Net;
 using MeetMesh.Core.Options;
+using MeetMesh.Core.Security;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Microsoft.Playwright;
@@ -14,32 +16,40 @@ public interface IPlaywrightBrowserPool : IAsyncDisposable
 
 public sealed class PlaywrightBrowserPool : IPlaywrightBrowserPool
 {
+    private const int RecycleAfterContexts = 50;
+
+    private readonly int _maxConcurrent;
     private readonly SemaphoreSlim _concurrencyGate;
     private readonly SemaphoreSlim _initLock = new(1, 1);
     private readonly ILogger<PlaywrightBrowserPool> _logger;
 
     private IPlaywright? _playwright;
     private IBrowser? _browser;
-    private bool _disposed;
+    private int _contextsSinceLaunch;
+    private int _activeContexts;
+    private int _disposed;
 
     public PlaywrightBrowserPool(
         IOptions<MeetMeshOptions> options,
         ILogger<PlaywrightBrowserPool> logger)
     {
         _logger = logger;
-        var maxConcurrent = Math.Clamp(options.Value.MaxConcurrentBrowserJobs, 1, 8);
-        _concurrencyGate = new SemaphoreSlim(maxConcurrent, maxConcurrent);
+        _maxConcurrent = Math.Clamp(options.Value.MaxConcurrentBrowserJobs, 1, 8);
+        _concurrencyGate = new SemaphoreSlim(_maxConcurrent, _maxConcurrent);
     }
 
     public async Task<TResult> ExecuteInIsolatedContextAsync<TResult>(
         Func<IBrowserContext, Task<TResult>> action,
         CancellationToken ct = default)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
 
         await _concurrencyGate.WaitAsync(ct);
+        Interlocked.Increment(ref _activeContexts);
         try
         {
+            ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
+
             var browser = await EnsureBrowserAsync(ct);
             await using var context = await browser.NewContextAsync(new BrowserNewContextOptions
             {
@@ -51,24 +61,94 @@ public sealed class PlaywrightBrowserPool : IPlaywrightBrowserPool
             context.SetDefaultTimeout(20_000);
             context.SetDefaultNavigationTimeout(30_000);
 
-            return await action(context);
+            // Prevent Playwright pages/subresources from pivoting to internal/non-HTTPS network resources
+            await context.RouteAsync("**/*", HandleRouteGuardAsync);
+
+            // Propagate cooperative cancellation to Playwright operations that don't take CancellationToken
+            using var cancelReg = ct.Register(() => _ = CloseContextQuietlyAsync(context));
+
+            var result = await action(context);
+            ct.ThrowIfCancellationRequested();
+            return result;
         }
         finally
         {
+            var remaining = Interlocked.Decrement(ref _activeContexts);
+            var used = Interlocked.Increment(ref _contextsSinceLaunch);
+            if (remaining == 0 && used >= RecycleAfterContexts && Volatile.Read(ref _disposed) == 0)
+            {
+                await TryRecycleBrowserWhenIdleAsync();
+            }
+
             _concurrencyGate.Release();
         }
     }
 
+    internal static bool IsAllowedBrowserRequestUrl(string rawUrl)
+    {
+        if (!Uri.TryCreate(rawUrl, UriKind.Absolute, out var uri))
+        {
+            return false;
+        }
+
+        // Allow harmless in-page data/blob/about URLs used by browser rendering
+        if (uri.Scheme is "data" or "blob" or "about")
+        {
+            return true;
+        }
+
+        if (uri.Scheme != Uri.UriSchemeHttps)
+        {
+            return false;
+        }
+
+        if (!string.IsNullOrEmpty(uri.UserInfo))
+        {
+            return false;
+        }
+
+        var host = uri.DnsSafeHost.TrimEnd('.');
+        if (string.IsNullOrWhiteSpace(host) ||
+            uri.IsLoopback ||
+            string.Equals(host, "localhost", StringComparison.OrdinalIgnoreCase) ||
+            host.EndsWith(".localhost", StringComparison.OrdinalIgnoreCase) ||
+            host.EndsWith(".local", StringComparison.OrdinalIgnoreCase) ||
+            host.EndsWith(".internal", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        if (IPAddress.TryParse(host, out var ip) && OutboundUrlValidator.IsRestrictedAddress(ip))
+        {
+            return false;
+        }
+
+        return true;
+    }
+
+    private static Task HandleRouteGuardAsync(IRoute route)
+    {
+        if (!IsAllowedBrowserRequestUrl(route.Request.Url))
+        {
+            return route.AbortAsync("blockedbyclient");
+        }
+
+        return route.ContinueAsync();
+    }
+
     private async Task<IBrowser> EnsureBrowserAsync(CancellationToken ct)
     {
-        if (_browser is { IsConnected: true })
+        var current = Volatile.Read(ref _browser);
+        if (current is { IsConnected: true })
         {
-            return _browser;
+            return current;
         }
 
         await _initLock.WaitAsync(ct);
         try
         {
+            ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
+
             if (_browser is { IsConnected: true })
             {
                 return _browser;
@@ -76,13 +156,23 @@ public sealed class PlaywrightBrowserPool : IPlaywrightBrowserPool
 
             if (_browser is not null)
             {
-                await _browser.DisposeAsync();
-                _browser = null;
+                try
+                {
+                    await _browser.DisposeAsync();
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex, "Error disposing crashed Chromium instance; launching replacement.");
+                }
+                finally
+                {
+                    _browser = null;
+                }
             }
 
             _playwright ??= await Playwright.CreateAsync();
             _logger.LogInformation("Launching headless Chromium instance for MeetMesh Playwright pool...");
-            _browser = await _playwright.Chromium.LaunchAsync(new BrowserTypeLaunchOptions
+            var launched = await _playwright.Chromium.LaunchAsync(new BrowserTypeLaunchOptions
             {
                 Headless = true,
                 Args =
@@ -94,7 +184,9 @@ public sealed class PlaywrightBrowserPool : IPlaywrightBrowserPool
                 ]
             });
 
-            return _browser;
+            Volatile.Write(ref _browser, launched);
+            Interlocked.Exchange(ref _contextsSinceLaunch, 0);
+            return launched;
         }
         finally
         {
@@ -102,20 +194,92 @@ public sealed class PlaywrightBrowserPool : IPlaywrightBrowserPool
         }
     }
 
-    public async ValueTask DisposeAsync()
+    private async Task TryRecycleBrowserWhenIdleAsync()
     {
-        if (_disposed) return;
-        _disposed = true;
-
-        if (_browser is not null)
+        if (!await _initLock.WaitAsync(0))
         {
-            await _browser.DisposeAsync();
-            _browser = null;
+            return;
         }
 
-        _playwright?.Dispose();
-        _playwright = null;
-        _concurrencyGate.Dispose();
-        _initLock.Dispose();
+        try
+        {
+            if (Volatile.Read(ref _activeContexts) == 0 && _browser is not null)
+            {
+                _logger.LogInformation(
+                    "Recycling idle Chromium instance after {Count} contexts to reclaim memory.",
+                    _contextsSinceLaunch);
+                try
+                {
+                    await _browser.DisposeAsync();
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex, "Error disposing Chromium during scheduled recycle.");
+                }
+                finally
+                {
+                    Volatile.Write(ref _browser, null);
+                    Interlocked.Exchange(ref _contextsSinceLaunch, 0);
+                }
+            }
+        }
+        finally
+        {
+            _initLock.Release();
+        }
+    }
+
+    private static async Task CloseContextQuietlyAsync(IBrowserContext context)
+    {
+        try
+        {
+            await context.CloseAsync();
+        }
+        catch
+        {
+            // Ignore disposal races on cancellation
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (Interlocked.Exchange(ref _disposed, 1) != 0)
+        {
+            return;
+        }
+
+        await _initLock.WaitAsync();
+        try
+        {
+            if (_browser is not null)
+            {
+                try
+                {
+                    await _browser.DisposeAsync();
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex, "Error disposing Chromium during pool shutdown.");
+                }
+                finally
+                {
+                    Volatile.Write(ref _browser, null);
+                }
+            }
+
+            _playwright?.Dispose();
+            _playwright = null;
+        }
+        finally
+        {
+            _initLock.Release();
+        }
+
+        // Only dispose semaphores if no contexts are still draining; otherwise let GC reclaim them safely
+        if (Volatile.Read(ref _activeContexts) == 0)
+        {
+            _concurrencyGate.Dispose();
+            _initLock.Dispose();
+        }
     }
 }

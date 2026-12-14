@@ -2,6 +2,7 @@ using System.Security.Claims;
 using MeetMesh.Api.Auth;
 using MeetMesh.Core.Data;
 using MeetMesh.Core.Options;
+using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authentication.OpenIdConnect;
@@ -18,28 +19,56 @@ public static class AuthEndpoints
 
         group.MapGet("/login", (string? returnUrl) =>
         {
-            var safeReturnUrl = !string.IsNullOrWhiteSpace(returnUrl) &&
-                                returnUrl.StartsWith('/') &&
-                                !returnUrl.StartsWith("//")
-                ? returnUrl
-                : "/";
+            var safeReturnUrl = EndpointHelpers.IsSafeLocalUrl(returnUrl) ? returnUrl! : "/";
 
             return Results.Challenge(
                 new AuthenticationProperties { RedirectUri = safeReturnUrl },
                 [OpenIdConnectDefaults.AuthenticationScheme]);
-        }).AllowAnonymous();
+        })
+        .AllowAnonymous()
+        .RequireRateLimiting("auth");
 
-        group.MapPost("/logout", async (HttpContext httpContext) =>
+        group.MapGet("/antiforgery", (HttpContext httpContext, IAntiforgery antiforgery) =>
         {
-            await httpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
-            if (httpContext.User.Identity?.AuthenticationType == OpenIdConnectDefaults.AuthenticationScheme)
+            var tokens = antiforgery.GetAndStoreTokens(httpContext);
+            return Results.Ok(new
+            {
+                token = tokens.RequestToken,
+                formFieldName = tokens.FormFieldName
+            });
+        }).RequireAuthorization();
+
+        group.MapPost("/logout", async (HttpContext httpContext, IAntiforgery antiforgery) =>
+        {
+            var isFormPost = httpContext.Request.HasFormContentType;
+            if (isFormPost)
+            {
+                try
+                {
+                    await antiforgery.ValidateRequestAsync(httpContext);
+                }
+                catch (AntiforgeryValidationException)
+                {
+                    return Results.BadRequest(new { error = "Invalid or missing anti-forgery token." });
+                }
+            }
+
+            // Read id_token BEFORE signing out of the cookie scheme so OIDC RP-initiated logout can end Keycloak SSO
+            var idToken = await httpContext.GetTokenAsync(
+                CookieAuthenticationDefaults.AuthenticationScheme,
+                "id_token");
+
+            if (isFormPost && !string.IsNullOrEmpty(idToken))
             {
                 return Results.SignOut(
                     new AuthenticationProperties { RedirectUri = "/" },
                     [CookieAuthenticationDefaults.AuthenticationScheme, OpenIdConnectDefaults.AuthenticationScheme]);
             }
 
-            return Results.Ok(new { signedOut = true });
+            await httpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+            return isFormPost
+                ? Results.Redirect("/")
+                : Results.Ok(new { signedOut = true });
         }).RequireAuthorization();
 
         group.MapGet("/me", async (
@@ -57,7 +86,12 @@ public static class AuthEndpoints
                 });
             }
 
-            var user = await principal.GetRequiredCurrentUserAsync(db, clock, ct);
+            var user = await principal.GetRequiredCurrentUserAsync(
+                db,
+                clock,
+                allowVerifiedEmailRelink: keycloakOptions.Value.AllowVerifiedEmailRelink,
+                logger: null,
+                ct: ct);
             var isAdmin = principal.IsInRole(keycloakOptions.Value.AdminRole);
 
             return Results.Ok(new

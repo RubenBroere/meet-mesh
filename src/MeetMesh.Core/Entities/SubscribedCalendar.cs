@@ -13,7 +13,7 @@ public sealed class SubscribedCalendar
     public string? IncludeEventRegex { get; set; }
     public string? ExcludeEventRegex { get; set; }
     public CalendarEventFilterFields EventFilterFields { get; set; } = CalendarEventFilterFields.SummaryOnly;
-    public bool IgnoreAllDayEvents { get; set; } = false;
+    public bool IgnoreAllDayEvents { get; set; }
 
     public string? ETag { get; set; }
     public string? LastModifiedHeader { get; set; }

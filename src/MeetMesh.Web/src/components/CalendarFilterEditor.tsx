@@ -1,4 +1,7 @@
+import { useId } from 'react';
 import type { CalendarFilterConfig } from '../types';
+
+const MAX_REGEX_LENGTH = 500;
 
 interface Props {
   value: CalendarFilterConfig;
@@ -32,15 +35,20 @@ export function summarizeCalendarFilter(config: CalendarFilterConfig): string[] 
 }
 
 export function CalendarFilterEditor({ value, onChange, compact = false }: Props) {
+  const includeId = useId();
+  const excludeId = useId();
+
   return (
     <div className={compact ? 'space-y-2.5' : 'space-y-3'}>
       <div className="grid gap-3 sm:grid-cols-2">
         <div>
-          <label className="mb-1 block text-xs font-medium text-slate-300">
+          <label htmlFor={includeId} className="mb-1 block text-xs font-medium text-slate-300">
             Include regex <span className="font-normal text-slate-500">(optional — only matching events block time)</span>
           </label>
           <input
+            id={includeId}
             type="text"
+            maxLength={MAX_REGEX_LENGTH}
             value={value.includeEventRegex ?? ''}
             onChange={(e) =>
               onChange({
@@ -54,11 +62,13 @@ export function CalendarFilterEditor({ value, onChange, compact = false }: Props
         </div>
 
         <div>
-          <label className="mb-1 block text-xs font-medium text-slate-300">
+          <label htmlFor={excludeId} className="mb-1 block text-xs font-medium text-slate-300">
             Exclude regex <span className="font-normal text-slate-500">(optional — matching events are ignored)</span>
           </label>
           <input
+            id={excludeId}
             type="text"
+            maxLength={MAX_REGEX_LENGTH}
             value={value.excludeEventRegex ?? ''}
             onChange={(e) =>
               onChange({

@@ -11,7 +11,7 @@ namespace MeetMesh.Core.Data;
 public sealed class MeetMeshDbContext(DbContextOptions<MeetMeshDbContext> options)
     : DbContext(options), IDataProtectionKeyContext
 {
-    private static readonly JsonSerializerOptions WindowsJsonOptions = new()
+    private static readonly JsonSerializerOptions JsonColumnOptions = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
         Converters = { new JsonStringEnumConverter() }
@@ -61,6 +61,7 @@ public sealed class MeetMeshDbContext(DbContextOptions<MeetMeshDbContext> option
             e.Property(x => x.AccessTokenExpiresAt).HasColumnName("access_token_expires_at");
             e.Property(x => x.ConnectedAt).HasColumnName("connected_at");
             e.Property(x => x.UpdatedAt).HasColumnName("updated_at");
+            e.Property<uint>("xmin").IsRowVersion();
 
             e.HasIndex(x => x.UserId).IsUnique();
             e.HasOne(x => x.User)
@@ -94,6 +95,7 @@ public sealed class MeetMeshDbContext(DbContextOptions<MeetMeshDbContext> option
 
             e.HasIndex(x => new { x.UserConnectionId, x.GoogleCalendarId }).IsUnique();
             e.HasIndex(x => x.WebhookChannelId).IsUnique().HasFilter("webhook_channel_id IS NOT NULL");
+            e.HasIndex(x => x.WebhookExpiresAt).HasFilter("webhook_expires_at IS NOT NULL");
 
             e.HasOne(x => x.UserConnection)
                 .WithMany(c => c.MonitoredCalendars)
@@ -102,13 +104,13 @@ public sealed class MeetMeshDbContext(DbContextOptions<MeetMeshDbContext> option
         });
 
         var windowsConverter = new ValueConverter<List<DailyWorkingWindow>, string>(
-            v => JsonSerializer.Serialize(v, WindowsJsonOptions),
-            v => JsonSerializer.Deserialize<List<DailyWorkingWindow>>(v, WindowsJsonOptions) ?? Entities.UserSettings.CreateDefaultWindows());
+            v => JsonSerializer.Serialize(v, JsonColumnOptions),
+            v => JsonSerializer.Deserialize<List<DailyWorkingWindow>>(v, JsonColumnOptions) ?? Entities.UserSettings.CreateDefaultWindows());
 
         var windowsComparer = new ValueComparer<List<DailyWorkingWindow>>(
-            (a, b) => JsonSerializer.Serialize(a, WindowsJsonOptions) == JsonSerializer.Serialize(b, WindowsJsonOptions),
-            v => JsonSerializer.Serialize(v, WindowsJsonOptions).GetHashCode(),
-            v => JsonSerializer.Deserialize<List<DailyWorkingWindow>>(JsonSerializer.Serialize(v, WindowsJsonOptions), WindowsJsonOptions) ?? new());
+            (a, b) => SequencesEqual(a, b),
+            v => ComputeSequenceHash(v),
+            v => v.Select(x => x.Clone()).ToList());
 
         modelBuilder.Entity<UserSettings>(e =>
         {
@@ -149,6 +151,7 @@ public sealed class MeetMeshDbContext(DbContextOptions<MeetMeshDbContext> option
             e.Property(x => x.CurrentUses).HasColumnName("current_uses");
             e.Property(x => x.IsActive).HasColumnName("is_active");
             e.Property(x => x.CreatedAt).HasColumnName("created_at");
+            e.Property<uint>("xmin").IsRowVersion();
 
             e.HasIndex(x => x.Slug).IsUnique();
             e.HasIndex(x => x.UserId);
@@ -181,26 +184,26 @@ public sealed class MeetMeshDbContext(DbContextOptions<MeetMeshDbContext> option
             e.HasOne(x => x.BookingLink)
                 .WithMany(l => l.Bookings)
                 .HasForeignKey(x => x.BookingLinkId)
-                .OnDelete(DeleteBehavior.Cascade);
+                .OnDelete(DeleteBehavior.Restrict);
         });
 
         var nullableWindowsConverter = new ValueConverter<List<DailyWorkingWindow>?, string?>(
-            v => v == null ? null : JsonSerializer.Serialize(v, WindowsJsonOptions),
-            v => string.IsNullOrEmpty(v) ? null : JsonSerializer.Deserialize<List<DailyWorkingWindow>>(v, WindowsJsonOptions));
+            v => v == null ? null : JsonSerializer.Serialize(v, JsonColumnOptions),
+            v => string.IsNullOrEmpty(v) ? null : JsonSerializer.Deserialize<List<DailyWorkingWindow>>(v, JsonColumnOptions));
 
         var nullableWindowsComparer = new ValueComparer<List<DailyWorkingWindow>?>(
-            (a, b) => JsonSerializer.Serialize(a, WindowsJsonOptions) == JsonSerializer.Serialize(b, WindowsJsonOptions),
-            v => v == null ? 0 : JsonSerializer.Serialize(v, WindowsJsonOptions).GetHashCode(),
-            v => v == null ? null : JsonSerializer.Deserialize<List<DailyWorkingWindow>>(JsonSerializer.Serialize(v, WindowsJsonOptions), WindowsJsonOptions));
+            (a, b) => SequencesEqual(a, b),
+            v => ComputeSequenceHash(v),
+            v => v == null ? null : v.Select(x => x.Clone()).ToList());
 
         var calendarRulesConverter = new ValueConverter<List<PollGroupCalendarRule>, string>(
-            v => JsonSerializer.Serialize(v, WindowsJsonOptions),
-            v => JsonSerializer.Deserialize<List<PollGroupCalendarRule>>(v, WindowsJsonOptions) ?? new());
+            v => JsonSerializer.Serialize(v, JsonColumnOptions),
+            v => JsonSerializer.Deserialize<List<PollGroupCalendarRule>>(v, JsonColumnOptions) ?? new());
 
         var calendarRulesComparer = new ValueComparer<List<PollGroupCalendarRule>>(
-            (a, b) => JsonSerializer.Serialize(a, WindowsJsonOptions) == JsonSerializer.Serialize(b, WindowsJsonOptions),
-            v => JsonSerializer.Serialize(v, WindowsJsonOptions).GetHashCode(),
-            v => JsonSerializer.Deserialize<List<PollGroupCalendarRule>>(JsonSerializer.Serialize(v, WindowsJsonOptions), WindowsJsonOptions) ?? new());
+            (a, b) => SequencesEqual(a, b),
+            v => ComputeSequenceHash(v),
+            v => v.Select(x => x.Clone()).ToList());
 
         modelBuilder.Entity<PollGroup>(e =>
         {
@@ -229,7 +232,8 @@ public sealed class MeetMeshDbContext(DbContextOptions<MeetMeshDbContext> option
             e.Property(x => x.CreatedAt).HasColumnName("created_at");
             e.Property(x => x.UpdatedAt).HasColumnName("updated_at");
 
-            e.HasIndex(x => new { x.UserId, x.Name }).IsUnique();
+            // Case-insensitive uniqueness on (user_id, lower(name)) is enforced via functional unique index in migration
+            e.HasIndex(x => x.UserId);
             e.HasOne(x => x.User)
                 .WithMany(u => u.PollGroups)
                 .HasForeignKey(x => x.UserId)
@@ -262,9 +266,11 @@ public sealed class MeetMeshDbContext(DbContextOptions<MeetMeshDbContext> option
             e.Property(x => x.LastSyncedAt).HasColumnName("last_synced_at");
             e.Property(x => x.CreatedAt).HasColumnName("created_at");
             e.Property(x => x.UpdatedAt).HasColumnName("updated_at");
+            e.Property<uint>("xmin").IsRowVersion();
 
             e.HasIndex(x => new { x.UserId, x.Provider, x.ExternalPollId }).IsUnique();
             e.HasIndex(x => new { x.UserId, x.SyncStatus });
+            e.HasIndex(x => new { x.IsEnabled, x.SyncStatus });
             e.HasIndex(x => x.PollGroupId);
             e.HasOne(x => x.User)
                 .WithMany(u => u.SyncedPolls)
@@ -337,5 +343,36 @@ public sealed class MeetMeshDbContext(DbContextOptions<MeetMeshDbContext> option
             e.Property(x => x.FriendlyName).HasColumnName("friendly_name");
             e.Property(x => x.Xml).HasColumnName("xml");
         });
+    }
+
+    private static bool SequencesEqual<T>(List<T>? a, List<T>? b)
+    {
+        if (ReferenceEquals(a, b))
+        {
+            return true;
+        }
+
+        if (a is null || b is null || a.Count != b.Count)
+        {
+            return false;
+        }
+
+        return a.SequenceEqual(b);
+    }
+
+    private static int ComputeSequenceHash<T>(List<T>? list)
+    {
+        if (list is null || list.Count == 0)
+        {
+            return 0;
+        }
+
+        var hash = new HashCode();
+        foreach (var item in list)
+        {
+            hash.Add(item);
+        }
+
+        return hash.ToHashCode();
     }
 }

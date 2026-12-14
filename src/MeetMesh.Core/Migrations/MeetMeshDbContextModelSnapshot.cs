@@ -139,6 +139,12 @@ namespace MeetMesh.Core.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("user_id");
 
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
                     b.HasKey("Id");
 
                     b.HasIndex("Slug")
@@ -229,6 +235,9 @@ namespace MeetMesh.Core.Migrations
                         .IsUnique()
                         .HasFilter("webhook_channel_id IS NOT NULL");
 
+                    b.HasIndex("WebhookExpiresAt")
+                        .HasFilter("webhook_expires_at IS NOT NULL");
+
                     b.HasIndex("UserConnectionId", "GoogleCalendarId")
                         .IsUnique();
 
@@ -310,8 +319,7 @@ namespace MeetMesh.Core.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("UserId", "Name")
-                        .IsUnique();
+                    b.HasIndex("UserId");
 
                     b.ToTable("poll_groups", (string)null);
                 });
@@ -567,9 +575,17 @@ namespace MeetMesh.Core.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("user_id");
 
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
                     b.HasKey("Id");
 
                     b.HasIndex("PollGroupId");
+
+                    b.HasIndex("IsEnabled", "SyncStatus");
 
                     b.HasIndex("UserId", "SyncStatus");
 
@@ -657,6 +673,12 @@ namespace MeetMesh.Core.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("user_id");
 
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
                     b.HasKey("Id");
 
                     b.HasIndex("UserId")
@@ -739,7 +761,7 @@ namespace MeetMesh.Core.Migrations
                     b.HasOne("MeetMesh.Core.Entities.BookingLink", "BookingLink")
                         .WithMany("Bookings")
                         .HasForeignKey("BookingLinkId")
-                        .OnDelete(DeleteBehavior.Cascade)
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
                     b.HasOne("MeetMesh.Core.Entities.User", "User")

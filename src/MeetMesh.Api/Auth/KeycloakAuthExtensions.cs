@@ -3,9 +3,11 @@ using System.Text.Json;
 using MeetMesh.Core.Data;
 using MeetMesh.Core.Entities;
 using MeetMesh.Core.Options;
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authentication.OpenIdConnect;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Protocols.OpenIdConnect;
 using Microsoft.IdentityModel.Tokens;
 using NodaTime;
@@ -17,13 +19,17 @@ public static class KeycloakAuthExtensions
 {
     public const string AdminPolicy = "MeetMeshAdmin";
     public const string MeetMeshUserIdClaim = "meetmesh_user_id";
+    public const string SessionCookieName = "meetmesh.session";
 
     public static IServiceCollection AddMeetMeshKeycloakAuth(
         this IServiceCollection services,
-        IConfiguration configuration)
+        IConfiguration configuration,
+        IHostEnvironment environment)
     {
         var keycloak = configuration.GetSection(KeycloakOptions.SectionName).Get<KeycloakOptions>()
             ?? new KeycloakOptions();
+
+        var requireSecureCookies = !environment.IsDevelopment() && !environment.IsEnvironment("Testing");
 
         services.AddAuthentication(options =>
         {
@@ -32,10 +38,12 @@ public static class KeycloakAuthExtensions
         })
         .AddCookie(CookieAuthenticationDefaults.AuthenticationScheme, options =>
         {
-            options.Cookie.Name = "meetmesh.session";
+            options.Cookie.Name = SessionCookieName;
             options.Cookie.HttpOnly = true;
             options.Cookie.SameSite = SameSiteMode.Lax;
-            options.Cookie.SecurePolicy = CookieSecurePolicy.SameAsRequest;
+            options.Cookie.SecurePolicy = requireSecureCookies
+                ? CookieSecurePolicy.Always
+                : CookieSecurePolicy.SameAsRequest;
             options.SlidingExpiration = true;
             options.ExpireTimeSpan = TimeSpan.FromHours(12);
 
@@ -127,6 +135,9 @@ public static class KeycloakAuthExtensions
 
                     var db = ctx.HttpContext.RequestServices.GetRequiredService<MeetMeshDbContext>();
                     var clock = ctx.HttpContext.RequestServices.GetRequiredService<IClock>();
+                    var kcOpts = ctx.HttpContext.RequestServices.GetRequiredService<IOptions<KeycloakOptions>>().Value;
+                    var logger = ctx.HttpContext.RequestServices.GetRequiredService<ILoggerFactory>()
+                        .CreateLogger("MeetMesh.KeycloakAuth");
 
                     try
                     {
@@ -137,6 +148,8 @@ public static class KeycloakAuthExtensions
                             email,
                             displayName,
                             emailVerified,
+                            kcOpts.AllowVerifiedEmailRelink,
+                            logger,
                             ctx.HttpContext.RequestAborted);
                         identity.AddClaim(new Claim(MeetMeshUserIdClaim, user.Id.ToString()));
                     }
@@ -144,6 +157,25 @@ public static class KeycloakAuthExtensions
                     {
                         ctx.Fail(ex);
                     }
+                },
+                OnTicketReceived = ctx =>
+                {
+                    // Keep only id_token (needed for OIDC RP-initiated logout) and discard unused access/refresh tokens
+                    // so the encrypted session cookie stays compact and avoids carrying unnecessary bearer tokens.
+                    if (ctx.Properties is not null)
+                    {
+                        var idToken = ctx.Properties.GetTokenValue("id_token");
+                        if (!string.IsNullOrEmpty(idToken))
+                        {
+                            ctx.Properties.StoreTokens([new AuthenticationToken { Name = "id_token", Value = idToken }]);
+                        }
+                        else
+                        {
+                            ctx.Properties.StoreTokens([]);
+                        }
+                    }
+
+                    return Task.CompletedTask;
                 },
                 OnRedirectToIdentityProvider = ctx =>
                 {
@@ -176,7 +208,17 @@ public static class KeycloakAuthExtensions
         string email,
         string displayName,
         CancellationToken ct = default) =>
-        UpsertUserAsync(db, clock, keycloakSubject, email, displayName, emailVerified: false, ct);
+        UpsertUserAsync(db, clock, keycloakSubject, email, displayName, emailVerified: false, allowVerifiedEmailRelink: false, logger: null, ct);
+
+    public static Task<User> UpsertUserAsync(
+        MeetMeshDbContext db,
+        IClock clock,
+        string keycloakSubject,
+        string email,
+        string displayName,
+        bool emailVerified,
+        CancellationToken ct = default) =>
+        UpsertUserAsync(db, clock, keycloakSubject, email, displayName, emailVerified, allowVerifiedEmailRelink: false, logger: null, ct);
 
     public static async Task<User> UpsertUserAsync(
         MeetMeshDbContext db,
@@ -185,6 +227,8 @@ public static class KeycloakAuthExtensions
         string email,
         string displayName,
         bool emailVerified,
+        bool allowVerifiedEmailRelink,
+        ILogger? logger = null,
         CancellationToken ct = default)
     {
         var now = clock.GetCurrentInstant();
@@ -193,25 +237,45 @@ public static class KeycloakAuthExtensions
             ? normalizedEmail
             : displayName.Trim();
 
+        if (normalizedDisplayName.Length > 200)
+        {
+            normalizedDisplayName = normalizedDisplayName[..200];
+        }
+
         var user = await db.Users
             .Include(u => u.Settings)
             .FirstOrDefaultAsync(u => u.KeycloakSubject == keycloakSubject, ct);
 
         if (user is null)
         {
+#pragma warning disable CA1311, CA1862 // EF Core translates .ToLower() to SQL lower(...)
             var existingByEmail = await db.Users
                 .Include(u => u.Settings)
                 .FirstOrDefaultAsync(u => u.Email.ToLower() == normalizedEmail, ct);
+#pragma warning restore CA1311, CA1862
 
             if (existingByEmail is not null)
             {
-                if (!emailVerified)
+                if (string.Equals(existingByEmail.KeycloakSubject, keycloakSubject, StringComparison.Ordinal))
                 {
-                    throw new InvalidOperationException(
-                        $"Cannot link unverified email '{normalizedEmail}' to an existing account with a different identity subject.");
+                    user = existingByEmail;
                 }
+                else
+                {
+                    if (!emailVerified || !allowVerifiedEmailRelink)
+                    {
+                        throw new InvalidOperationException(
+                            $"Cannot link email '{normalizedEmail}' to an existing account with a different identity subject.");
+                    }
 
-                user = existingByEmail;
+                    logger?.LogWarning(
+                        "Security audit: relinking MeetMesh user {UserId} ({Email}) from Keycloak subject '{OldSub}' to '{NewSub}' via verified email.",
+                        existingByEmail.Id,
+                        normalizedEmail,
+                        existingByEmail.KeycloakSubject,
+                        keycloakSubject);
+                    user = existingByEmail;
+                }
             }
         }
 
@@ -244,16 +308,20 @@ public static class KeycloakAuthExtensions
                     .Include(u => u.Settings)
                     .FirstOrDefaultAsync(u => u.KeycloakSubject == keycloakSubject, ct);
 
-                if (user is null && emailVerified)
+                if (user is null && emailVerified && allowVerifiedEmailRelink)
                 {
+#pragma warning disable CA1311, CA1862 // EF Core translates .ToLower() to SQL lower(...)
                     user = await db.Users
                         .Include(u => u.Settings)
                         .FirstOrDefaultAsync(u => u.Email.ToLower() == normalizedEmail, ct);
+#pragma warning restore CA1311, CA1862
                 }
 
                 if (user is null)
                 {
-                    throw;
+                    throw new InvalidOperationException(
+                        $"Account conflict for email '{normalizedEmail}'. Please contact an administrator.",
+                        ex);
                 }
             }
         }
@@ -285,7 +353,16 @@ public static class KeycloakAuthExtensions
 
         if (dirty)
         {
-            await db.SaveChangesAsync(ct);
+            try
+            {
+                await db.SaveChangesAsync(ct);
+            }
+            catch (DbUpdateException ex) when (IsUniqueConstraintViolation(ex))
+            {
+                throw new InvalidOperationException(
+                    $"Cannot update profile email to '{normalizedEmail}' because it is already in use by another account.",
+                    ex);
+            }
         }
 
         return user;

@@ -10,6 +10,11 @@ export interface AuthState {
   user?: AuthUser;
 }
 
+export interface AntiforgeryTokenDto {
+  token: string;
+  formFieldName: string;
+}
+
 export type CalendarEventFilterFields = 'SummaryOnly' | 'SummaryDescriptionLocation';
 export type CalendarSourceKind = 'Google' | 'Subscribed';
 
@@ -26,7 +31,7 @@ export interface MonitoredCalendarDto extends CalendarFilterConfig {
   summary: string;
   isPrimary: boolean;
   isEnabled: boolean;
-  webhookChannelId: string | null;
+  hasActiveWebhook: boolean;
   webhookExpiresAt: string | null;
 }
 

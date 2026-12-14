@@ -303,6 +303,7 @@ public sealed class MultiUserAndDatabaseIntegrationTests(MeetMeshWebApplicationF
         using var syncReq = new HttpRequestMessage(HttpMethod.Post, "/api/webhooks/google");
         syncReq.Headers.Add("X-Goog-Channel-ID", channelId);
         syncReq.Headers.Add("X-Goog-Channel-Token", channelToken);
+        syncReq.Headers.Add("X-Goog-Resource-ID", "res-1");
         syncReq.Headers.Add("X-Goog-Resource-State", "sync");
         Assert.Equal(HttpStatusCode.OK, (await anon.SendAsync(syncReq)).StatusCode);
 
@@ -310,6 +311,7 @@ public sealed class MultiUserAndDatabaseIntegrationTests(MeetMeshWebApplicationF
         using var existsReq = new HttpRequestMessage(HttpMethod.Post, "/api/webhooks/google");
         existsReq.Headers.Add("X-Goog-Channel-ID", channelId);
         existsReq.Headers.Add("X-Goog-Channel-Token", channelToken);
+        existsReq.Headers.Add("X-Goog-Resource-ID", "res-1");
         existsReq.Headers.Add("X-Goog-Resource-State", "exists");
         var existsResp = await anon.SendAsync(existsReq);
         Assert.Equal(HttpStatusCode.OK, existsResp.StatusCode);
@@ -337,14 +339,25 @@ public sealed class MultiUserAndDatabaseIntegrationTests(MeetMeshWebApplicationF
             originalUserId = created.Id;
         }
 
-        // Simulate Keycloak restart/recreation with a new subject UUID and verified email (different casing)
+        // When allowVerifiedEmailRelink is false (Production default), even a verified email with a new subject is rejected
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<MeetMeshDbContext>();
+            var clock = scope.ServiceProvider.GetRequiredService<IClock>();
+
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                KeycloakAuthExtensions.UpsertUserAsync(
+                    db, clock, newSub, email.ToUpperInvariant(), "Blocked Relink", emailVerified: true, allowVerifiedEmailRelink: false));
+        }
+
+        // Simulate Keycloak restart/recreation with allowVerifiedEmailRelink enabled
         using (var scope = factory.Services.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<MeetMeshDbContext>();
             var clock = scope.ServiceProvider.GetRequiredService<IClock>();
 
             var relinked = await KeycloakAuthExtensions.UpsertUserAsync(
-                db, clock, newSub, email.ToUpperInvariant(), "Updated Name", emailVerified: true);
+                db, clock, newSub, email.ToUpperInvariant(), "Updated Name", emailVerified: true, allowVerifiedEmailRelink: true);
 
             Assert.Equal(originalUserId, relinked.Id);
             Assert.Equal(newSub, relinked.KeycloakSubject);
@@ -353,7 +366,7 @@ public sealed class MultiUserAndDatabaseIntegrationTests(MeetMeshWebApplicationF
             Assert.NotNull(relinked.Settings);
         }
 
-        // Unverified email with a different subject must NOT take over the existing account
+        // Unverified email with a different subject must NOT take over the existing account even if relinking is enabled
         using (var scope = factory.Services.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<MeetMeshDbContext>();
@@ -361,7 +374,7 @@ public sealed class MultiUserAndDatabaseIntegrationTests(MeetMeshWebApplicationF
 
             await Assert.ThrowsAsync<InvalidOperationException>(() =>
                 KeycloakAuthExtensions.UpsertUserAsync(
-                    db, clock, unverifiedSub, email, "Attacker", emailVerified: false));
+                    db, clock, unverifiedSub, email, "Attacker", emailVerified: false, allowVerifiedEmailRelink: true));
 
             var persisted = await db.Users.SingleAsync(u => u.Id == originalUserId);
             Assert.Equal(newSub, persisted.KeycloakSubject);
@@ -785,12 +798,280 @@ public sealed class MultiUserAndDatabaseIntegrationTests(MeetMeshWebApplicationF
         using var req = new HttpRequestMessage(HttpMethod.Post, "/api/webhooks/google");
         req.Headers.Add("X-Goog-Channel-ID", channelId);
         req.Headers.Add("X-Goog-Channel-Token", channelToken);
+        req.Headers.Add("X-Goog-Resource-ID", "res-1");
         req.Headers.Add("X-Goog-Resource-State", "exists");
 
         var resp = await anonClient.SendAsync(req);
         Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
         var body = await resp.Content.ReadFromJsonAsync<JsonElement>(JsonOpts);
         Assert.Equal(1, body.GetProperty("enqueued").GetInt32());
+    }
+
+    [Fact]
+    public async Task SecurityMiddleware_EnforcesSecurityHeaders_Csrf_OpenRedirect_AndApi404()
+    {
+        var alice = factory.CreateAuthenticatedClient("alice");
+        var anon = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+
+        // Security headers & unknown /api route -> 404 (not SPA HTML)
+        var missingApiResp = await alice.GetAsync("/api/does-not-exist");
+        Assert.Equal(HttpStatusCode.NotFound, missingApiResp.StatusCode);
+        Assert.Equal("nosniff", missingApiResp.Headers.GetValues("X-Content-Type-Options").Single());
+        Assert.Equal("DENY", missingApiResp.Headers.GetValues("X-Frame-Options").Single());
+        Assert.True(missingApiResp.Headers.Contains("Content-Security-Policy"));
+
+        // CSRF: Sec-Fetch-Site: cross-site on mutation -> 403
+        using var crossSiteReq = new HttpRequestMessage(HttpMethod.Post, "/api/polls")
+        {
+            Content = JsonContent.Create(new { pollUrl = "https://lettucemeet.com/l/csrf1" })
+        };
+        crossSiteReq.Headers.Add("Sec-Fetch-Site", "cross-site");
+        var crossSiteResp = await alice.SendAsync(crossSiteReq);
+        Assert.Equal(HttpStatusCode.Forbidden, crossSiteResp.StatusCode);
+
+        // CSRF: untrusted Origin on mutation -> 403
+        using var badOriginReq = new HttpRequestMessage(HttpMethod.Post, "/api/polls")
+        {
+            Content = JsonContent.Create(new { pollUrl = "https://lettucemeet.com/l/csrf2" })
+        };
+        badOriginReq.Headers.Add("Origin", "https://evil.example");
+        var badOriginResp = await alice.SendAsync(badOriginReq);
+        Assert.Equal(HttpStatusCode.Forbidden, badOriginResp.StatusCode);
+
+        // CSRF: cookie-authenticated mutation missing X-Requested-With -> 403
+        using var cookieNoXrwReq = new HttpRequestMessage(HttpMethod.Post, "/api/polls")
+        {
+            Content = JsonContent.Create(new { pollUrl = "https://lettucemeet.com/l/csrf3" })
+        };
+        cookieNoXrwReq.Headers.Add("Cookie", "meetmesh.session=fake-cookie-value");
+        var cookieNoXrwResp = await alice.SendAsync(cookieNoXrwReq);
+        Assert.Equal(HttpStatusCode.Forbidden, cookieNoXrwResp.StatusCode);
+
+        // Open redirect prevention on /api/auth/login
+        var openRedirectResp = await anon.GetAsync("/api/auth/login?returnUrl=/\\evil.com");
+        Assert.NotEqual(HttpStatusCode.OK, openRedirectResp.StatusCode);
+        if (openRedirectResp.Headers.Location is not null)
+        {
+            Assert.DoesNotContain("evil.com", openRedirectResp.Headers.Location.ToString(), StringComparison.OrdinalIgnoreCase);
+        }
+    }
+
+    [Fact]
+    public async Task StrictSsrfMode_RejectsPrivateCalendarFeedsAndFailureWebhooks()
+    {
+        using var strictFactory = factory.WithWebHostBuilder(builder =>
+        {
+            builder.UseSetting("MeetMesh:AllowPrivateCalendarFeeds", "false");
+            builder.UseSetting("MeetMesh:AllowPrivateFailureWebhooks", "false");
+        });
+
+        var client = strictFactory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        client.DefaultRequestHeaders.Add(TestAuthHandler.UserHeader, "alice");
+
+        var privateFeedResp = await client.PostAsJsonAsync("/api/calendars/subscriptions", new
+        {
+            name = "Metadata Feed",
+            feedUrl = "https://169.254.169.254/latest/meta-data/"
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, privateFeedResp.StatusCode);
+
+        var httpFeedResp = await client.PostAsJsonAsync("/api/calendars/subscriptions", new
+        {
+            name = "Loopback Feed",
+            feedUrl = "http://127.0.0.1:8080/feed.ics"
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, httpFeedResp.StatusCode);
+
+        var settings = await client.GetFromJsonAsync<JsonElement>("/api/settings", JsonOpts);
+        var badHookResp = await client.PutAsJsonAsync("/api/settings", new
+        {
+            timeZoneId = settings.GetProperty("timeZoneId").GetString(),
+            bufferBeforeMinutes = 15,
+            bufferAfterMinutes = 15,
+            failureWebhookUrl = "https://127.0.0.1/webhook",
+            weeklyWindows = settings.GetProperty("weeklyWindows")
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, badHookResp.StatusCode);
+    }
+
+    [Fact]
+    public async Task Endpoints_ValidateSettings_PatchPollOverridesAndTokens_AndRejectMissingOAuthNonce()
+    {
+        var token = Guid.NewGuid().ToString("N")[..8];
+        var client = factory.CreateAuthenticatedClient($"val-{token}");
+
+        // Invalid settings (bad timezone, buffer > 180) -> 400
+        var settings = await client.GetFromJsonAsync<JsonElement>("/api/settings", JsonOpts);
+        var badTzResp = await client.PutAsJsonAsync("/api/settings", new
+        {
+            timeZoneId = "Invalid/Timezone_Nope",
+            bufferBeforeMinutes = 15,
+            bufferAfterMinutes = 15,
+            weeklyWindows = settings.GetProperty("weeklyWindows")
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, badTzResp.StatusCode);
+
+        var badBufResp = await client.PutAsJsonAsync("/api/settings", new
+        {
+            timeZoneId = "UTC",
+            bufferBeforeMinutes = 240,
+            bufferAfterMinutes = 15,
+            weeklyWindows = settings.GetProperty("weeklyWindows")
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, badBufResp.StatusCode);
+
+        // Create group + poll with explicit override, then move to group with keepPollOverrides=true
+        var groupResp = await client.PostAsJsonAsync("/api/poll-groups", new
+        {
+            name = $"Group-{token}",
+            useCustomWorkingHours = false,
+            defaultRespectWorkingHours = false,
+            defaultMarkBufferOverlapAsMaybe = false,
+            participantNameOverride = "Group Name",
+            useCustomCalendarSelection = false,
+            calendarRules = Array.Empty<object>()
+        });
+        Assert.Equal(HttpStatusCode.Created, groupResp.StatusCode);
+        var groupId = (await groupResp.Content.ReadFromJsonAsync<JsonElement>(JsonOpts)).GetProperty("id").GetGuid();
+
+        var pollResp = await client.PostAsJsonAsync("/api/polls", new
+        {
+            pollUrl = $"https://timeful.app/e/ov-{token}",
+            participantName = "Custom Poll Name",
+            respectWorkingHours = true,
+            providerToken = "session=secret-1"
+        });
+        Assert.Equal(HttpStatusCode.Created, pollResp.StatusCode);
+        var createdPoll = await pollResp.Content.ReadFromJsonAsync<JsonElement>(JsonOpts);
+        var pollId = createdPoll.GetProperty("id").GetGuid();
+        Assert.True(createdPoll.GetProperty("hasProviderToken").GetBoolean());
+
+        // Move to group with keepPollOverrides: true -> keeps Custom Poll Name & clears token via empty providerToken
+        var patchResp = await client.PatchAsJsonAsync($"/api/polls/{pollId}", new
+        {
+            pollGroupId = groupId,
+            keepPollOverrides = true,
+            providerToken = ""
+        });
+        Assert.Equal(HttpStatusCode.OK, patchResp.StatusCode);
+        var patchedPoll = await patchResp.Content.ReadFromJsonAsync<JsonElement>(JsonOpts);
+        Assert.Equal(groupId, patchedPoll.GetProperty("pollGroupId").GetGuid());
+        Assert.Equal("Custom Poll Name", patchedPoll.GetProperty("participantName").GetString());
+        Assert.True(patchedPoll.GetProperty("hasParticipantNameOverride").GetBoolean());
+        Assert.False(patchedPoll.GetProperty("hasProviderToken").GetBoolean());
+
+        // Google OAuth callback without matching nonce cookie -> 302 redirect to /?calendarError=...
+        var badCallbackResp = await client.GetAsync("/api/calendars/callback?code=fake-code&state=fake-state");
+        Assert.Equal(HttpStatusCode.Found, badCallbackResp.StatusCode);
+        Assert.Contains("calendarError=", badCallbackResp.Headers.Location?.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task GoogleWebhook_RejectsMismatchedResourceId_ExpiredChannel_AndPreservesActionRequiredStatus()
+    {
+        var token = Guid.NewGuid().ToString("N")[..8];
+        var userClient = factory.CreateAuthenticatedClient($"whsec-{token}");
+        var anonClient = factory.CreateClient();
+
+        var me = await userClient.GetFromJsonAsync<JsonElement>("/api/auth/me", JsonOpts);
+        var userId = me.GetProperty("user").GetProperty("id").GetGuid();
+
+        var activeChannelId = $"ch-ok-{token}";
+        var activeChannelToken = $"tok-ok-{token}";
+        var expiredChannelId = $"ch-exp-{token}";
+        var expiredChannelToken = $"tok-exp-{token}";
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<MeetMeshDbContext>();
+            var clock = scope.ServiceProvider.GetRequiredService<IClock>();
+            var now = clock.GetCurrentInstant();
+
+            db.UserConnections.Add(new UserConnection
+            {
+                UserId = userId,
+                GoogleEmail = $"whsec-{token}@gmail.com",
+                EncryptedRefreshToken = "dummy-encrypted",
+                ConnectedAt = now,
+                UpdatedAt = now,
+                MonitoredCalendars =
+                [
+                    new MonitoredCalendar
+                    {
+                        GoogleCalendarId = $"primary-{token}@gmail.com",
+                        Summary = "Primary",
+                        IsPrimary = true,
+                        IsEnabled = true,
+                        WebhookChannelId = activeChannelId,
+                        WebhookResourceId = "res-expected",
+                        WebhookChannelToken = activeChannelToken,
+                        WebhookExpiresAt = now + Duration.FromDays(5)
+                    },
+                    new MonitoredCalendar
+                    {
+                        GoogleCalendarId = $"expired-{token}@gmail.com",
+                        Summary = "Expired",
+                        IsPrimary = false,
+                        IsEnabled = true,
+                        WebhookChannelId = expiredChannelId,
+                        WebhookResourceId = "res-exp",
+                        WebhookChannelToken = expiredChannelToken,
+                        WebhookExpiresAt = now - Duration.FromHours(1)
+                    }
+                ]
+            });
+
+            db.SyncedPolls.Add(new SyncedPoll
+            {
+                UserId = userId,
+                Provider = PollProvider.Timeful,
+                PollUrl = $"https://timeful.app/e/ar-{token}",
+                ExternalPollId = $"ar-{token}",
+                SyncStatus = PollSyncStatus.ActionRequired,
+                LastErrorCode = PollSyncErrorCode.AuthRequired,
+                LastErrorMessage = "Session expired",
+                IsEnabled = true,
+                CreatedAt = now,
+                UpdatedAt = now
+            });
+            await db.SaveChangesAsync();
+        }
+
+        // Mismatched X-Goog-Resource-ID -> 401
+        using (var badResReq = new HttpRequestMessage(HttpMethod.Post, "/api/webhooks/google"))
+        {
+            badResReq.Headers.Add("X-Goog-Channel-ID", activeChannelId);
+            badResReq.Headers.Add("X-Goog-Channel-Token", activeChannelToken);
+            badResReq.Headers.Add("X-Goog-Resource-ID", "res-WRONG");
+            badResReq.Headers.Add("X-Goog-Resource-State", "exists");
+            Assert.Equal(HttpStatusCode.Unauthorized, (await anonClient.SendAsync(badResReq)).StatusCode);
+        }
+
+        // Expired channel -> 401
+        using (var expReq = new HttpRequestMessage(HttpMethod.Post, "/api/webhooks/google"))
+        {
+            expReq.Headers.Add("X-Goog-Channel-ID", expiredChannelId);
+            expReq.Headers.Add("X-Goog-Channel-Token", expiredChannelToken);
+            expReq.Headers.Add("X-Goog-Resource-ID", "res-exp");
+            expReq.Headers.Add("X-Goog-Resource-State", "exists");
+            Assert.Equal(HttpStatusCode.Unauthorized, (await anonClient.SendAsync(expReq)).StatusCode);
+        }
+
+        // Valid webhook must NOT reset ActionRequired poll to Pending
+        using (var okReq = new HttpRequestMessage(HttpMethod.Post, "/api/webhooks/google"))
+        {
+            okReq.Headers.Add("X-Goog-Channel-ID", activeChannelId);
+            okReq.Headers.Add("X-Goog-Channel-Token", activeChannelToken);
+            okReq.Headers.Add("X-Goog-Resource-ID", "res-expected");
+            okReq.Headers.Add("X-Goog-Resource-State", "exists");
+            var okResp = await anonClient.SendAsync(okReq);
+            Assert.Equal(HttpStatusCode.OK, okResp.StatusCode);
+            var okBody = await okResp.Content.ReadFromJsonAsync<JsonElement>(JsonOpts);
+            Assert.Equal(0, okBody.GetProperty("enqueued").GetInt32());
+        }
+
+        var polls = await userClient.GetFromJsonAsync<JsonElement>("/api/polls", JsonOpts);
+        Assert.Equal("ActionRequired", polls[0].GetProperty("syncStatus").GetString());
     }
 
     private sealed class LocalIcsFeedServer : IAsyncDisposable

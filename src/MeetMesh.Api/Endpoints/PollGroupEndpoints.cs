@@ -15,8 +15,13 @@ namespace MeetMesh.Api.Endpoints;
 
 public static class PollGroupEndpoints
 {
+    private const int MaxCalendarRulesCount = 100;
+    private const int MaxCalendarKeyLength = 320;
+    private const int MaxWeeklyWindowsCount = 50;
+    private const int MaxBulkAssignPollsCount = 200;
+
     public sealed record UpsertPollGroupRequest(
-        string Name,
+        string? Name,
         string? Description,
         bool UseCustomWorkingHours,
         List<DailyWorkingWindow>? WeeklyWindows,
@@ -30,7 +35,7 @@ public static class PollGroupEndpoints
         List<PollGroupCalendarRule>? CalendarRules);
 
     public sealed record AssignPollsToGroupRequest(
-        List<Guid> PollIds,
+        List<Guid>? PollIds,
         bool KeepPollOverrides = false);
 
     public sealed record PollGroupDto(
@@ -94,9 +99,12 @@ public static class PollGroupEndpoints
             }
 
             var user = await principal.GetRequiredCurrentUserAsync(db, clock, ct);
+            var normalizedLowerName = normalized.Name.ToLowerInvariant();
+#pragma warning disable CA1311, CA1862 // EF Core translates .ToLower() to SQL lower(name) matching ix_poll_groups_user_id_lower_name
             var duplicateName = await db.PollGroups.AnyAsync(
-                g => g.UserId == user.Id && g.Name.ToLower() == normalized.Name.ToLower(),
+                g => g.UserId == user.Id && g.Name.ToLower() == normalizedLowerName,
                 ct);
+#pragma warning restore CA1311, CA1862
             if (duplicateName)
             {
                 return Results.Conflict(new { error = $"A poll group named '{normalized.Name}' already exists." });
@@ -123,7 +131,14 @@ public static class PollGroupEndpoints
             };
 
             db.PollGroups.Add(entity);
-            await db.SaveChangesAsync(ct);
+            try
+            {
+                await db.SaveChangesAsync(ct);
+            }
+            catch (DbUpdateException ex) when (EndpointHelpers.IsUniqueConstraintViolation(ex))
+            {
+                return Results.Conflict(new { error = $"A poll group named '{normalized.Name}' already exists." });
+            }
 
             await TrySyncWatchChannelsAsync(calendarProvider, user.Id, httpContext, options.Value, loggerFactory, ct);
 
@@ -156,9 +171,12 @@ public static class PollGroupEndpoints
                 return Results.NotFound();
             }
 
+            var normalizedLowerName = normalized.Name.ToLowerInvariant();
+#pragma warning disable CA1311, CA1862 // EF Core translates .ToLower() to SQL lower(name) matching ix_poll_groups_user_id_lower_name
             var duplicateName = await db.PollGroups.AnyAsync(
-                g => g.UserId == user.Id && g.Id != id && g.Name.ToLower() == normalized.Name.ToLower(),
+                g => g.UserId == user.Id && g.Id != id && g.Name.ToLower() == normalizedLowerName,
                 ct);
+#pragma warning restore CA1311, CA1862
             if (duplicateName)
             {
                 return Results.Conflict(new { error = $"A poll group named '{normalized.Name}' already exists." });
@@ -178,23 +196,19 @@ public static class PollGroupEndpoints
             entity.CalendarRules = normalized.CalendarRules;
             entity.UpdatedAt = clock.GetCurrentInstant();
 
-            await db.SaveChangesAsync(ct);
+            try
+            {
+                await db.SaveChangesAsync(ct);
+            }
+            catch (DbUpdateException ex) when (EndpointHelpers.IsUniqueConstraintViolation(ex))
+            {
+                return Results.Conflict(new { error = $"A poll group named '{normalized.Name}' already exists." });
+            }
 
             await TrySyncWatchChannelsAsync(calendarProvider, user.Id, httpContext, options.Value, loggerFactory, ct);
 
-            var activePollIds = await db.SyncedPolls
-                .AsNoTracking()
-                .Where(p => p.UserId == user.Id &&
-                            p.PollGroupId == entity.Id &&
-                            p.IsEnabled &&
-                            p.SyncStatus != PollSyncStatus.Archived)
-                .Select(p => p.Id)
-                .ToListAsync(ct);
-
-            foreach (var pollId in activePollIds)
-            {
-                backgroundJobs.Enqueue<IPollSyncJob>(job => job.SyncPollAsync(pollId, CancellationToken.None));
-            }
+            var resyncedCount = await EndpointHelpers.EnqueueActivePollsAsync(
+                db, backgroundJobs, clock, user.Id, pollGroupId: entity.Id, ct: ct);
 
             var pollCount = await db.SyncedPolls.CountAsync(
                 p => p.UserId == user.Id && p.PollGroupId == entity.Id && p.SyncStatus != PollSyncStatus.Archived,
@@ -203,7 +217,7 @@ public static class PollGroupEndpoints
             return Results.Ok(new
             {
                 group = ToDto(entity, pollCount),
-                resyncedPolls = activePollIds.Count
+                resyncedPolls = resyncedCount
             });
         });
 
@@ -236,7 +250,9 @@ public static class PollGroupEndpoints
             {
                 poll.PollGroupId = null;
                 poll.UpdatedAt = now;
-                if (poll.IsEnabled && poll.SyncStatus != PollSyncStatus.Archived)
+                if (poll.IsEnabled &&
+                    poll.SyncStatus != PollSyncStatus.Archived &&
+                    poll.SyncStatus != PollSyncStatus.ActionRequired)
                 {
                     poll.SyncStatus = PollSyncStatus.Pending;
                     resyncIds.Add(poll.Id);
@@ -273,6 +289,11 @@ public static class PollGroupEndpoints
             }
 
             var targetIds = (request.PollIds ?? []).Distinct().ToList();
+            if (targetIds.Count > MaxBulkAssignPollsCount)
+            {
+                return Results.BadRequest(new { error = $"At most {MaxBulkAssignPollsCount} polls can be assigned at once." });
+            }
+
             if (targetIds.Count == 0)
             {
                 return Results.Ok(new { assigned = 0, resyncedPolls = 0 });
@@ -296,7 +317,9 @@ public static class PollGroupEndpoints
                 }
 
                 poll.UpdatedAt = now;
-                if (poll.IsEnabled && poll.SyncStatus != PollSyncStatus.Archived)
+                if (poll.IsEnabled &&
+                    poll.SyncStatus != PollSyncStatus.Archived &&
+                    poll.SyncStatus != PollSyncStatus.ActionRequired)
                 {
                     poll.SyncStatus = PollSyncStatus.Pending;
                     resyncIds.Add(poll.Id);
@@ -355,6 +378,11 @@ public static class PollGroupEndpoints
             return (false, "Buffer minutes must be between 0 and 180.", null);
         }
 
+        if (request.WeeklyWindows is { Count: > MaxWeeklyWindowsCount })
+        {
+            return (false, $"At most {MaxWeeklyWindowsCount} working-hours entries are allowed.", null);
+        }
+
         List<DailyWorkingWindow>? weeklyWindows = null;
         if (request.UseCustomWorkingHours)
         {
@@ -386,18 +414,34 @@ public static class PollGroupEndpoints
         var participantEmail = string.IsNullOrWhiteSpace(request.ParticipantEmailOverride)
             ? null
             : request.ParticipantEmailOverride.Trim();
-        if (participantEmail is { Length: > 320 })
+        if (participantEmail is not null && !EndpointHelpers.IsValidEmail(participantEmail))
         {
-            return (false, "Participant email override must be 320 characters or fewer.", null);
+            return (false, "Participant email override must be a valid email address.", null);
+        }
+
+        var rawRules = request.CalendarRules ?? [];
+        if (rawRules.Count > MaxCalendarRulesCount)
+        {
+            return (false, $"At most {MaxCalendarRulesCount} calendar rules are allowed per poll group.", null);
         }
 
         var normalizedRules = new List<PollGroupCalendarRule>();
-        foreach (var rawRule in request.CalendarRules ?? [])
+        foreach (var rawRule in rawRules)
         {
+            if (rawRule is null)
+            {
+                continue;
+            }
+
             var key = rawRule.CalendarKey?.Trim();
             if (string.IsNullOrWhiteSpace(key))
             {
                 continue;
+            }
+
+            if (key.Length > MaxCalendarKeyLength)
+            {
+                return (false, $"Calendar rule key exceeds {MaxCalendarKeyLength} characters.", null);
             }
 
             if (!Enum.IsDefined(rawRule.SourceKind))
@@ -466,10 +510,7 @@ public static class PollGroupEndpoints
     {
         try
         {
-            var baseUrl = !string.IsNullOrWhiteSpace(options.PublicBaseUrl)
-                ? options.PublicBaseUrl.TrimEnd('/')
-                : $"{httpContext.Request.Scheme}://{httpContext.Request.Host}";
-            var webhookUri = new Uri($"{baseUrl}/api/webhooks/google");
+            var webhookUri = EndpointHelpers.BuildWebhookUri(httpContext, options);
             await calendarProvider.SyncWatchChannelsAsync(userId, webhookUri, ct);
         }
         catch (Exception ex)

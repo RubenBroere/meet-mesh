@@ -30,18 +30,9 @@ public sealed class BusyIntervalService(
         CalendarQueryPlan? queryPlan = null,
         CancellationToken ct = default)
     {
-        var hasGoogle = await db.UserConnections.AnyAsync(c => c.UserId == userId, ct);
-        if (hasGoogle)
-        {
-            return true;
-        }
-
-        if (queryPlan is { UseCustomCalendarSelection: true })
-        {
-            return await db.SubscribedCalendars.AnyAsync(s => s.UserId == userId, ct);
-        }
-
-        return await db.SubscribedCalendars.AnyAsync(s => s.UserId == userId && s.IsEnabled, ct);
+        var effectivePlan = queryPlan ?? CalendarQueryPlan.GlobalDefault;
+        var (googleQueries, subscribedQueries) = await ResolveCalendarQueriesAsync(userId, effectivePlan, ct);
+        return googleQueries.Count > 0 || subscribedQueries.Count > 0;
     }
 
     public async Task<IReadOnlyList<Interval>> GetBusyIntervalsAsync(
@@ -80,14 +71,17 @@ public sealed class BusyIntervalService(
             results.AddRange(icsBusy);
         }
 
-        // 3. Confirmed local MeetMesh bookings (Phase 3 ready)
+        // 3. Confirmed local MeetMesh bookings overlapping the query window (pushed down to PostgreSQL)
         var localBookings = await db.Bookings
             .AsNoTracking()
-            .Where(b => b.UserId == userId && b.Status == BookingStatus.Confirmed)
+            .Where(b => b.UserId == userId &&
+                        b.Status == BookingStatus.Confirmed &&
+                        b.TimeSlot.Start < window.End &&
+                        window.Start < b.TimeSlot.End)
             .Select(b => b.TimeSlot)
             .ToListAsync(ct);
 
-        results.AddRange(localBookings.Where(slot => slot.Start < window.End && window.Start < slot.End));
+        results.AddRange(localBookings);
         return results;
     }
 
@@ -104,7 +98,7 @@ public sealed class BusyIntervalService(
         var subscribedRulesById = new Dictionary<Guid, PollGroupCalendarRule>();
         foreach (var rule in plan.Rules.Where(r => r.SourceKind == CalendarSourceKind.Subscribed))
         {
-            if (Guid.TryParse(rule.CalendarKey, out var subId))
+            if (Guid.TryParse(rule.CalendarKey, out var subId) && !subscribedRulesById.ContainsKey(subId))
             {
                 subscribedRulesById[subId] = rule;
             }

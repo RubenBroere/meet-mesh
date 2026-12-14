@@ -18,33 +18,49 @@ The container listens on port **`8080`** (`ASPNETCORE_URLS=http://+:8080`) and i
 
 ---
 
+## Docker Compose: Local Dev vs Production
+
+- **`docker-compose.yml`** is tailored for local development (`ASPNETCORE_ENVIRONMENT=Development`, pre-seeded Keycloak dev realm, ports bound to `127.0.0.1`).
+- **`docker-compose.prod.yml`** is hardened for production deployments: requires strong secrets via environment variables (`POSTGRES_PASSWORD`, `Keycloak__ClientSecret`, `MeetMesh__PublicBaseUrl`, `Keycloak__Authority`, plus recommended `MeetMesh__DataProtectionMasterKey`), does not expose PostgreSQL externally, enforces `no-new-privileges`, and sets memory and `/dev/shm` limits.
+
+```bash
+docker compose -f docker-compose.prod.yml up -d --build
+```
+
+---
+
 ## Required Environment Variables
 
 | Variable | Required | Default | Description |
 | --- | --- | --- | --- |
 | `ConnectionStrings__DefaultConnection` | Yes | — | PostgreSQL 17 connection string (`Host=...;Port=5432;Database=...;Username=...;Password=...`). |
-| `MeetMesh__PublicBaseUrl` | Yes | `http://localhost:8080` | Public HTTPS origin (e.g., `https://meetmesh.example.com`). Must be HTTPS for Google Calendar push webhooks. |
-| `MeetMesh__AllowPrivateCalendarFeeds` | No | `false` | Keep `false` in production so SSRF validation enforces HTTPS and blocks private/loopback IPs for subscribed `.ics` calendar URLs. |
+| `MeetMesh__PublicBaseUrl` | Yes | *(empty)* | Public HTTPS origin (e.g., `https://meetmesh.example.com`). Required (`https://`) in Production for OAuth callbacks, CSRF origin checks, and Google push webhooks. |
+| `MeetMesh__DataProtectionMasterKey` | Recommended | *(empty)* | Strong random secret (`>= 32` chars) used with HKDF-SHA256 + AES-256-GCM to encrypt ASP.NET Core Data Protection keys at rest in PostgreSQL. Logs a startup warning in Production if unset. |
+| `MeetMesh__TrustedProxies__0` | No | *(loopback)* | Additional trusted reverse proxy IP addresses for `ForwardedHeaders`. |
+| `MeetMesh__TrustedNetworks__0` | No | *(RFC 1918)* | Additional trusted reverse proxy CIDRs (`IP/prefix`) for `ForwardedHeaders` (loopback + `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16` are trusted by default with `ForwardLimit=1`). |
+| `MeetMesh__AllowPrivateCalendarFeeds` | No | `false` | Keep `false` in production so SSRF validation enforces HTTPS (port 443), DNS-pinned connections, and blocks private/loopback/metadata IPs for subscribed `.ics` URLs. |
 | `Keycloak__Authority` | Yes | — | Public Keycloak realm issuer URL (e.g., `https://auth.example.com/realms/meetmesh`). |
 | `Keycloak__MetadataAddress` | No | *(empty)* | Optional internal OIDC discovery URL if Keycloak runs on a private container network. |
 | `Keycloak__ClientId` | Yes | `meetmesh-api` | Keycloak confidential client ID. |
-| `Keycloak__ClientSecret` | Yes | — | Keycloak confidential client secret. |
+| `Keycloak__ClientSecret` | Yes | — | Keycloak confidential client secret (startup fails in Production if unset or set to the dev secret). |
 | `Keycloak__AdminRole` | No | `meetmesh-admin` | Keycloak realm role required to access `/hangfire`. |
 | `Keycloak__RequireHttpsMetadata` | No | `true` | Keep `true` in production. |
-| `Google__ClientId` | Yes (prod) | — | Google Cloud OAuth 2.0 Web Client ID. |
-| `Google__ClientSecret` | Yes (prod) | — | Google Cloud OAuth 2.0 Web Client Secret. |
+| `Keycloak__AllowVerifiedEmailRelink` | No | `false` | Keep `false` in production to prevent cross-subject email relinking unless deliberately migrating realms. |
+| `Google__ClientId` | Optional | — | Google Cloud OAuth 2.0 Web Client ID (optional if users only use subscribed `.ics` URL feeds). |
+| `Google__ClientSecret` | Optional | — | Google Cloud OAuth 2.0 Web Client Secret. |
 | `MeetMesh__MaxConcurrentBrowserJobs` | No | `2` | Caps simultaneous Playwright Chromium tabs to protect container RAM. |
 | `MeetMesh__PeriodicSyncIntervalMinutes` | No | `30` | Safety-net background poll re-sync cadence (5–360 minutes). |
-| `MeetMesh__AllowPrivateFailureWebhooks` | No | `false` | Keep `false` in production so SSRF protection blocks private/loopback/metadata IP ranges on user-supplied failure webhooks. |
+| `MeetMesh__AllowPrivateFailureWebhooks` | No | `false` | Keep `false` in production so SSRF protection blocks private/loopback/metadata IP ranges and redirects on user-supplied failure webhooks. |
 
 ---
 
 ## Hosting Recommendations (Railway, Fly.io, VPS)
 
 ### Reverse Proxy & TLS Termination
-MeetMesh enables ASP.NET Core `ForwardedHeaders` (`X-Forwarded-For`, `X-Forwarded-Proto`, `X-Forwarded-Host`) out of the box. Place MeetMesh behind any TLS-terminating reverse proxy (**Traefik**, **Caddy**, **Nginx**, **Railway**, or **Fly.io**):
+MeetMesh enables ASP.NET Core `ForwardedHeaders` (`X-Forwarded-For`, `X-Forwarded-Proto`, `X-Forwarded-Host`) with `ForwardLimit = 1`, trusting loopback and RFC 1918 private networks (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`) by default (extendable via `MeetMesh__TrustedProxies` / `MeetMesh__TrustedNetworks`). Place MeetMesh behind any TLS-terminating reverse proxy (**Traefik**, **Caddy**, **Nginx**, **Railway**, or **Fly.io**):
 - Ensure your proxy forwards `X-Forwarded-Proto: https` and `X-Forwarded-Host`.
-- Set `MeetMesh__PublicBaseUrl=https://<your-domain>` so Google OAuth callbacks and Google Calendar push webhooks construct the exact public HTTPS URL.
+- Set `MeetMesh__PublicBaseUrl=https://<your-domain>` so Google OAuth callbacks, CSRF origin validation, and Google Calendar push webhooks construct the exact public HTTPS URL.
+- MeetMesh sends `Strict-Transport-Security`, `Content-Security-Policy`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy`, and `Permissions-Policy` automatically.
 
 ### Shared Memory & RAM for Playwright Chromium
 Headless Chromium uses `/dev/shm` heavily and can crash if left at Docker's default 64 MB limit:

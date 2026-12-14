@@ -7,12 +7,15 @@ using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using NodaTime;
 
 namespace MeetMesh.Core;
 
 public static class ServiceCollectionExtensions
 {
+    public const string GoogleApiHttpClientName = "MeetMesh.GoogleApi";
+
     public static IServiceCollection AddMeetMeshCore(
         this IServiceCollection services,
         IConfiguration configuration)
@@ -21,8 +24,11 @@ public static class ServiceCollectionExtensions
         services.Configure<KeycloakOptions>(configuration.GetSection(KeycloakOptions.SectionName));
         services.Configure<GoogleOAuthOptions>(configuration.GetSection(GoogleOAuthOptions.SectionName));
 
-        var connectionString = configuration.GetConnectionString("DefaultConnection")
-            ?? throw new InvalidOperationException("ConnectionStrings:DefaultConnection is required.");
+        var connectionString = configuration.GetConnectionString("DefaultConnection");
+        if (string.IsNullOrWhiteSpace(connectionString))
+        {
+            throw new InvalidOperationException("ConnectionStrings:DefaultConnection is required.");
+        }
 
         services.AddDbContext<MeetMeshDbContext>(options =>
             options.UseNpgsql(connectionString, npgsql =>
@@ -31,19 +37,36 @@ public static class ServiceCollectionExtensions
                 npgsql.MigrationsAssembly(typeof(MeetMeshDbContext).Assembly.FullName);
             }));
 
-        services.AddDataProtection()
+        var dpBuilder = services.AddDataProtection()
             .SetApplicationName("MeetMesh")
             .PersistKeysToDbContext<MeetMeshDbContext>();
 
+        var masterKey = configuration.GetSection(MeetMeshOptions.SectionName)
+            .GetValue<string>(nameof(MeetMeshOptions.DataProtectionMasterKey));
+        if (!string.IsNullOrWhiteSpace(masterKey))
+        {
+            dpBuilder.ProtectKeysWithMeetMeshMasterKey(masterKey);
+        }
+
         services.AddSingleton<IClock>(SystemClock.Instance);
         services.AddSingleton<IAvailabilityEngine, AvailabilityEngine>();
-        services.AddScoped<ITokenProtector, DataProtectionTokenProtector>();
+        services.AddSingleton<ITokenProtector, DataProtectionTokenProtector>();
+
+        services.AddHttpClient(GoogleApiHttpClientName, client =>
+        {
+            client.Timeout = TimeSpan.FromSeconds(30);
+        });
 
         services.AddScoped<ICalendarProvider, GoogleCalendarProvider>();
 
         services.AddHttpClient<ISubscribedCalendarService, SubscribedCalendarService>(client =>
         {
             client.Timeout = TimeSpan.FromSeconds(15);
+            client.MaxResponseContentBufferSize = 5 * 1024 * 1024;
+        }).ConfigurePrimaryHttpMessageHandler(sp =>
+        {
+            var opts = sp.GetRequiredService<IOptions<MeetMeshOptions>>().Value;
+            return OutboundHttpClientHandlerFactory.Create(opts.AllowPrivateCalendarFeeds);
         });
 
         services.AddScoped<IBusyIntervalService, BusyIntervalService>();

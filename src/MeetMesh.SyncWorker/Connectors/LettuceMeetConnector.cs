@@ -18,6 +18,8 @@ public sealed class LettuceMeetConnector(
     ILogger<LettuceMeetConnector> logger) : IPollConnector
 {
     public const string GraphQlEndpoint = "https://api.lettucemeet.com/graphql";
+    private const int MaxPollDates = 366;
+    private const int MaxCandidateSlots = 10_000;
 
     private const string EventQuery = """
         query EventQuery($id: ID!) {
@@ -134,7 +136,7 @@ public sealed class LettuceMeetConnector(
             var existingResponseId = context.Poll.ExternalResponseId
                 ?? FindMatchingResponseId(eventData, context.ParticipantName, context.ParticipantEmail);
 
-            var responseId = await SubmitAvailabilityAsync(
+            var responseId = await SubmitAvailabilityWithFallbackAsync(
                 context.Poll.ExternalPollId,
                 existingResponseId,
                 context.ParticipantName,
@@ -194,16 +196,25 @@ public sealed class LettuceMeetConnector(
         var zone = DateTimeZoneProviders.Tzdb.GetZoneOrNull(ev.TimeZone ?? "UTC") ?? DateTimeZone.Utc;
         var startTime = ParsePollTime(ev.PollStartTime, new LocalTime(9, 0));
         var endTime = ParsePollTime(ev.PollEndTime, new LocalTime(17, 0));
-        if (endTime <= startTime)
+
+        // Treat endTime == 00:00 (end of day) as midnight on the next day rather than clamping to 23:30
+        var endsNextDay = endTime <= startTime;
+        if (endsNextDay && endTime != LocalTime.Midnight)
         {
-            endTime = new LocalTime(23, 30);
+            endTime = LocalTime.Midnight;
         }
 
         var slotDuration = Duration.FromMinutes(30);
         var slots = new List<Interval>();
+        var dateCount = 0;
 
         foreach (var rawDate in ev.PollDates)
         {
+            if (++dateCount > MaxPollDates || slots.Count >= MaxCandidateSlots)
+            {
+                break;
+            }
+
             if (string.IsNullOrWhiteSpace(rawDate))
             {
                 continue;
@@ -217,10 +228,11 @@ public sealed class LettuceMeetConnector(
             }
 
             var dayStart = zone.AtLeniently(parsedDate.Value + startTime).ToInstant();
-            var dayEnd = zone.AtLeniently(parsedDate.Value + endTime).ToInstant();
+            var endDate = endsNextDay ? parsedDate.Value.PlusDays(1) : parsedDate.Value;
+            var dayEnd = zone.AtLeniently(endDate + endTime).ToInstant();
 
             var cursor = dayStart;
-            while (cursor + slotDuration <= dayEnd)
+            while (cursor + slotDuration <= dayEnd && slots.Count < MaxCandidateSlots)
             {
                 slots.Add(new Interval(cursor, cursor + slotDuration));
                 cursor += slotDuration;
@@ -246,6 +258,12 @@ public sealed class LettuceMeetConnector(
         }
 
         var clean = trimmed.Split('.', 'Z', '+', '-')[0];
+        if (string.Equals(clean, "24:00", StringComparison.Ordinal) ||
+            string.Equals(clean, "24:00:00", StringComparison.Ordinal))
+        {
+            return LocalTime.Midnight;
+        }
+
         var parsed = TimePattern.Parse(clean);
         if (parsed.Success)
         {
@@ -264,22 +282,34 @@ public sealed class LettuceMeetConnector(
             return null;
         }
 
-        foreach (var resp in ev.PollResponses)
+        // Prefer exact email match first so two participants sharing a display name never overwrite each other
+        if (!string.IsNullOrWhiteSpace(participantEmail))
         {
-            if (resp.User is null) continue;
-            if (!string.IsNullOrWhiteSpace(participantEmail) &&
-                string.Equals(resp.User.Email, participantEmail, StringComparison.OrdinalIgnoreCase))
+            foreach (var resp in ev.PollResponses)
             {
-                return resp.Id;
+                if (resp.User is not null &&
+                    string.Equals(resp.User.Email, participantEmail, StringComparison.OrdinalIgnoreCase))
+                {
+                    return resp.Id;
+                }
             }
 
-            if (string.Equals(resp.User.Name, participantName, StringComparison.OrdinalIgnoreCase))
-            {
-                return resp.Id;
-            }
+            // If email is configured, only fall back to name match when the existing response has no conflicting email
+            var nameMatches = ev.PollResponses
+                .Where(r => r.User is not null &&
+                            string.IsNullOrWhiteSpace(r.User.Email) &&
+                            string.Equals(r.User.Name, participantName, StringComparison.OrdinalIgnoreCase))
+                .ToList();
+
+            return nameMatches.Count == 1 ? nameMatches[0].Id : null;
         }
 
-        return null;
+        var unnamedEmailMatches = ev.PollResponses
+            .Where(r => r.User is not null &&
+                        string.Equals(r.User.Name, participantName, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+
+        return unnamedEmailMatches.Count == 1 ? unnamedEmailMatches[0].Id : null;
     }
 
     private async Task<LettuceMeetEvent?> FetchEventAsync(string pollId, string? bearerToken, CancellationToken ct)
@@ -300,6 +330,38 @@ public sealed class LettuceMeetConnector(
         }
 
         return eventEl.Deserialize<LettuceMeetEvent>(JsonOptions);
+    }
+
+    private async Task<string?> SubmitAvailabilityWithFallbackAsync(
+        string eventId,
+        string? existingResponseId,
+        string participantName,
+        string? participantEmail,
+        IReadOnlyList<Interval> availabilities,
+        string? bearerToken,
+        CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(existingResponseId))
+        {
+            return await SubmitAvailabilityAsync(
+                eventId, null, participantName, participantEmail, availabilities, bearerToken, ct);
+        }
+
+        try
+        {
+            return await SubmitAvailabilityAsync(
+                eventId, existingResponseId, participantName, participantEmail, availabilities, bearerToken, ct);
+        }
+        catch (LettuceMeetApiException ex) when (
+            ex.ErrorCode == PollSyncErrorCode.UnexpectedError &&
+            ex.Message.Contains("not found", StringComparison.OrdinalIgnoreCase))
+        {
+            logger.LogInformation(
+                "Stored LettuceMeet response {ResponseId} was deleted upstream; recreating response.",
+                existingResponseId);
+            return await SubmitAvailabilityAsync(
+                eventId, null, participantName, participantEmail, availabilities, bearerToken, ct);
+        }
     }
 
     private async Task<string?> SubmitAvailabilityAsync(
@@ -474,9 +536,14 @@ public sealed class LettuceMeetConnector(
 
     private static LettuceMeetApiException BuildGraphQlException(JsonElement errors)
     {
-        var firstMsg = errors[0].TryGetProperty("message", out var msgEl)
+        var first = errors[0];
+        var firstMsg = first.ValueKind == JsonValueKind.Object &&
+                       first.TryGetProperty("message", out var msgEl) &&
+                       msgEl.ValueKind == JsonValueKind.String
             ? msgEl.GetString() ?? "Unknown GraphQL error"
-            : "Unknown GraphQL error";
+            : first.ValueKind == JsonValueKind.String
+                ? first.GetString() ?? "Unknown GraphQL error"
+                : "Unknown GraphQL error";
 
         var code = firstMsg.Contains("Unauthorized", StringComparison.OrdinalIgnoreCase) ||
                    firstMsg.Contains("Forbidden", StringComparison.OrdinalIgnoreCase) ||
@@ -502,7 +569,8 @@ public sealed class LettuceMeetConnector(
             _ => null
         };
 
-    private static string Truncate(string s, int max) => s.Length <= max ? s : s[..max] + "...";
+    private static string Truncate(string s, int max) =>
+        s.Length <= max ? s : (max <= 3 ? s[..max] : s[..(max - 3)] + "...");
 
     internal sealed class LettuceMeetEvent
     {

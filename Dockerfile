@@ -2,7 +2,7 @@
 FROM node:24-alpine AS web-build
 WORKDIR /src/web
 
-COPY src/MeetMesh.Web/package.json src/MeetMesh.Web/package-lock.json* ./
+COPY src/MeetMesh.Web/package.json src/MeetMesh.Web/package-lock.json ./
 RUN npm ci
 
 COPY src/MeetMesh.Web/ ./
@@ -12,7 +12,9 @@ RUN npm run build
 FROM mcr.microsoft.com/dotnet/sdk:10.0-noble AS dotnet-build
 WORKDIR /src
 
-COPY Directory.Build.props Directory.Packages.props MeetMesh.slnx ./
+ENV DOTNET_CLI_TELEMETRY_OPTOUT=1
+
+COPY Directory.Build.props Directory.Packages.props .editorconfig MeetMesh.slnx ./
 COPY src/MeetMesh.Core/MeetMesh.Core.csproj src/MeetMesh.Core/
 COPY src/MeetMesh.SyncWorker/MeetMesh.SyncWorker.csproj src/MeetMesh.SyncWorker/
 COPY src/MeetMesh.Api/MeetMesh.Api.csproj src/MeetMesh.Api/
@@ -33,18 +35,21 @@ RUN dotnet publish src/MeetMesh.Api/MeetMesh.Api.csproj \
 FROM mcr.microsoft.com/playwright/dotnet:v1.65.2-noble AS runtime
 WORKDIR /app
 
-# Ensure curl is available for container healthcheck
+# Install curl for healthcheck and strip unused Firefox/WebKit browsers (MeetMesh uses Chromium only)
 RUN apt-get update && apt-get install -y --no-install-recommends curl \
     && rm -rf /var/lib/apt/lists/* \
-    && chown -R pwuser:pwuser /app
+    && rm -rf /ms-playwright/firefox* /ms-playwright/webkit*
 
-COPY --from=dotnet-build --chown=pwuser:pwuser /app/publish ./
+# Keep /app owned by root:root (read-only to non-root pwuser at runtime)
+COPY --from=dotnet-build /app/publish ./
 
 USER pwuser
 
 ENV ASPNETCORE_URLS=http://+:8080
 ENV ASPNETCORE_ENVIRONMENT=Production
 ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
+ENV DOTNET_CLI_TELEMETRY_OPTOUT=1
+ENV DOTNET_EnableDiagnostics=0
 
 EXPOSE 8080
 

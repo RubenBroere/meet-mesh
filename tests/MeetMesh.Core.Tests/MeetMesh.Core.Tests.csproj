@@ -5,7 +5,6 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\MeetMesh.Core\MeetMesh.Core.csproj" />
-    <ProjectReference Include="..\..\src\MeetMesh.SyncWorker\MeetMesh.SyncWorker.csproj" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" />

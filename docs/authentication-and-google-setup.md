@@ -36,7 +36,10 @@ Keycloak__ClientId=meetmesh-api
 Keycloak__ClientSecret=<your-client-secret>
 Keycloak__AdminRole=meetmesh-admin
 Keycloak__RequireHttpsMetadata=true
+Keycloak__AllowVerifiedEmailRelink=false
 ```
+
+> **Account Relinking Security:** By default (`Keycloak__AllowVerifiedEmailRelink=false`), MeetMesh refuses to silently re-link an existing user's email to a different Keycloak `sub` claim. Only enable `Keycloak__AllowVerifiedEmailRelink=true` temporarily if migrating users to a new Keycloak realm where `email_verified` is strictly trusted.
 
 > **Docker / Internal Network Note:** If MeetMesh reaches Keycloak over an internal Docker URL while users log in via a public URL, set `Keycloak__MetadataAddress` to the internal `.well-known/openid-configuration` URL and enable `KC_HOSTNAME_BACKCHANNEL_DYNAMIC=true` on Keycloak 26+.
 
@@ -49,11 +52,10 @@ Each authenticated host connects their own Google account inside the MeetMesh da
 ### Creating Google Cloud Credentials
 1. Open the [Google Cloud Console](https://console.cloud.google.com/) and create or select a project.
 2. Enable the **Google Calendar API**.
-3. Configure the **OAuth consent screen** (External or Internal) and add scopes:
+3. Configure the **OAuth consent screen** (External or Internal) and add scopes (least privilege — read-only):
    - `openid`
    - `email`
    - `https://www.googleapis.com/auth/calendar.readonly`
-   - `https://www.googleapis.com/auth/calendar.events`
 4. Under **Credentials → Create Credentials → OAuth client ID** (Web application), add the Authorized Redirect URI:
    - Local: `http://localhost:5000/api/calendars/callback` (or `http://localhost:8080/api/calendars/callback`)
    - Production: `https://<your-domain>/api/calendars/callback`
@@ -68,13 +70,13 @@ Google__ClientSecret=<your-google-client-secret>
 ### Push Notification Webhooks (`/api/webhooks/google`)
 - When `MeetMesh__PublicBaseUrl` uses **HTTPS**, MeetMesh automatically registers a Google Calendar push watch (`Events.Watch`) for every enabled calendar in `MonitoredCalendars`.
 - Each watch channel receives a unique `WebhookChannelId` and random 24-byte `WebhookChannelToken`.
-- Incoming requests to `POST /api/webhooks/google` are verified using constant-time comparison (`CryptographicOperations.FixedTimeEquals`) against the stored channel token.
-- Initial `X-Goog-Resource-State: sync` pings return `200 OK`; subsequent `exists` notifications enqueue Hangfire sync jobs for all active, non-archived polls belonging to that calendar's owner.
+- Incoming requests to `POST /api/webhooks/google` are verified using constant-time comparison (`CryptographicOperations.FixedTimeEquals`) against the stored channel token, plus `X-Goog-Resource-ID` and channel expiration checks.
+- Initial `X-Goog-Resource-State: sync` pings return `200 OK`; subsequent `exists` notifications enqueue Hangfire sync jobs for all active, non-archived, non-`ActionRequired` polls that actually use the changed calendar (either globally or via a Poll Group's custom calendar rules).
 - Google Calendar watch channels expire after ~7 days. The recurring `WebhookRenewalJob` automatically renews watches expiring within 24 hours, and users can manually trigger renewal from the dashboard (**Renew Watches**).
 - If running locally over `http://`, watch registration is skipped gracefully and periodic polling + manual **Sync Now** remain available.
 
 ### Encrypted Token Storage
-Google OAuth refresh tokens, access tokens, and optional LettuceMeet session tokens are encrypted using ASP.NET Core Data Protection (`MeetMesh.Tokens.v1`) with keys persisted in PostgreSQL (`data_protection_keys`).
+Google OAuth refresh tokens, access tokens, and optional poll provider tokens are encrypted using ASP.NET Core Data Protection (`MeetMesh.Tokens.v1`) with keys persisted in PostgreSQL (`data_protection_keys`). Set `MeetMesh__DataProtectionMasterKey` in production to encrypt the persisted XML keys at rest using AES-256-GCM (HKDF-SHA256 derived).
 
 ---
 
@@ -85,7 +87,8 @@ Users can subscribe to any external iCalendar feed URL in **Calendars → Subscr
 - **Supported schemes:** `https://...` and `webcal://...` / `webcals://...` (automatically normalized to `https://`).
 - **Supported sources:** Microsoft Outlook / Office 365 ICS links, Apple iCloud public calendars, Fastmail, Nextcloud, Radicale, and Google Calendar secret `.ics` addresses.
 - **Parsing behavior (`Ical.Net`):**
-  - Expands recurring `VEVENT` rules (`RRULE`) within the poll's date window.
-  - Ignores `STATUS:CANCELLED` and `TRANSP:TRANSPARENT` ("Free") events.
+  - Expands recurring `VEVENT` rules (`RRULE`) within the poll's date window (blocking `FREQ=SECONDLY` and capping events/occurrences to prevent DoS).
+  - Ignores `STATUS:CANCELLED` and `TRANSP:TRANSPARENT` ("Free") events, and applies optional include/exclude regex and all-day event filters.
   - Interprets floating and all-day (`VALUE=DATE`) events in the user's configured IANA timezone.
-- **Security & limits:** Feeds are validated through `OutboundUrlValidator` (blocking loopback, private RFC 1918, CGNAT, and cloud metadata IPs in production unless `MeetMesh__AllowPrivateCalendarFeeds=true`), capped at **5 MB**, and fetched with a 15-second timeout.
+  - Fails closed during poll sync: if an enabled `.ics` feed cannot be fetched or parsed, the sync fails transiently and retries via Hangfire rather than voting Available while blind.
+- **Security & limits:** Feeds are validated through `OutboundUrlValidator` + DNS-pinning `SocketsHttpHandler` (enforcing HTTPS port 443, manual redirect re-validation up to 3 hops, and blocking loopback, RFC 1918, CGNAT, 6to4/NAT64, and cloud metadata IPs unless `MeetMesh__AllowPrivateCalendarFeeds=true`), capped at **5 MB**, and fetched with a 15-second timeout.

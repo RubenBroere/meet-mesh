@@ -6,6 +6,7 @@
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/MeetMesh.Core.Tests/MeetMesh.Core.Tests.csproj" />
+    <Project Path="tests/MeetMesh.SyncWorker.Tests/MeetMesh.SyncWorker.Tests.csproj" />
     <Project Path="tests/MeetMesh.Api.Tests/MeetMesh.Api.Tests.csproj" />
   </Folder>
 </Solution>

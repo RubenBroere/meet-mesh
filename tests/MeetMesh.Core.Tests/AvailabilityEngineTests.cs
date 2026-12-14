@@ -248,4 +248,115 @@ public sealed class AvailabilityEngineTests
         ], out var badErr));
         Assert.NotNull(badErr);
     }
+
+    [Fact]
+    public void EvaluateCandidateSlots_OutsideWorkingHoursTakesPrecedenceOverBufferConflict()
+    {
+        // Monday working hours 09:00-17:00 UTC, busy 16:45-17:00 with 15m bufferAfter (extends to 17:15)
+        // Candidate 17:00-17:30 is outside working hours AND overlaps bufferAfter -> must be OutsideWorkingHours, not BufferConflict (Maybe)!
+        var monday = new LocalDate(2026, 12, 14);
+        var busy = new[]
+        {
+            new Interval(monday.At(new LocalTime(16, 45)).InUtc().ToInstant(), monday.At(new LocalTime(17, 0)).InUtc().ToInstant())
+        };
+        var candidate = new Interval(
+            monday.At(new LocalTime(17, 0)).InUtc().ToInstant(),
+            monday.At(new LocalTime(17, 30)).InUtc().ToInstant());
+
+        var settings = CreateSettings("UTC", bufferBefore: 15, bufferAfter: 15);
+        var results = _engine.EvaluateCandidateSlots([candidate], busy, settings, respectWorkingHours: true);
+
+        Assert.Single(results);
+        Assert.Equal(SlotEvaluationStatus.OutsideWorkingHours, results[0].Status);
+    }
+
+    [Fact]
+    public void EvaluateWholeDay_RespectWorkingHoursFalse_EvaluatesFull24HourLocalDay()
+    {
+        var saturday = new LocalDate(2026, 12, 19);
+        var settings = CreateSettings("UTC", bufferBefore: 0, bufferAfter: 0);
+
+        // Busy at 02:00-03:00 UTC on Saturday (outside default 09-17) -> must block whole-day when respectWorkingHours == false
+        var earlyBusy = new[]
+        {
+            new Interval(saturday.At(new LocalTime(2, 0)).InUtc().ToInstant(), saturday.At(new LocalTime(3, 0)).InUtc().ToInstant())
+        };
+        Assert.Equal(SlotEvaluationStatus.BusyConflict, _engine.EvaluateWholeDay(saturday, earlyBusy, settings, respectWorkingHours: false));
+
+        // Busy at 22:00-23:00 UTC on Saturday -> must also block whole-day
+        var lateBusy = new[]
+        {
+            new Interval(saturday.At(new LocalTime(22, 0)).InUtc().ToInstant(), saturday.At(new LocalTime(23, 0)).InUtc().ToInstant())
+        };
+        Assert.Equal(SlotEvaluationStatus.BusyConflict, _engine.EvaluateWholeDay(saturday, lateBusy, settings, respectWorkingHours: false));
+
+        // No busy intervals on disabled Saturday -> Available when respectWorkingHours == false
+        Assert.Equal(SlotEvaluationStatus.Available, _engine.EvaluateWholeDay(saturday, [], settings, respectWorkingHours: false));
+    }
+
+    [Fact]
+    public void EvaluateCandidateSlots_WideDateSpan_DoesNotIterateInterveningDecades()
+    {
+        // Two candidates 100 years apart: should evaluate instantly using candidate-scoped dates only
+        var d1 = new LocalDate(1975, 1, 6); // Monday
+        var d2 = new LocalDate(2075, 1, 7); // Monday
+        var candidates = new[]
+        {
+            new Interval(d1.At(new LocalTime(10, 0)).InUtc().ToInstant(), d1.At(new LocalTime(10, 30)).InUtc().ToInstant()),
+            new Interval(d2.At(new LocalTime(10, 0)).InUtc().ToInstant(), d2.At(new LocalTime(10, 30)).InUtc().ToInstant())
+        };
+
+        var settings = CreateSettings("UTC", bufferBefore: 0, bufferAfter: 0);
+        var results = _engine.EvaluateCandidateSlots(candidates, [], settings, respectWorkingHours: true);
+
+        Assert.Equal(2, results.Count);
+        Assert.Equal(SlotEvaluationStatus.Available, results[0].Status);
+        Assert.Equal(SlotEvaluationStatus.Available, results[1].Status);
+    }
+
+    [Fact]
+    public void EvaluateCandidateSlots_HandlesDstSpringForwardAndFallBackTransitions()
+    {
+        // Europe/Amsterdam 2026:
+        // Spring forward: Sunday 2026-03-29 (02:00 CET -> 03:00 CEST)
+        // Fall back: Sunday 2026-10-25 (03:00 CEST -> 02:00 CET)
+        var settings = CreateSettings("Europe/Amsterdam", bufferBefore: 0, bufferAfter: 0);
+        settings.WeeklyWindows =
+        [
+            new DailyWorkingWindow { DayOfWeek = IsoDayOfWeek.Sunday, Enabled = true, StartTime = "01:00", EndTime = "05:00" }
+        ];
+
+        var springSunday = new LocalDate(2026, 3, 29);
+        var fallSunday = new LocalDate(2026, 10, 25);
+
+        var candidates = new[]
+        {
+            // 01:30 UTC on spring Sunday = 03:30 CEST (inside 01:00-05:00 local)
+            new Interval(springSunday.At(new LocalTime(1, 30)).InUtc().ToInstant(), springSunday.At(new LocalTime(2, 0)).InUtc().ToInstant()),
+            // 01:30 UTC on fall Sunday = 02:30 CET (second 02:30, inside 01:00-05:00 local)
+            new Interval(fallSunday.At(new LocalTime(1, 30)).InUtc().ToInstant(), fallSunday.At(new LocalTime(2, 0)).InUtc().ToInstant())
+        };
+
+        var results = _engine.EvaluateCandidateSlots(candidates, [], settings, respectWorkingHours: true);
+        Assert.Equal(SlotEvaluationStatus.Available, results[0].Status);
+        Assert.Equal(SlotEvaluationStatus.Available, results[1].Status);
+    }
+
+    [Fact]
+    public void EvaluateCandidateSlots_IgnoresUnboundedBusyIntervalsAndRejectsUnboundedRange()
+    {
+        var monday = new LocalDate(2026, 12, 14);
+        var candidate = new Interval(
+            monday.At(new LocalTime(10, 0)).InUtc().ToInstant(),
+            monday.At(new LocalTime(10, 30)).InUtc().ToInstant());
+        var unboundedBusy = new Interval(null, null);
+
+        var settings = CreateSettings("UTC", bufferBefore: 0, bufferAfter: 0);
+        var results = _engine.EvaluateCandidateSlots([candidate], [unboundedBusy], settings, respectWorkingHours: true);
+        Assert.Equal(SlotEvaluationStatus.Available, results[0].Status);
+
+        var emptyStarts = _engine.ComputeBookableStartTimes(
+            new Interval(null, null), [], settings, Duration.FromMinutes(30), Duration.FromMinutes(15));
+        Assert.Empty(emptyStarts);
+    }
 }

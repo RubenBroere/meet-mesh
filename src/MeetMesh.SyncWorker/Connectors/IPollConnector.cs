@@ -11,7 +11,8 @@ public sealed record PollSyncContext(
     string? EffectiveParticipantName = null,
     string? EffectiveParticipantEmail = null,
     bool? EffectiveRespectWorkingHours = null,
-    bool? EffectiveMarkBufferOverlapAsMaybe = null)
+    bool? EffectiveMarkBufferOverlapAsMaybe = null,
+    Func<string, CancellationToken, Task>? PersistExternalResponseIdAsync = null)
 {
     public string ParticipantName => !string.IsNullOrWhiteSpace(EffectiveParticipantName)
         ? EffectiveParticipantName

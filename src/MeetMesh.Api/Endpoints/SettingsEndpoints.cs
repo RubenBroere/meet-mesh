@@ -4,7 +4,6 @@ using MeetMesh.Api.Auth;
 using MeetMesh.Core.Availability;
 using MeetMesh.Core.Data;
 using MeetMesh.Core.Entities;
-using MeetMesh.SyncWorker.Jobs;
 using MeetMesh.SyncWorker.Notifications;
 using Microsoft.EntityFrameworkCore;
 using NodaTime;
@@ -13,11 +12,14 @@ namespace MeetMesh.Api.Endpoints;
 
 public static class SettingsEndpoints
 {
+    private const int MaxWeeklyWindowsCount = 50;
+    private const int MaxFailureWebhookUrlLength = 2048;
+
     public sealed record UpdateSettingsRequest(
-        string TimeZoneId,
+        string? TimeZoneId,
         int BufferBeforeMinutes,
         int BufferAfterMinutes,
-        List<DailyWorkingWindow> WeeklyWindows,
+        List<DailyWorkingWindow>? WeeklyWindows,
         string? FailureWebhookUrl);
 
     public sealed record TestWebhookRequest(string? WebhookUrl);
@@ -55,7 +57,9 @@ public static class SettingsEndpoints
             IClock clock,
             CancellationToken ct) =>
         {
-            if (DateTimeZoneProviders.Tzdb.GetZoneOrNull(request.TimeZoneId) is null)
+            if (string.IsNullOrWhiteSpace(request.TimeZoneId) ||
+                request.TimeZoneId.Length > 100 ||
+                DateTimeZoneProviders.Tzdb.GetZoneOrNull(request.TimeZoneId) is null)
             {
                 return Results.BadRequest(new { error = $"Invalid IANA timezone ID '{request.TimeZoneId}'." });
             }
@@ -63,6 +67,11 @@ public static class SettingsEndpoints
             if (request.BufferBeforeMinutes is < 0 or > 180 || request.BufferAfterMinutes is < 0 or > 180)
             {
                 return Results.BadRequest(new { error = "Buffer minutes must be between 0 and 180." });
+            }
+
+            if (request.WeeklyWindows is { Count: > MaxWeeklyWindowsCount })
+            {
+                return Results.BadRequest(new { error = $"At most {MaxWeeklyWindowsCount} working-hours entries are allowed." });
             }
 
             if (!AvailabilityEngine.ValidateWeeklyWindows(request.WeeklyWindows, out var windowsError))
@@ -73,6 +82,11 @@ public static class SettingsEndpoints
             var webhookUrl = string.IsNullOrWhiteSpace(request.FailureWebhookUrl)
                 ? null
                 : request.FailureWebhookUrl.Trim();
+
+            if (webhookUrl is { Length: > MaxFailureWebhookUrlLength })
+            {
+                return Results.BadRequest(new { error = $"Failure webhook URL must be {MaxFailureWebhookUrlLength} characters or fewer." });
+            }
 
             var (webhookValid, webhookError) = await webhookNotifier.ValidateWebhookUrlAsync(webhookUrl, ct);
             if (!webhookValid)
@@ -93,23 +107,30 @@ public static class SettingsEndpoints
             settings.TimeZoneId = request.TimeZoneId;
             settings.BufferBeforeMinutes = request.BufferBeforeMinutes;
             settings.BufferAfterMinutes = request.BufferAfterMinutes;
-            settings.WeeklyWindows = request.WeeklyWindows;
+            settings.WeeklyWindows = request.WeeklyWindows!;
             settings.FailureWebhookUrl = webhookUrl;
             settings.UpdatedAt = now;
 
-            await db.SaveChangesAsync(ct);
-
-            // Re-sync active polls with updated working hours/buffers
-            var activePollIds = await db.SyncedPolls
-                .AsNoTracking()
-                .Where(p => p.UserId == user.Id && p.IsEnabled && p.SyncStatus != PollSyncStatus.Archived)
-                .Select(p => p.Id)
-                .ToListAsync(ct);
-
-            foreach (var pollId in activePollIds)
+            try
             {
-                backgroundJobs.Enqueue<IPollSyncJob>(job => job.SyncPollAsync(pollId, CancellationToken.None));
+                await db.SaveChangesAsync(ct);
             }
+            catch (DbUpdateException ex) when (EndpointHelpers.IsUniqueConstraintViolation(ex))
+            {
+                // Concurrent first-time insert race: detach and update the existing row
+                db.Entry(settings).State = EntityState.Detached;
+                settings = await db.UserSettings.FirstAsync(s => s.UserId == user.Id, ct);
+                settings.TimeZoneId = request.TimeZoneId;
+                settings.BufferBeforeMinutes = request.BufferBeforeMinutes;
+                settings.BufferAfterMinutes = request.BufferAfterMinutes;
+                settings.WeeklyWindows = request.WeeklyWindows!;
+                settings.FailureWebhookUrl = webhookUrl;
+                settings.UpdatedAt = now;
+                await db.SaveChangesAsync(ct);
+            }
+
+            var resyncedCount = await EndpointHelpers.EnqueueActivePollsAsync(
+                db, backgroundJobs, clock, user.Id, ct: ct);
 
             return Results.Ok(new
             {
@@ -119,7 +140,7 @@ public static class SettingsEndpoints
                 weeklyWindows = settings.WeeklyWindows,
                 failureWebhookUrl = settings.FailureWebhookUrl,
                 updatedAt = settings.UpdatedAt,
-                resyncedPolls = activePollIds.Count
+                resyncedPolls = resyncedCount
             });
         });
 
@@ -141,11 +162,16 @@ public static class SettingsEndpoints
                 return Results.BadRequest(new { error = "Provide or save a failure notification webhook URL first." });
             }
 
+            if (targetUrl.Length > MaxFailureWebhookUrlLength)
+            {
+                return Results.BadRequest(new { error = $"Webhook URL must be {MaxFailureWebhookUrlLength} characters or fewer." });
+            }
+
             var (success, message) = await webhookNotifier.SendTestNotificationAsync(targetUrl, user.Email, ct);
             return success
                 ? Results.Ok(new { success = true, message })
                 : Results.BadRequest(new { success = false, error = message });
-        });
+        }).RequireRateLimiting("expensive");
 
         return app;
     }

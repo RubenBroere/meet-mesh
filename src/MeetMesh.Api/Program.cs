@@ -1,4 +1,6 @@
+using System.Net;
 using System.Text.Json.Serialization;
+using System.Threading.RateLimiting;
 using Hangfire;
 using MeetMesh.Api.Auth;
 using MeetMesh.Api.Endpoints;
@@ -6,12 +8,18 @@ using MeetMesh.Core;
 using MeetMesh.Core.Data;
 using MeetMesh.Core.Options;
 using MeetMesh.SyncWorker;
+using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.HttpOverrides;
+using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using NodaTime;
 using NodaTime.Serialization.SystemTextJson;
+using Npgsql;
 
 var builder = WebApplication.CreateBuilder(args);
+
+var isDevOrTest = builder.Environment.IsDevelopment() || builder.Environment.IsEnvironment("Testing");
 
 builder.Services.ConfigureHttpJsonOptions(options =>
 {
@@ -19,14 +27,138 @@ builder.Services.ConfigureHttpJsonOptions(options =>
     options.SerializerOptions.Converters.Add(new JsonStringEnumConverter());
 });
 
+builder.Services.AddProblemDetails();
+
+var meetMeshConfig = builder.Configuration.GetSection(MeetMeshOptions.SectionName).Get<MeetMeshOptions>()
+    ?? new MeetMeshOptions();
+var keycloakConfig = builder.Configuration.GetSection(KeycloakOptions.SectionName).Get<KeycloakOptions>()
+    ?? new KeycloakOptions();
+
+// Production startup security checks: fail fast on missing/default secrets or non-HTTPS origin
+if (!isDevOrTest)
+{
+    if (string.IsNullOrWhiteSpace(keycloakConfig.Authority))
+    {
+        throw new InvalidOperationException("Keycloak:Authority is required in Production.");
+    }
+
+    if (string.IsNullOrWhiteSpace(keycloakConfig.ClientSecret) ||
+        string.Equals(keycloakConfig.ClientSecret, "meetmesh-dev-secret", StringComparison.Ordinal))
+    {
+        throw new InvalidOperationException(
+            "Keycloak:ClientSecret must be set to a strong non-default secret in Production.");
+    }
+
+    if (string.IsNullOrWhiteSpace(meetMeshConfig.PublicBaseUrl) ||
+        !Uri.TryCreate(meetMeshConfig.PublicBaseUrl, UriKind.Absolute, out var publicUri) ||
+        publicUri.Scheme != Uri.UriSchemeHttps)
+    {
+        throw new InvalidOperationException(
+            "MeetMesh:PublicBaseUrl must be set to a valid HTTPS origin in Production.");
+    }
+}
+
 builder.Services.Configure<ForwardedHeadersOptions>(options =>
 {
     options.ForwardedHeaders = ForwardedHeaders.XForwardedFor
         | ForwardedHeaders.XForwardedProto
         | ForwardedHeaders.XForwardedHost;
-    // Trust container reverse proxies (Traefik, Caddy, Railway, Fly.io, Nginx)
-    options.KnownIPNetworks.Clear();
-    options.KnownProxies.Clear();
+    options.ForwardLimit = 1;
+
+    var hasExplicitTrusted = (meetMeshConfig.TrustedProxies?.Length ?? 0) > 0 ||
+                             (meetMeshConfig.TrustedNetworks?.Length ?? 0) > 0;
+
+    if (hasExplicitTrusted)
+    {
+        foreach (var rawProxy in meetMeshConfig.TrustedProxies ?? [])
+        {
+            if (IPAddress.TryParse(rawProxy.Trim(), out var ip))
+            {
+                options.KnownProxies.Add(ip);
+            }
+        }
+
+        foreach (var rawNetwork in meetMeshConfig.TrustedNetworks ?? [])
+        {
+            if (System.Net.IPNetwork.TryParse(rawNetwork.Trim(), out var network))
+            {
+                options.KnownIPNetworks.Add(network);
+            }
+        }
+    }
+    else
+    {
+        // Default: trust loopback (built-in) + private container/LAN proxy ranges (Traefik, Caddy, Nginx, Docker bridge)
+        options.KnownIPNetworks.Add(new System.Net.IPNetwork(IPAddress.Parse("10.0.0.0"), 8));
+        options.KnownIPNetworks.Add(new System.Net.IPNetwork(IPAddress.Parse("172.16.0.0"), 12));
+        options.KnownIPNetworks.Add(new System.Net.IPNetwork(IPAddress.Parse("192.168.0.0"), 16));
+        options.KnownIPNetworks.Add(new System.Net.IPNetwork(IPAddress.Parse("fc00::"), 7));
+        options.KnownIPNetworks.Add(new System.Net.IPNetwork(IPAddress.Parse("fe80::"), 10));
+    }
+});
+
+builder.Services.AddAntiforgery(options =>
+{
+    options.Cookie.Name = "meetmesh.antiforgery";
+    options.Cookie.HttpOnly = true;
+    options.Cookie.SameSite = SameSiteMode.Lax;
+    options.Cookie.SecurePolicy = isDevOrTest ? CookieSecurePolicy.SameAsRequest : CookieSecurePolicy.Always;
+    options.HeaderName = "X-CSRF-TOKEN";
+});
+
+var disableRateLimiting = builder.Configuration.GetValue<bool?>("MeetMesh:DisableRateLimiting") ?? false;
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.OnRejected = async (ctx, ct) =>
+    {
+        ctx.HttpContext.Response.ContentType = "application/problem+json";
+        await ctx.HttpContext.Response.WriteAsJsonAsync(new
+        {
+            title = "Too Many Requests",
+            status = StatusCodes.Status429TooManyRequests,
+            detail = "Rate limit exceeded. Please wait a moment before trying again."
+        }, ct);
+    };
+
+    options.AddPolicy("webhook", httpContext =>
+        disableRateLimiting
+            ? RateLimitPartition.GetNoLimiter("disabled")
+            : RateLimitPartition.GetFixedWindowLimiter(
+                httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+                _ => new FixedWindowRateLimiterOptions
+                {
+                    PermitLimit = 120,
+                    Window = TimeSpan.FromMinutes(1),
+                    QueueLimit = 0
+                }));
+
+    options.AddPolicy("auth", httpContext =>
+        disableRateLimiting
+            ? RateLimitPartition.GetNoLimiter("disabled")
+            : RateLimitPartition.GetFixedWindowLimiter(
+                httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+                _ => new FixedWindowRateLimiterOptions
+                {
+                    PermitLimit = 30,
+                    Window = TimeSpan.FromMinutes(1),
+                    QueueLimit = 0
+                }));
+
+    options.AddPolicy("expensive", httpContext =>
+        disableRateLimiting
+            ? RateLimitPartition.GetNoLimiter("disabled")
+            : RateLimitPartition.GetFixedWindowLimiter(
+                httpContext.User.FindFirst(KeycloakAuthExtensions.MeetMeshUserIdClaim)?.Value
+                    ?? httpContext.User.FindFirst("sub")?.Value
+                    ?? httpContext.Connection.RemoteIpAddress?.ToString()
+                    ?? "unknown",
+                _ => new FixedWindowRateLimiterOptions
+                {
+                    PermitLimit = 30,
+                    Window = TimeSpan.FromMinutes(1),
+                    QueueLimit = 0
+                }));
 });
 
 builder.Services.AddMeetMeshCore(builder.Configuration);
@@ -34,17 +166,66 @@ builder.Services.AddMeetMeshCore(builder.Configuration);
 var enableHangfireServer = builder.Configuration.GetValue<bool?>("MeetMesh:EnableHangfireServer") ?? true;
 builder.Services.AddMeetMeshSyncWorker(builder.Configuration, enableHangfireServer);
 
-builder.Services.AddMeetMeshKeycloakAuth(builder.Configuration);
+builder.Services.AddMeetMeshKeycloakAuth(builder.Configuration, builder.Environment);
 
-var connectionString = builder.Configuration.GetConnectionString("DefaultConnection")
-    ?? throw new InvalidOperationException("ConnectionStrings:DefaultConnection is required.");
+var connectionString = builder.Configuration.GetConnectionString("DefaultConnection");
+if (string.IsNullOrWhiteSpace(connectionString))
+{
+    throw new InvalidOperationException("ConnectionStrings:DefaultConnection is required.");
+}
 
 builder.Services.AddHealthChecks()
     .AddNpgSql(connectionString, name: "postgresql");
 
 var app = builder.Build();
 
+if (!isDevOrTest && string.IsNullOrWhiteSpace(meetMeshConfig.DataProtectionMasterKey))
+{
+    app.Logger.LogWarning(
+        "MeetMesh:DataProtectionMasterKey is not set. Data Protection keys in PostgreSQL are stored unencrypted at rest. " +
+        "Set MeetMesh__DataProtectionMasterKey in Production to encrypt keys with AES-256-GCM.");
+}
+
 app.UseForwardedHeaders();
+
+app.UseExceptionHandler(exceptionApp =>
+{
+    exceptionApp.Run(async context =>
+    {
+        var exception = context.Features.Get<IExceptionHandlerFeature>()?.Error;
+        var problemDetailsService = context.RequestServices.GetRequiredService<IProblemDetailsService>();
+
+        var (status, title, detail) = exception switch
+        {
+            UnauthorizedAccessException => (StatusCodes.Status401Unauthorized, "Unauthorized", "Authentication is required."),
+            BadHttpRequestException badReq => (StatusCodes.Status400BadRequest, "Bad Request", badReq.Message),
+            DbUpdateException dbEx when dbEx.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation } =>
+                (StatusCodes.Status409Conflict, "Conflict", "A conflicting record already exists."),
+            DbUpdateConcurrencyException =>
+                (StatusCodes.Status409Conflict, "Conflict", "The resource was modified concurrently. Please retry."),
+            _ => (StatusCodes.Status500InternalServerError, "Internal Server Error", "An unexpected error occurred.")
+        };
+
+        context.Response.StatusCode = status;
+        await problemDetailsService.WriteAsync(new ProblemDetailsContext
+        {
+            HttpContext = context,
+            ProblemDetails =
+            {
+                Status = status,
+                Title = title,
+                Detail = detail
+            }
+        });
+    });
+});
+
+if (!isDevOrTest)
+{
+    app.UseHsts();
+}
+
+app.UseMiddleware<SecurityHeadersMiddleware>();
 
 // Auto-apply EF Core migrations on startup guarded by a PostgreSQL advisory lock
 await app.Services.ApplyMigrationsWithAdvisoryLockAsync();
@@ -57,14 +238,18 @@ if (enableHangfireServer)
 app.UseDefaultFiles();
 app.UseStaticFiles();
 
+app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
+app.UseMiddleware<CsrfProtectionMiddleware>();
+app.UseAntiforgery();
 
 var keycloakOpts = app.Services.GetRequiredService<IOptions<KeycloakOptions>>();
 app.UseHangfireDashboard("/hangfire", new DashboardOptions
 {
     Authorization = [new HangfireAdminAuthorizationFilter(keycloakOpts)],
-    DashboardTitle = "MeetMesh Sync Queue"
+    DashboardTitle = "MeetMesh Sync Queue",
+    IgnoreAntiforgeryToken = false
 });
 
 app.MapHealthChecks("/health").AllowAnonymous();
@@ -74,6 +259,12 @@ app.MapWebhookEndpoints();
 app.MapPollGroupEndpoints();
 app.MapPollEndpoints();
 app.MapSettingsEndpoints();
+
+// Return 404 ProblemDetails for nonexistent /api/* routes instead of serving SPA index.html
+app.Map("/api/{**slug}", () => Results.Problem(
+    statusCode: StatusCodes.Status404NotFound,
+    title: "Not Found",
+    detail: "The requested API endpoint does not exist.")).AllowAnonymous();
 
 app.MapFallbackToFile("index.html");
 

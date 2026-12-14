@@ -34,7 +34,7 @@ public sealed record MonitoredCalendarDto(
     string? ExcludeEventRegex,
     CalendarEventFilterFields EventFilterFields,
     bool IgnoreAllDayEvents,
-    string? WebhookChannelId,
+    bool HasActiveWebhook,
     Instant? WebhookExpiresAt);
 
 public interface ICalendarProvider

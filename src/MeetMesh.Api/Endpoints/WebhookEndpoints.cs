@@ -25,6 +25,7 @@ public static class WebhookEndpoints
 
             var channelId = httpContext.Request.Headers["X-Goog-Channel-ID"].FirstOrDefault();
             var channelToken = httpContext.Request.Headers["X-Goog-Channel-Token"].FirstOrDefault();
+            var resourceId = httpContext.Request.Headers["X-Goog-Resource-ID"].FirstOrDefault();
             var resourceState = httpContext.Request.Headers["X-Goog-Resource-State"].FirstOrDefault();
 
             if (string.IsNullOrWhiteSpace(channelId) || string.IsNullOrWhiteSpace(channelToken))
@@ -50,6 +51,30 @@ public static class WebhookEndpoints
                 return Results.Unauthorized();
             }
 
+            if (!string.IsNullOrEmpty(calendar.WebhookResourceId))
+            {
+                if (string.IsNullOrWhiteSpace(resourceId))
+                {
+                    logger.LogWarning("Rejected Google webhook missing X-Goog-Resource-ID for channel {ChannelId}", channelId);
+                    return Results.Unauthorized();
+                }
+
+                var expectedResBytes = Encoding.UTF8.GetBytes(calendar.WebhookResourceId);
+                var providedResBytes = Encoding.UTF8.GetBytes(resourceId);
+                if (!CryptographicOperations.FixedTimeEquals(expectedResBytes, providedResBytes))
+                {
+                    logger.LogWarning("Rejected Google webhook with mismatched resource ID for channel {ChannelId}", channelId);
+                    return Results.Unauthorized();
+                }
+            }
+
+            var now = clock.GetCurrentInstant();
+            if (calendar.WebhookExpiresAt.HasValue && calendar.WebhookExpiresAt.Value <= now)
+            {
+                logger.LogWarning("Rejected Google webhook for expired channel {ChannelId}", channelId);
+                return Results.Unauthorized();
+            }
+
             // Initial channel verification ping from Google
             if (string.Equals(resourceState, "sync", StringComparison.OrdinalIgnoreCase))
             {
@@ -60,7 +85,11 @@ public static class WebhookEndpoints
             var userId = calendar.UserConnection.UserId;
             var candidatePolls = await db.SyncedPolls
                 .Include(p => p.PollGroup)
-                .Where(p => p.UserId == userId && p.IsEnabled && p.SyncStatus != PollSyncStatus.Archived)
+                .Where(p => p.UserId == userId &&
+                            p.IsEnabled &&
+                            p.SyncStatus != PollSyncStatus.Archived &&
+                            p.SyncStatus != PollSyncStatus.ActionRequired &&
+                            p.SyncStatus != PollSyncStatus.Syncing)
                 .ToListAsync(ct);
 
             var activePolls = candidatePolls
@@ -72,7 +101,6 @@ public static class WebhookEndpoints
                 return Results.Ok(new { enqueued = 0, ignored = !calendar.IsEnabled });
             }
 
-            var now = clock.GetCurrentInstant();
             foreach (var poll in activePolls)
             {
                 poll.SyncStatus = PollSyncStatus.Pending;
@@ -91,7 +119,9 @@ public static class WebhookEndpoints
                 resourceState, calendar.GoogleCalendarId, activePolls.Count, userId);
 
             return Results.Ok(new { enqueued = activePolls.Count });
-        }).AllowAnonymous();
+        })
+        .AllowAnonymous()
+        .RequireRateLimiting("webhook");
 
         return app;
     }

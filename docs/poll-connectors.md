@@ -24,7 +24,8 @@ MeetMesh uses **full-mirror sync semantics**: every time a poll sync runs, MeetM
 
 - **Supported URL formats:** `https://datumprikker.nl/...` and `https://datumprikker.com/...`.
 - **Browser Pool & Memory Safety:**
-  - `PlaywrightBrowserPool` lazily launches a single shared headless Chromium process and creates a fresh, isolated `IBrowserContext` per sync job (preventing cookie or session leakage between multi-user hosts).
+  - `PlaywrightBrowserPool` lazily launches a single shared headless Chromium process, recycles it when idle after 50 contexts, recovers automatically if Chromium crashes, and creates a fresh, isolated `IBrowserContext` per sync job (preventing cookie or session leakage between multi-user hosts).
+  - Route guards block any non-HTTPS or internal/private-IP browser subrequests (`localhost`, RFC 1918, metadata IPs, `.local`, `.internal`).
   - Concurrency is capped via `MeetMesh:MaxConcurrentBrowserJobs` (default **`2`**) to keep RAM usage predictable on small VPS or container plans.
 - **3-State Availability Mapping:**
   - `Available` → **Yes / Beschikbaar**
@@ -42,7 +43,7 @@ MeetMesh uses **full-mirror sync semantics**: every time a poll sync runs, MeetM
 - **How it works:**
   1. Sends `GET https://timeful.app/api/events/<id>` to retrieve `name`, `type`, `dates`, `duration`, `timeIncrement`, `hasSpecificTimes`, `times`, `daysOnly`, `isArchived`, `isDeleted`, and `scheduledEvent`.
   2. Transitions archived, deleted, scheduled, or all-past polls to `Archived`. Rejects undated `type: "dow"` polls, groups, and sign-up forms as non-transient errors.
-  3. Builds candidate slots for standard `specific_dates` grids (respecting `timeIncrement`, defaulting to 15 minutes), explicit `hasSpecificTimes` slot lists, or whole-day `daysOnly` polls (evaluated against the user's local working-hours window, or `09:00–17:00` when `RespectWorkingHours` is off).
+  3. Builds candidate slots for standard `specific_dates` grids (respecting `timeIncrement`, defaulting to 15 minutes), explicit `hasSpecificTimes` slot lists, or whole-day `daysOnly` polls (evaluated against the user's configured local working-hours windows when `RespectWorkingHours` is `true`, or the full 24-hour local day `[00:00, +1d 00:00)` when `RespectWorkingHours` is `false`).
   4. Evaluates slots via `AvailabilityEngine` and submits full-mirror availability via `POST https://timeful.app/api/events/<id>/response` with individual UTC slot start instants:
      - `Available` → `availability`
      - `BufferConflict` → `ifNeeded` when **Mark buffer overlaps as "If needed"** is enabled; otherwise omitted

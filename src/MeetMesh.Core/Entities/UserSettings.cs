@@ -27,10 +27,29 @@ public sealed class UserSettings
     ];
 }
 
-public sealed class DailyWorkingWindow
+public sealed class DailyWorkingWindow : IEquatable<DailyWorkingWindow>
 {
     public IsoDayOfWeek DayOfWeek { get; set; }
     public bool Enabled { get; set; }
     public string StartTime { get; set; } = "09:00";
     public string EndTime { get; set; } = "17:00";
+
+    public DailyWorkingWindow Clone() => new()
+    {
+        DayOfWeek = DayOfWeek,
+        Enabled = Enabled,
+        StartTime = StartTime,
+        EndTime = EndTime
+    };
+
+    public bool Equals(DailyWorkingWindow? other) =>
+        other is not null &&
+        DayOfWeek == other.DayOfWeek &&
+        Enabled == other.Enabled &&
+        string.Equals(StartTime, other.StartTime, StringComparison.Ordinal) &&
+        string.Equals(EndTime, other.EndTime, StringComparison.Ordinal);
+
+    public override bool Equals(object? obj) => Equals(obj as DailyWorkingWindow);
+
+    public override int GetHashCode() => HashCode.Combine(DayOfWeek, Enabled, StartTime, EndTime);
 }

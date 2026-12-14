@@ -7,4 +7,11 @@
 **/TestResults
 .devcontainer
 .env
+**/.env.*
+**/appsettings.Local.json
+**/appsettings.*.Local.json
+**/appsettings.Development.json
+docs
+tests
+keycloak
 src/MeetMesh.Api/wwwroot

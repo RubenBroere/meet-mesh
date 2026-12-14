@@ -3,6 +3,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+    shm_size: "512mb"
     volumes:
       - ..:/workspaces/meetmesh:cached
     command: sleep infinity

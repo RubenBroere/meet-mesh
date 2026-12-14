@@ -81,13 +81,23 @@ public sealed class FailureWebhookNotifier(
 
         try
         {
-            using var response = await httpClient.PostAsJsonAsync(webhookUrl, payload, ct);
+            using var request = new HttpRequestMessage(HttpMethod.Post, webhookUrl)
+            {
+                Content = JsonContent.Create(payload)
+            };
+
+            // Use ResponseHeadersRead so untrusted webhook endpoints cannot cause OOM by streaming huge bodies
+            using var response = await httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
             if (!response.IsSuccessStatusCode)
             {
                 logger.LogWarning(
                     "Failure webhook returned HTTP {StatusCode} for poll {PollId}",
                     (int)response.StatusCode, poll.Id);
             }
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
         }
         catch (Exception ex)
         {
@@ -118,14 +128,32 @@ public sealed class FailureWebhookNotifier(
 
         try
         {
-            using var response = await httpClient.PostAsJsonAsync(webhookUrl, payload, ct);
-            return response.IsSuccessStatusCode
-                ? (true, $"Webhook accepted test alert (HTTP {(int)response.StatusCode}).")
-                : (false, $"Webhook endpoint responded with HTTP {(int)response.StatusCode}.");
+            using var request = new HttpRequestMessage(HttpMethod.Post, webhookUrl)
+            {
+                Content = JsonContent.Create(payload)
+            };
+
+            using var response = await httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
+            if (response.IsSuccessStatusCode)
+            {
+                return (true, $"Webhook accepted test alert (HTTP {(int)response.StatusCode}).");
+            }
+
+            if ((int)response.StatusCode is >= 300 and < 400)
+            {
+                return (false, $"Webhook endpoint returned a redirect (HTTP {(int)response.StatusCode}). Redirects are not followed for security.");
+            }
+
+            return (false, $"Webhook endpoint responded with HTTP {(int)response.StatusCode}.");
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
         }
         catch (Exception ex)
         {
-            return (false, $"Failed to reach webhook endpoint: {ex.Message}");
+            logger.LogWarning(ex, "Test failure webhook delivery failed for user {UserEmail}", userEmail);
+            return (false, "Could not reach the webhook endpoint. Verify the URL, TLS certificate, and network availability.");
         }
     }
 

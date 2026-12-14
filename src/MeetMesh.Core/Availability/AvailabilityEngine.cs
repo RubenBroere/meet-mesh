@@ -41,6 +41,7 @@ public interface IAvailabilityEngine
 
 public sealed class AvailabilityEngine : IAvailabilityEngine
 {
+    private const int MaxBookableSearchDays = 366;
     private static readonly LocalTimePattern TimePattern = LocalTimePattern.CreateWithInvariantCulture("HH:mm");
 
     internal readonly record struct ParsedWorkingWindow(
@@ -49,7 +50,7 @@ public sealed class AvailabilityEngine : IAvailabilityEngine
         bool CrossesMidnight);
 
     public static bool TryParseWindow(
-        DailyWorkingWindow window,
+        DailyWorkingWindow? window,
         out LocalTime start,
         out LocalTime end,
         out bool crossesMidnight)
@@ -58,7 +59,7 @@ public sealed class AvailabilityEngine : IAvailabilityEngine
         end = default;
         crossesMidnight = false;
 
-        if (string.IsNullOrWhiteSpace(window.StartTime) || string.IsNullOrWhiteSpace(window.EndTime))
+        if (window is null || string.IsNullOrWhiteSpace(window.StartTime) || string.IsNullOrWhiteSpace(window.EndTime))
         {
             return false;
         }
@@ -109,6 +110,12 @@ public sealed class AvailabilityEngine : IAvailabilityEngine
 
         foreach (var win in windows)
         {
+            if (win is null)
+            {
+                error = "Working-hours entry cannot be null.";
+                return false;
+            }
+
             if (!Enum.IsDefined(win.DayOfWeek) || win.DayOfWeek == IsoDayOfWeek.None)
             {
                 error = $"Invalid day of week '{win.DayOfWeek}'.";
@@ -149,20 +156,13 @@ public sealed class AvailabilityEngine : IAvailabilityEngine
         {
             var timeZone = ResolveTimeZone(settings.TimeZoneId);
             var windowsByDay = BuildWindowLookup(settings.WeeklyWindows);
-
-            var minStart = candidates.Min(c => c.Start);
-            var maxEnd = candidates.Max(c => c.End);
-            var workingSearchRange = new Interval(
-                minStart - Duration.FromDays(1),
-                maxEnd + Duration.FromDays(1));
-
-            mergedWorkingIntervals = BuildWorkingIntervalsInRange(workingSearchRange, timeZone, windowsByDay);
+            mergedWorkingIntervals = BuildWorkingIntervalsForCandidates(candidates, timeZone, windowsByDay);
         }
 
         var results = new List<CandidateSlotEvaluation>(candidates.Count);
         foreach (var candidate in candidates)
         {
-            if (candidate.Duration <= Duration.Zero)
+            if (!candidate.HasStart || !candidate.HasEnd || candidate.Duration <= Duration.Zero)
             {
                 results.Add(new CandidateSlotEvaluation(candidate, SlotEvaluationStatus.BusyConflict));
                 continue;
@@ -174,15 +174,17 @@ public sealed class AvailabilityEngine : IAvailabilityEngine
                 continue;
             }
 
-            if (OverlapsAny(candidate, expandedBusy))
-            {
-                results.Add(new CandidateSlotEvaluation(candidate, SlotEvaluationStatus.BufferConflict));
-                continue;
-            }
-
+            // Working hours must be checked before buffer overlap so after-hours slots
+            // touching an in-hours meeting buffer are never promoted to "Maybe".
             if (respectWorkingHours && !IsContainedInAny(candidate, mergedWorkingIntervals!))
             {
                 results.Add(new CandidateSlotEvaluation(candidate, SlotEvaluationStatus.OutsideWorkingHours));
+                continue;
+            }
+
+            if (OverlapsAny(candidate, expandedBusy))
+            {
+                results.Add(new CandidateSlotEvaluation(candidate, SlotEvaluationStatus.BufferConflict));
                 continue;
             }
 
@@ -211,9 +213,10 @@ public sealed class AvailabilityEngine : IAvailabilityEngine
         }
         else
         {
-            var defaultStart = timeZone.AtLeniently(localDate + new LocalTime(9, 0)).ToInstant();
-            var defaultEnd = timeZone.AtLeniently(localDate + new LocalTime(17, 0)).ToInstant();
-            dayWindows = defaultEnd > defaultStart ? [new Interval(defaultStart, defaultEnd)] : [];
+            // When working hours are disabled, evaluate the full 24-hour local day
+            var dayStart = timeZone.AtStartOfDay(localDate).ToInstant();
+            var dayEnd = timeZone.AtStartOfDay(localDate.PlusDays(1)).ToInstant();
+            dayWindows = dayEnd > dayStart ? [new Interval(dayStart, dayEnd)] : [];
             if (dayWindows.Count == 0)
             {
                 return SlotEvaluationStatus.BusyConflict;
@@ -317,9 +320,18 @@ public sealed class AvailabilityEngine : IAvailabilityEngine
         int? bufferBeforeOverride = null,
         int? bufferAfterOverride = null)
     {
-        if (meetingDuration <= Duration.Zero || searchRange.Duration < meetingDuration)
+        if (!searchRange.HasStart || !searchRange.HasEnd ||
+            meetingDuration <= Duration.Zero ||
+            searchRange.Duration < meetingDuration)
         {
             return [];
+        }
+
+        if (searchRange.Duration > Duration.FromDays(MaxBookableSearchDays))
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(searchRange),
+                $"Search range cannot exceed {MaxBookableSearchDays} days.");
         }
 
         var step = stepInterval ?? Duration.FromMinutes(15);
@@ -335,7 +347,9 @@ public sealed class AvailabilityEngine : IAvailabilityEngine
         var bufferAfter = Duration.FromMinutes(Math.Max(0, bufferAfterOverride ?? settings.BufferAfterMinutes));
 
         var expandedBusy = MergeIntervals(
-            MergeIntervals(busyIntervals).Select(b => new Interval(b.Start - bufferBefore, b.End + bufferAfter)));
+            busyIntervals
+                .Where(b => b.HasStart && b.HasEnd && b.End > b.Start)
+                .Select(b => new Interval(b.Start - bufferBefore, b.End + bufferAfter)));
 
         var workingIntervals = BuildWorkingIntervalsInRange(searchRange, timeZone, windowsByDay);
         var openIntervals = SubtractIntervals(workingIntervals, expandedBusy);
@@ -354,18 +368,28 @@ public sealed class AvailabilityEngine : IAvailabilityEngine
         return starts;
     }
 
-    private static DateTimeZone ResolveTimeZone(string timeZoneId)
+    private static DateTimeZone ResolveTimeZone(string? timeZoneId)
     {
+        if (string.IsNullOrWhiteSpace(timeZoneId))
+        {
+            return DateTimeZone.Utc;
+        }
+
         return DateTimeZoneProviders.Tzdb.GetZoneOrNull(timeZoneId) ?? DateTimeZone.Utc;
     }
 
     private static Dictionary<IsoDayOfWeek, List<ParsedWorkingWindow>> BuildWindowLookup(
-        IEnumerable<DailyWorkingWindow> windows)
+        IEnumerable<DailyWorkingWindow>? windows)
     {
         var lookup = new Dictionary<IsoDayOfWeek, List<ParsedWorkingWindow>>();
+        if (windows is null)
+        {
+            return lookup;
+        }
+
         foreach (var w in windows)
         {
-            if (!w.Enabled)
+            if (w is null || !w.Enabled)
             {
                 continue;
             }
@@ -385,16 +409,84 @@ public sealed class AvailabilityEngine : IAvailabilityEngine
         return lookup;
     }
 
-    private static bool OverlapsAny(Interval candidate, IReadOnlyList<Interval> sortedDisjointBusy)
+    private IReadOnlyList<Interval> BuildWorkingIntervalsForCandidates(
+        IReadOnlyList<Interval> candidates,
+        DateTimeZone timeZone,
+        Dictionary<IsoDayOfWeek, List<ParsedWorkingWindow>> windowsByDay)
     {
-        foreach (var busy in sortedDisjointBusy)
+        if (windowsByDay.Count == 0)
         {
-            if (busy.Start >= candidate.End)
+            return [];
+        }
+
+        // Collect only the distinct local dates touched by candidates (plus previous day for overnight windows)
+        // to avoid iterating decades when untrusted polls contain sparse distant dates.
+        var dates = new HashSet<LocalDate>();
+        foreach (var candidate in candidates)
+        {
+            if (!candidate.HasStart || !candidate.HasEnd || candidate.End <= candidate.Start)
             {
-                break;
+                continue;
             }
 
-            if (candidate.Start < busy.End && busy.Start < candidate.End)
+            var startDate = candidate.Start.InZone(timeZone).Date;
+            var endDate = candidate.End.InZone(timeZone).Date;
+
+            if (startDate > LocalDate.MinIsoValue)
+            {
+                dates.Add(startDate.PlusDays(-1));
+            }
+
+            // Cap per-candidate day expansion to avoid pathological multi-year single candidates
+            var spanDays = Period.DaysBetween(startDate, endDate);
+            var boundedEnd = spanDays > MaxBookableSearchDays ? startDate.PlusDays(MaxBookableSearchDays) : endDate;
+            for (var d = startDate; d <= boundedEnd; d = d.PlusDays(1))
+            {
+                dates.Add(d);
+            }
+        }
+
+        var rawIntervals = new List<Interval>(dates.Count);
+        foreach (var date in dates)
+        {
+            if (!windowsByDay.TryGetValue(date.DayOfWeek, out var windows))
+            {
+                continue;
+            }
+
+            foreach (var window in windows)
+            {
+                var winStart = timeZone.AtLeniently(date + window.Start).ToInstant();
+                var winEndDate = window.CrossesMidnight ? date.PlusDays(1) : date;
+                var winEnd = timeZone.AtLeniently(winEndDate + window.End).ToInstant();
+
+                if (winEnd > winStart)
+                {
+                    rawIntervals.Add(new Interval(winStart, winEnd));
+                }
+            }
+        }
+
+        return MergeIntervals(rawIntervals);
+    }
+
+    private static bool OverlapsAny(Interval candidate, IReadOnlyList<Interval> sortedDisjointBusy)
+    {
+        // Binary search for first interval with End > candidate.Start
+        int lo = 0, hi = sortedDisjointBusy.Count - 1;
+        while (lo <= hi)
+        {
+            var mid = lo + ((hi - lo) / 2);
+            var busy = sortedDisjointBusy[mid];
+            if (busy.End <= candidate.Start)
+            {
+                lo = mid + 1;
+            }
+            else if (busy.Start >= candidate.End)
+            {
+                hi = mid - 1;
+            }
+            else
             {
                 return true;
             }
@@ -405,16 +497,22 @@ public sealed class AvailabilityEngine : IAvailabilityEngine
 
     private static bool IsContainedInAny(Interval candidate, IReadOnlyList<Interval> sortedMergedWindows)
     {
-        foreach (var win in sortedMergedWindows)
+        int lo = 0, hi = sortedMergedWindows.Count - 1;
+        while (lo <= hi)
         {
-            if (win.Start > candidate.Start)
+            var mid = lo + ((hi - lo) / 2);
+            var win = sortedMergedWindows[mid];
+            if (win.End < candidate.End)
             {
-                break;
+                lo = mid + 1;
             }
-
-            if (win.Start <= candidate.Start && candidate.End <= win.End)
+            else if (win.Start > candidate.Start)
             {
-                return true;
+                hi = mid - 1;
+            }
+            else
+            {
+                return win.Start <= candidate.Start && candidate.End <= win.End;
             }
         }
 
@@ -427,7 +525,12 @@ public sealed class AvailabilityEngine : IAvailabilityEngine
         Dictionary<IsoDayOfWeek, List<ParsedWorkingWindow>> windowsByDay)
     {
         // Include startDate - 1 so overnight windows that began the previous evening cover early-morning slots
-        var startDate = searchRange.Start.InZone(timeZone).Date.PlusDays(-1);
+        var startDate = searchRange.Start.InZone(timeZone).Date;
+        if (startDate > LocalDate.MinIsoValue)
+        {
+            startDate = startDate.PlusDays(-1);
+        }
+
         var endDate = searchRange.End.InZone(timeZone).Date;
         var rawIntervals = new List<Interval>();
 

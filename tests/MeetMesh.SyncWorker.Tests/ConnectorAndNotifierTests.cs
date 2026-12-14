@@ -2,51 +2,18 @@ using System.Net;
 using System.Text;
 using MeetMesh.Core.Availability;
 using MeetMesh.Core.Entities;
-using MeetMesh.Core.Polls;
+using MeetMesh.Core.Options;
 using MeetMesh.SyncWorker.Connectors;
 using MeetMesh.SyncWorker.Notifications;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using NodaTime;
 using Xunit;
 
-namespace MeetMesh.Core.Tests;
+namespace MeetMesh.SyncWorker.Tests;
 
-public sealed class PollUrlParserAndConnectorTests
+public sealed class ConnectorAndNotifierTests
 {
-    [Theory]
-    [InlineData("https://lettucemeet.com/l/AbC123", PollProvider.LettuceMeet, "AbC123")]
-    [InlineData("https://www.lettucemeet.com/event/my-poll_99/", PollProvider.LettuceMeet, "my-poll_99")]
-    [InlineData("https://datumprikker.nl/p/xyz789", PollProvider.Datumprikker, "xyz789")]
-    [InlineData("https://www.datumprikker.com/afspraak/dinner-2026", PollProvider.Datumprikker, "dinner-2026")]
-    [InlineData("https://timeful.app/e/AbC123", PollProvider.Timeful, "AbC123")]
-    [InlineData("https://www.timeful.app/e/65f1a2b3c4d5e6f7a8b9c0d1/", PollProvider.Timeful, "65f1a2b3c4d5e6f7a8b9c0d1")]
-    [InlineData("https://schej.it/e/legacy_42/responded", PollProvider.Timeful, "legacy_42")]
-    public void TryParse_ValidUrls_ExtractsProviderAndPollId(string url, PollProvider expectedProvider, string expectedId)
-    {
-        var ok = PollUrlParser.TryParse(url, out var parsed, out var error);
-
-        Assert.True(ok, error);
-        Assert.NotNull(parsed);
-        Assert.Equal(expectedProvider, parsed!.Provider);
-        Assert.Equal(expectedId, parsed.ExternalPollId);
-    }
-
-    [Theory]
-    [InlineData("")]
-    [InlineData("not-a-url")]
-    [InlineData("https://example.com/poll/123")]
-    [InlineData("https://lettucemeet.com/")]
-    [InlineData("https://timeful.app/")]
-    [InlineData("https://timeful.app/g/team-group")]
-    [InlineData("https://timeful.app/s/signup-form")]
-    public void TryParse_InvalidOrUnsupportedUrls_ReturnsFalse(string url)
-    {
-        var ok = PollUrlParser.TryParse(url, out var parsed, out var error);
-        Assert.False(ok);
-        Assert.Null(parsed);
-        Assert.False(string.IsNullOrWhiteSpace(error));
-    }
-
     [Theory]
     [InlineData("127.0.0.1", true)]
     [InlineData("10.0.0.5", true)]
@@ -64,6 +31,98 @@ public sealed class PollUrlParserAndConnectorTests
     }
 
     [Fact]
+    public async Task FailureWebhookNotifier_SendTestNotification_RejectsRedirectsAndSanitizesNetworkErrors()
+    {
+        var fixedClock = new FakeClock(Instant.FromUtc(2026, 12, 10, 8, 0));
+        var opts = Options.Create(new MeetMeshOptions { AllowPrivateFailureWebhooks = true });
+
+        using var redirectHttp = new HttpClient(new StubHttpMessageHandler(_ =>
+        {
+            var resp = new HttpResponseMessage(HttpStatusCode.Found);
+            resp.Headers.Location = new Uri("http://169.254.169.254/latest/meta-data");
+            return Task.FromResult(resp);
+        }));
+        var redirectNotifier = new FailureWebhookNotifier(
+            redirectHttp, opts, fixedClock, NullLogger<FailureWebhookNotifier>.Instance);
+
+        var (redirectOk, redirectMsg) = await redirectNotifier.SendTestNotificationAsync(
+            "http://example.test/hook", "alice@meetmesh.local");
+        Assert.False(redirectOk);
+        Assert.Contains("redirect", redirectMsg, StringComparison.OrdinalIgnoreCase);
+
+        using var errorHttp = new HttpClient(new StubHttpMessageHandler(_ =>
+            throw new HttpRequestException("Sensitive internal DNS host db-secret.internal:5432 failed")));
+        var errorNotifier = new FailureWebhookNotifier(
+            errorHttp, opts, fixedClock, NullLogger<FailureWebhookNotifier>.Instance);
+
+        var (errOk, errMsg) = await errorNotifier.SendTestNotificationAsync(
+            "http://example.test/hook", "alice@meetmesh.local");
+        Assert.False(errOk);
+        Assert.DoesNotContain("db-secret.internal", errMsg, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Theory]
+    [InlineData(5, "*/5 * * * *")]
+    [InlineData(30, "*/30 * * * *")]
+    [InlineData(59, "*/59 * * * *")]
+    [InlineData(60, "0 */1 * * *")]
+    [InlineData(120, "0 */2 * * *")]
+    [InlineData(90, "0 */1 * * *")]
+    [InlineData(360, "0 */6 * * *")]
+    public void BuildPeriodicSyncCron_ProducesValidCronForSubHourAndMultiHourIntervals(int minutes, string expected)
+    {
+        Assert.Equal(expected, ServiceCollectionExtensions.BuildPeriodicSyncCron(minutes));
+    }
+
+    [Theory]
+    [InlineData(200, null, null, false)]
+    [InlineData(401, PollSyncStatus.ActionRequired, PollSyncErrorCode.AntiBotChallenge, false)]
+    [InlineData(403, PollSyncStatus.ActionRequired, PollSyncErrorCode.AntiBotChallenge, false)]
+    [InlineData(404, PollSyncStatus.Failed, PollSyncErrorCode.PollNotFound, false)]
+    [InlineData(429, PollSyncStatus.Failed, PollSyncErrorCode.RateLimited, true)]
+    [InlineData(500, PollSyncStatus.Failed, PollSyncErrorCode.NetworkError, true)]
+    [InlineData(503, PollSyncStatus.Failed, PollSyncErrorCode.NetworkError, true)]
+    public void DatumprikkerConnector_ClassifyInitialHttpStatus_MapsStatusCodes(
+        int statusCode,
+        PollSyncStatus? expectedStatus,
+        PollSyncErrorCode? expectedErrorCode,
+        bool expectedTransient)
+    {
+        var result = DatumprikkerConnector.ClassifyInitialHttpStatus(statusCode);
+        if (expectedStatus is null)
+        {
+            Assert.Null(result);
+            return;
+        }
+
+        Assert.NotNull(result);
+        Assert.Equal(expectedStatus, result.Status);
+        Assert.Equal(expectedErrorCode, result.ErrorCode);
+        Assert.Equal(expectedTransient, result.IsTransientFailure);
+    }
+
+    [Theory]
+    [InlineData("https://datumprikker.nl/p/abc", true)]
+    [InlineData("https://cdn.datumprikker.com/app.js", true)]
+    [InlineData("data:image/png;base64,AAAA", true)]
+    [InlineData("blob:https://datumprikker.nl/1234", true)]
+    [InlineData("about:blank", true)]
+    [InlineData("http://datumprikker.nl/p/abc", false)]
+    [InlineData("https://localhost/secret", false)]
+    [InlineData("https://127.0.0.1/secret", false)]
+    [InlineData("https://169.254.169.254/latest/meta-data/", false)]
+    [InlineData("https://10.0.0.1/admin", false)]
+    [InlineData("https://metadata.google.internal/computeMetadata/v1/", false)]
+    [InlineData("https://keycloak.local/realms/meetmesh", false)]
+    [InlineData("https://user:pass@datumprikker.nl/p/abc", false)]
+    public void PlaywrightBrowserPool_IsAllowedBrowserRequestUrl_EnforcesHttpsAndBlocksInternalHosts(
+        string url,
+        bool expectedAllowed)
+    {
+        Assert.Equal(expectedAllowed, PlaywrightBrowserPool.IsAllowedBrowserRequestUrl(url));
+    }
+
+    [Fact]
     public async Task LettuceMeetConnector_QueriesGraphQlEvaluatesBusyAndSubmitsAvailability()
     {
         var fixedClock = new FakeClock(Instant.FromUtc(2026, 12, 10, 8, 0));
@@ -74,7 +133,7 @@ public sealed class PollUrlParserAndConnectorTests
             var body = await req.Content!.ReadAsStringAsync();
             calls.Add(body);
 
-            if (body.Contains("EventQuery"))
+            if (body.Contains("EventQuery", StringComparison.Ordinal))
             {
                 return JsonResponse(
                     """
@@ -144,7 +203,177 @@ public sealed class PollUrlParserAndConnectorTests
         Assert.Equal(4, result.SlotsEvaluated);
         Assert.Equal(3, result.SlotsMarkedAvailable);
         Assert.Equal(2, calls.Count);
-        Assert.Contains("CreatePollResponse", calls[1]);
+        Assert.Contains("CreatePollResponse", calls[1], StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task LettuceMeetConnector_MidnightEndTime_PreservesFinalHalfHourSlot()
+    {
+        var fixedClock = new FakeClock(Instant.FromUtc(2026, 12, 10, 8, 0));
+        var calls = new List<string>();
+
+        var handler = new StubHttpMessageHandler(async req =>
+        {
+            var body = await req.Content!.ReadAsStringAsync();
+            calls.Add(body);
+
+            if (body.Contains("EventQuery", StringComparison.Ordinal))
+            {
+                return JsonResponse(
+                    """
+                    {
+                      "data": {
+                        "event": {
+                          "id": "lm-midnight",
+                          "title": "Late Night Call",
+                          "type": "SPECIFIC_DATES",
+                          "pollStartTime": "23:00:00",
+                          "pollEndTime": "00:00:00",
+                          "timeZone": "UTC",
+                          "pollDates": ["2026-12-14"],
+                          "isScheduled": false,
+                          "pollResponses": []
+                        }
+                      }
+                    }
+                    """);
+            }
+
+            return JsonResponse("""{ "data": { "createPollResponse": { "pollResponse": { "id": "resp-mid" } } } }""");
+        });
+
+        using var http = new HttpClient(handler);
+        var connector = new LettuceMeetConnector(
+            http,
+            new AvailabilityEngine(),
+            fixedClock,
+            NullLogger<LettuceMeetConnector>.Instance);
+
+        var poll = new SyncedPoll
+        {
+            UserId = Guid.NewGuid(),
+            Provider = PollProvider.LettuceMeet,
+            PollUrl = "https://lettucemeet.com/l/lm-midnight",
+            ExternalPollId = "lm-midnight",
+            ParticipantName = "Alice",
+            RespectWorkingHours = false
+        };
+
+        var result = await connector.SyncAsync(new PollSyncContext(
+            poll,
+            new UserSettings { UserId = poll.UserId, TimeZoneId = "UTC", WeeklyWindows = UserSettings.CreateDefaultWindows() },
+            null,
+            (_, _) => Task.FromResult<IReadOnlyList<Interval>>([])));
+
+        Assert.Equal(PollSyncStatus.Synced, result.Status);
+        // 23:00-23:30 and 23:30-00:00 (2 slots)
+        Assert.Equal(2, result.SlotsEvaluated);
+        Assert.Equal(2, result.SlotsMarkedAvailable);
+    }
+
+    [Fact]
+    public async Task LettuceMeetConnector_DeletedExternalResponseId_FallsBackToCreate()
+    {
+        var fixedClock = new FakeClock(Instant.FromUtc(2026, 12, 10, 8, 0));
+        var calls = new List<string>();
+
+        var handler = new StubHttpMessageHandler(async req =>
+        {
+            var body = await req.Content!.ReadAsStringAsync();
+            calls.Add(body);
+
+            if (body.Contains("EventQuery", StringComparison.Ordinal))
+            {
+                return JsonResponse(
+                    """
+                    {
+                      "data": {
+                        "event": {
+                          "id": "lm-recreate",
+                          "title": "Sync",
+                          "type": "SPECIFIC_DATES",
+                          "pollStartTime": "09:00:00",
+                          "pollEndTime": "10:00:00",
+                          "timeZone": "UTC",
+                          "pollDates": ["2026-12-14"],
+                          "isScheduled": false,
+                          "pollResponses": []
+                        }
+                      }
+                    }
+                    """);
+            }
+
+            if (body.Contains("UpdatePollResponse", StringComparison.Ordinal))
+            {
+                return JsonResponse("""{"errors":[{"message":"Poll response not found"}]}""");
+            }
+
+            return JsonResponse("""{"data":{"createPollResponse":{"pollResponse":{"id":"resp-new"}}}}""");
+        });
+
+        using var http = new HttpClient(handler);
+        var connector = new LettuceMeetConnector(
+            http,
+            new AvailabilityEngine(),
+            fixedClock,
+            NullLogger<LettuceMeetConnector>.Instance);
+
+        var poll = new SyncedPoll
+        {
+            UserId = Guid.NewGuid(),
+            Provider = PollProvider.LettuceMeet,
+            PollUrl = "https://lettucemeet.com/l/lm-recreate",
+            ExternalPollId = "lm-recreate",
+            ExternalResponseId = "deleted-resp-id",
+            ParticipantName = "Alice",
+            RespectWorkingHours = true
+        };
+
+        var result = await connector.SyncAsync(new PollSyncContext(
+            poll,
+            new UserSettings { UserId = poll.UserId, TimeZoneId = "UTC", WeeklyWindows = UserSettings.CreateDefaultWindows() },
+            null,
+            (_, _) => Task.FromResult<IReadOnlyList<Interval>>([])));
+
+        Assert.Equal(PollSyncStatus.Synced, result.Status);
+        Assert.Equal("resp-new", result.ExternalResponseId);
+        Assert.Equal(3, calls.Count);
+        Assert.Contains("UpdatePollResponse", calls[1], StringComparison.Ordinal);
+        Assert.Contains("CreatePollResponse", calls[2], StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task LettuceMeetConnector_NonObjectGraphQlErrorItem_DoesNotCrash()
+    {
+        var fixedClock = new FakeClock(Instant.FromUtc(2026, 12, 10, 8, 0));
+        var handler = new StubHttpMessageHandler(_ => Task.FromResult(JsonResponse(
+            """{"errors":["unexpected string error"]}""")));
+
+        using var http = new HttpClient(handler);
+        var connector = new LettuceMeetConnector(
+            http,
+            new AvailabilityEngine(),
+            fixedClock,
+            NullLogger<LettuceMeetConnector>.Instance);
+
+        var poll = new SyncedPoll
+        {
+            UserId = Guid.NewGuid(),
+            Provider = PollProvider.LettuceMeet,
+            PollUrl = "https://lettucemeet.com/l/lm-str-err",
+            ExternalPollId = "lm-str-err",
+            ParticipantName = "Alice"
+        };
+
+        var result = await connector.SyncAsync(new PollSyncContext(
+            poll,
+            new UserSettings { UserId = poll.UserId },
+            null,
+            (_, _) => Task.FromResult<IReadOnlyList<Interval>>([])));
+
+        Assert.Equal(PollSyncStatus.Failed, result.Status);
+        Assert.Contains("unexpected string error", result.ErrorMessage, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -201,7 +430,7 @@ public sealed class PollUrlParserAndConnectorTests
             var body = await req.Content!.ReadAsStringAsync();
             calls.Add(body);
 
-            if (body.Contains("EventQuery"))
+            if (body.Contains("EventQuery", StringComparison.Ordinal))
             {
                 return JsonResponse(
                     """
@@ -273,8 +502,8 @@ public sealed class PollUrlParserAndConnectorTests
         Assert.Equal("4242", result.ExternalResponseId);
         Assert.Equal(3, result.SlotsEvaluated);
         Assert.Equal(3, result.SlotsMarkedAvailable);
-        Assert.Contains("UpdatePollResponse", calls[1]);
-        Assert.DoesNotContain("\"eventId\"", calls[1]);
+        Assert.Contains("UpdatePollResponse", calls[1], StringComparison.Ordinal);
+        Assert.DoesNotContain("\"eventId\"", calls[1], StringComparison.Ordinal);
     }
 
     [Fact]
@@ -418,11 +647,6 @@ public sealed class PollUrlParserAndConnectorTests
             WeeklyWindows = UserSettings.CreateDefaultWindows()
         };
 
-        // Busy 09:30-10:00 UTC with 15m buffers expands to 09:15-10:15 UTC:
-        // 09:00-09:30 -> BufferConflict -> ifNeeded
-        // 09:30-10:00 -> BusyConflict -> omitted
-        // 10:00-10:30 -> BufferConflict -> ifNeeded
-        // 10:30-11:00 -> Available -> availability
         var busy = new[]
         {
             new Interval(Instant.FromUtc(2026, 12, 14, 9, 30), Instant.FromUtc(2026, 12, 14, 10, 0))
@@ -577,7 +801,6 @@ public sealed class PollUrlParserAndConnectorTests
             RespectWorkingHours = true
         };
 
-        // Custom working hours 08:00-16:00 UTC Mon-Fri (Saturday 2026-12-19 disabled)
         var windows = UserSettings.CreateDefaultWindows();
         foreach (var w in windows.Where(w => w.Enabled))
         {
@@ -594,7 +817,6 @@ public sealed class PollUrlParserAndConnectorTests
             WeeklyWindows = windows
         };
 
-        // Busy on Monday 2026-12-14 11:00-12:00 UTC -> Monday blocked, Tuesday free, Saturday outside working hours
         var busy = new[]
         {
             new Interval(Instant.FromUtc(2026, 12, 14, 11, 0), Instant.FromUtc(2026, 12, 14, 12, 0))
@@ -616,10 +838,11 @@ public sealed class PollUrlParserAndConnectorTests
     }
 
     [Fact]
-    public async Task TimefulConnector_GuestRename_CallsRenameUserBeforeSubmittingResponse()
+    public async Task TimefulConnector_GuestRename_CallsRenameUserAndPersistsIdBeforeSubmittingResponse()
     {
         var fixedClock = new FakeClock(Instant.FromUtc(2026, 12, 10, 8, 0));
         var calls = new List<(string Url, string? Body)>();
+        var persistedIds = new List<string>();
 
         var handler = new StubHttpMessageHandler(async req =>
         {
@@ -675,15 +898,105 @@ public sealed class PollUrlParserAndConnectorTests
             poll,
             settings,
             null,
-            (_, _) => Task.FromResult<IReadOnlyList<Interval>>([])));
+            (_, _) => Task.FromResult<IReadOnlyList<Interval>>([]),
+            PersistExternalResponseIdAsync: (id, _) =>
+            {
+                persistedIds.Add(id);
+                return Task.CompletedTask;
+            }));
 
         Assert.Equal(PollSyncStatus.Synced, result.Status);
         Assert.Equal("guest:Alice New", result.ExternalResponseId);
+        Assert.Equal(["guest:Alice New"], persistedIds);
         Assert.Equal(3, calls.Count);
         Assert.Equal("https://timeful.app/api/events/tf-rename/rename-user", calls[1].Url);
-        Assert.Contains("\"oldName\":\"Alice Old\"", calls[1].Body);
-        Assert.Contains("\"newName\":\"Alice New\"", calls[1].Body);
+        Assert.Contains("\"oldName\":\"Alice Old\"", calls[1].Body, StringComparison.Ordinal);
+        Assert.Contains("\"newName\":\"Alice New\"", calls[1].Body, StringComparison.Ordinal);
         Assert.Equal("https://timeful.app/api/events/tf-rename/response", calls[2].Url);
+    }
+
+    [Fact]
+    public async Task TimefulConnector_SessionCookieWithControlChars_ReturnsActionRequired()
+    {
+        var fixedClock = new FakeClock(Instant.FromUtc(2026, 12, 10, 8, 0));
+        var handler = new StubHttpMessageHandler(_ => throw new InvalidOperationException("HTTP should not be called"));
+
+        using var http = new HttpClient(handler);
+        var connector = new TimefulConnector(
+            http,
+            new AvailabilityEngine(),
+            fixedClock,
+            NullLogger<TimefulConnector>.Instance);
+
+        var poll = new SyncedPoll
+        {
+            UserId = Guid.NewGuid(),
+            Provider = PollProvider.Timeful,
+            PollUrl = "https://timeful.app/e/tf-ctrl",
+            ExternalPollId = "tf-ctrl",
+            ParticipantName = "Alice"
+        };
+
+        var result = await connector.SyncAsync(new PollSyncContext(
+            poll,
+            new UserSettings { UserId = poll.UserId },
+            "abc\r\nX-Injected: evil",
+            (_, _) => Task.FromResult<IReadOnlyList<Interval>>([])));
+
+        Assert.Equal(PollSyncStatus.ActionRequired, result.Status);
+        Assert.Equal(PollSyncErrorCode.AuthRequired, result.ErrorCode);
+    }
+
+    [Fact]
+    public async Task TimefulConnector_ExcessiveDuration_IsClampedToMaxCandidateSlots()
+    {
+        var fixedClock = new FakeClock(Instant.FromUtc(2026, 12, 10, 8, 0));
+        var handler = new StubHttpMessageHandler(req =>
+        {
+            if (req.Method == HttpMethod.Get)
+            {
+                return Task.FromResult(JsonResponse(
+                    """
+                    {
+                      "_id": "tf-huge",
+                      "name": "Huge Window",
+                      "type": "specific_dates",
+                      "duration": 999999,
+                      "timeIncrement": 15,
+                      "dates": ["2026-12-14T00:00:00Z"]
+                    }
+                    """));
+            }
+
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK));
+        });
+
+        using var http = new HttpClient(handler);
+        var connector = new TimefulConnector(
+            http,
+            new AvailabilityEngine(),
+            fixedClock,
+            NullLogger<TimefulConnector>.Instance);
+
+        var poll = new SyncedPoll
+        {
+            UserId = Guid.NewGuid(),
+            Provider = PollProvider.Timeful,
+            PollUrl = "https://timeful.app/e/tf-huge",
+            ExternalPollId = "tf-huge",
+            ParticipantName = "Alice",
+            RespectWorkingHours = false
+        };
+
+        var result = await connector.SyncAsync(new PollSyncContext(
+            poll,
+            new UserSettings { UserId = poll.UserId, TimeZoneId = "UTC", WeeklyWindows = UserSettings.CreateDefaultWindows() },
+            null,
+            (_, _) => Task.FromResult<IReadOnlyList<Interval>>([])));
+
+        Assert.Equal(PollSyncStatus.Synced, result.Status);
+        // Duration clamped to 24h at 15m increments = 96 slots (not millions)
+        Assert.Equal(96, result.SlotsEvaluated);
     }
 
     [Fact]
@@ -709,7 +1022,7 @@ public sealed class PollUrlParserAndConnectorTests
                     """));
             }
 
-            if (req.RequestUri!.AbsolutePath.EndsWith("/rename-user"))
+            if (req.RequestUri!.AbsolutePath.EndsWith("/rename-user", StringComparison.Ordinal))
             {
                 return Task.FromResult(JsonResponse(
                     """{"error":"A guest with this name already exists for this event"}""",
@@ -1013,7 +1326,6 @@ public sealed class PollUrlParserAndConnectorTests
             ]
         };
 
-        // Morning window busy (10:00-11:00), evening window completely free -> Friday should be Available
         var busy = new[]
         {
             new Interval(Instant.FromUtc(2026, 12, 18, 10, 0), Instant.FromUtc(2026, 12, 18, 11, 0))
@@ -1031,8 +1343,8 @@ public sealed class PollUrlParserAndConnectorTests
         Assert.Equal(1, result.SlotsEvaluated);
         Assert.Equal(1, result.SlotsMarkedAvailable);
         Assert.Equal("guest:Ruben Party", result.ExternalResponseId);
-        Assert.Contains("2026-12-18T00:00:00Z", postedBody!);
-        Assert.Contains("\"name\":\"Ruben Party\"", postedBody!);
+        Assert.Contains("2026-12-18T00:00:00Z", postedBody!, StringComparison.Ordinal);
+        Assert.Contains("\"name\":\"Ruben Party\"", postedBody!, StringComparison.Ordinal);
     }
 
     private static HttpResponseMessage JsonResponse(string json, HttpStatusCode code = HttpStatusCode.OK) =>
