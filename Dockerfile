@@ -23,6 +23,12 @@ RUN dotnet build src/MeetMesh.Api/MeetMesh.Api.csproj \
 FROM node:24-alpine AS web-build
 WORKDIR /src/web
 
+ARG APP_VERSION=0.0.0-dev
+ARG GIT_SHA=dev
+
+ENV VITE_APP_VERSION=${APP_VERSION}
+ENV VITE_APP_COMMIT=${GIT_SHA}
+
 COPY src/MeetMesh.Web/package.json src/MeetMesh.Web/package-lock.json ./
 RUN npm ci
 
@@ -35,17 +41,37 @@ RUN OPENAPI_SPEC_PATH=/src/openapi/v1.json npm run generate:types && npm run bui
 FROM dotnet-openapi AS dotnet-build
 WORKDIR /src
 
+ARG APP_VERSION=0.0.0-dev
+ARG GIT_SHA=dev
+ARG BUILD_DATE=unknown
+
 COPY --from=web-build /src/web/dist/ src/MeetMesh.Api/wwwroot/
 
 RUN dotnet publish src/MeetMesh.Api/MeetMesh.Api.csproj \
     -c Release \
     -o /app/publish \
-    --no-restore
+    --no-restore \
+    -p:Version=${APP_VERSION} \
+    -p:InformationalVersion=${APP_VERSION}+${GIT_SHA} \
+    -p:IncludeSourceRevisionInInformationalVersion=false \
+    -p:BuildDate=${BUILD_DATE}
 
 # Stage 4: Single-container Playwright + .NET runtime (API + Hangfire + SPA)
 # Pinned to match Microsoft.Playwright 1.65.2 in Directory.Packages.props
 FROM mcr.microsoft.com/playwright/dotnet:v1.65.2-noble AS runtime
 WORKDIR /app
+
+ARG APP_VERSION=0.0.0-dev
+ARG GIT_SHA=dev
+ARG BUILD_DATE=unknown
+
+LABEL org.opencontainers.image.title="MeetMesh" \
+      org.opencontainers.image.description="Multi-user calendar and scheduling poll auto-sync platform" \
+      org.opencontainers.image.source="https://github.com/RubenBroere/meet-mesh" \
+      org.opencontainers.image.url="https://github.com/RubenBroere/meet-mesh" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.revision="${GIT_SHA}" \
+      org.opencontainers.image.created="${BUILD_DATE}"
 
 # Install curl for healthcheck and strip unused Firefox/WebKit browsers (MeetMesh uses Chromium only)
 RUN apt-get update && apt-get install -y --no-install-recommends curl \

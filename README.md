@@ -49,4 +49,5 @@ See [Local Development & Codegen](docs/local-development.md) for Dev Container s
 | [Authentication & Calendar Setup](docs/authentication-and-google-setup.md) | Keycloak OIDC, Hangfire RBAC, Google Calendar OAuth & webhooks, and subscribed `.ics` URL calendars. |
 | [Poll Connectors & Groups](docs/poll-connectors.md) | LettuceMeet, Datumprikker, and Timeful sync behavior, poll groups, auto-archiving, and failure alerts. |
 | [API Reference & Conventions](docs/api-reference.md) | Cookie auth, CSRF headers, rate limits, RFC 7807 errors, webhooks, and live dev-only OpenAPI/Scalar docs. |
-| [Production Deployment](docs/deployment.md) | Multi-stage Docker image, reverse-proxy headers, environment variables, failure webhooks, and hosting tips. |
+| [Production Deployment](docs/deployment.md) | Multi-stage Docker image, JSON `/health` contract, reverse-proxy headers, environment variables, failure webhooks, and hosting tips. |
+| [Release, Version Control & CI/CD](docs/release-and-cicd.md) | SemVer tag releases, GHCR image publishing, GitHub Environment setup, SSH server bootstrap, automated backups, and rollbacks. |

@@ -5,15 +5,18 @@ using System.Threading.RateLimiting;
 using Hangfire;
 using MeetMesh.Api.Auth;
 using MeetMesh.Api.Endpoints;
+using MeetMesh.Api.Health;
 using MeetMesh.Api.OpenApi;
 using MeetMesh.Core;
 using MeetMesh.Core.Data;
 using MeetMesh.Core.Options;
 using MeetMesh.SyncWorker;
 using Microsoft.AspNetCore.Diagnostics;
+using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Options;
 using NodaTime;
 using NodaTime.Serialization.SystemTextJson;
@@ -199,10 +202,29 @@ if (string.IsNullOrWhiteSpace(connectionString))
     throw new InvalidOperationException("ConnectionStrings:DefaultConnection is required.");
 }
 
+var buildInfo = AppBuildInfo.FromAssembly(typeof(Program).Assembly);
+builder.Services.AddSingleton(buildInfo);
+
+builder.Services.AddHttpClient(KeycloakHealthCheck.HttpClientName, client =>
+{
+    client.Timeout = TimeSpan.FromSeconds(5);
+});
+
 builder.Services.AddHealthChecks()
-    .AddNpgSql(connectionString, name: "postgresql");
+    .AddNpgSql(connectionString, name: "postgresql")
+    .AddCheck<HangfireHealthCheck>("hangfire")
+    .AddCheck<KeycloakHealthCheck>("keycloak", failureStatus: HealthStatus.Degraded);
 
 var app = builder.Build();
+
+if (!isOpenApiBuildGen)
+{
+    app.Logger.LogInformation(
+        "Starting MeetMesh {Version} (commit {Commit}, built {BuildDate})",
+        buildInfo.Version,
+        buildInfo.Commit,
+        buildInfo.BuildDate);
+}
 
 if (!isDevOrTest && string.IsNullOrWhiteSpace(meetMeshConfig.DataProtectionMasterKey))
 {
@@ -288,7 +310,11 @@ if (app.Environment.IsDevelopment() || isOpenApiBuildGen)
     app.MapMeetMeshDevApiDocs(includeScalarUi: app.Environment.IsDevelopment());
 }
 
-app.MapHealthChecks("/health").AllowAnonymous();
+app.MapHealthChecks("/health", new HealthCheckOptions
+{
+    ResponseWriter = (httpContext, report) =>
+        HealthResponseWriter.WriteJsonResponseAsync(httpContext, report, buildInfo)
+}).AllowAnonymous();
 app.MapAuthEndpoints();
 app.MapCalendarEndpoints();
 app.MapWebhookEndpoints();

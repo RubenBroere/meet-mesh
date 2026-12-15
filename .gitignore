@@ -19,6 +19,10 @@ src/MeetMesh.Web/src/generated/
 
 # Environment & Secrets
 .env
+.release.env
+.current-release
+.previous-release
+backups/
 appsettings.Local.json
 appsettings.Development.Local.json
 

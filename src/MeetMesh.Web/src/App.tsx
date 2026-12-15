@@ -34,6 +34,7 @@ import { useGetPollGroups } from './generated/endpoints/poll-groups/poll-groups'
 import { useGetPolls, useRetrySyncPoll } from './generated/endpoints/polls/polls';
 import { useGetSettings } from './generated/endpoints/settings/settings';
 import type { SyncedPollDto } from './types';
+import { getAppVersionDisplay } from './utils/appVersion';
 
 type Tab = 'calendar' | 'polls' | 'groups' | 'settings';
 
@@ -51,6 +52,7 @@ function mapOAuthErrorCode(rawCode: string): string {
 }
 
 export function App() {
+  const appVersion = getAppVersionDisplay();
   const queryClient = useQueryClient();
   const [sessionExpiredNotice, setSessionExpiredNotice] = useState(false);
   const [activeTab, setActiveTab] = useState<Tab>('calendar');
@@ -268,6 +270,14 @@ export function App() {
             Sign in
           </a>
         </div>
+        <p
+          className="mt-5 text-xs text-slate-500"
+          title={appVersion.title}
+          data-testid="app-version"
+        >
+          MeetMesh {appVersion.label}
+          {appVersion.commit ? ` · ${appVersion.commit}` : ''}
+        </p>
       </div>
     );
   }
@@ -303,7 +313,7 @@ export function App() {
   ];
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100">
+    <div className="flex min-h-screen flex-col bg-slate-950 text-slate-100">
       <a
         href="#main-content"
         className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-lg focus:bg-indigo-600 focus:px-3 focus:py-2 focus:text-sm focus:font-medium focus:text-white"
@@ -437,7 +447,7 @@ export function App() {
         </nav>
       </header>
 
-      <main id="main-content" className="mx-auto max-w-6xl space-y-5 px-4 py-5 sm:px-6">
+      <main id="main-content" className="mx-auto w-full max-w-6xl flex-1 space-y-5 px-4 py-5 sm:px-6">
         {visibleError && (
           <div
             role="alert"
@@ -550,6 +560,19 @@ export function App() {
           )}
         </div>
       </main>
+
+      <footer className="border-t border-slate-900/80 py-3">
+        <div className="mx-auto flex max-w-6xl items-center justify-end px-4 sm:px-6">
+          <span
+            className="text-xs text-slate-500"
+            title={appVersion.title}
+            data-testid="app-version"
+          >
+            MeetMesh {appVersion.label}
+            {appVersion.commit ? ` · ${appVersion.commit}` : ''}
+          </span>
+        </div>
+      </footer>
 
       <CalendarSourcesDrawer
         open={sourcesDrawerOpen}

@@ -1,0 +1,206 @@
+name: Deploy (Reusable)
+
+on:
+  workflow_call:
+    inputs:
+      image_tag:
+        description: GHCR image tag to deploy (e.g. 1.0.0 or sha-d7d67d4)
+        required: true
+        type: string
+      expected_version:
+        description: Optional SemVer version to assert against /health JSON
+        required: false
+        default: ""
+        type: string
+      environment:
+        description: Target GitHub Environment
+        required: false
+        default: production
+        type: string
+      reason:
+        description: Audit reason recorded in the deployment summary
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  deploy:
+    name: Deploy to ${{ inputs.environment }}
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    concurrency:
+      group: deploy-${{ inputs.environment }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Validate inputs & environment secrets
+        id: config
+        env:
+          RAW_TAG: ${{ inputs.image_tag }}
+          RAW_EXPECTED_VERSION: ${{ inputs.expected_version }}
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+          SSH_PORT: ${{ secrets.SSH_PORT }}
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
+          DEPLOY_PATH: ${{ secrets.DEPLOY_PATH }}
+        run: |
+          set -Eeuo pipefail
+
+          # Normalize vX.Y.Z to X.Y.Z for operator convenience during manual rollbacks
+          tag="${RAW_TAG}"
+          if [[ "${tag}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            tag="${tag#v}"
+          fi
+
+          if [[ ! "${tag}" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$ ]]; then
+            echo "::error::Invalid image_tag '${RAW_TAG}'."
+            exit 1
+          fi
+
+          expected_version="${RAW_EXPECTED_VERSION}"
+          if [[ -z "${expected_version}" && "${tag}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            expected_version="${tag}"
+          fi
+
+          if [[ -n "${expected_version}" && ! "${expected_version}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Invalid expected_version '${expected_version}'."
+            exit 1
+          fi
+
+          for required_var in SSH_HOST SSH_USER SSH_PRIVATE_KEY SSH_KNOWN_HOSTS DEPLOY_PATH; do
+            if [[ -z "${!required_var:-}" ]]; then
+              echo "::error::Missing required GitHub Environment secret '${required_var}'."
+              exit 1
+            fi
+          done
+
+          if [[ ! "${DEPLOY_PATH}" =~ ^/[A-Za-z0-9._/-]+$ ]]; then
+            echo "::error::DEPLOY_PATH must be an absolute path containing only [A-Za-z0-9._/-]."
+            exit 1
+          fi
+
+          port="${SSH_PORT:-22}"
+          if [[ ! "${port}" =~ ^[0-9]+$ ]]; then
+            echo "::error::SSH_PORT must be numeric."
+            exit 1
+          fi
+
+          image_name="$(printf 'ghcr.io/%s' "${GITHUB_REPOSITORY}" | tr '[:upper:]' '[:lower:]')"
+
+          {
+            echo "image_name=${image_name}"
+            echo "image_tag=${tag}"
+            echo "expected_version=${expected_version}"
+            echo "ssh_port=${port}"
+          } >> "${GITHUB_OUTPUT}"
+
+      - name: Log in to GHCR & verify target image exists
+        id: verify_image
+        env:
+          GHCR_USER: ${{ secrets.GHCR_USERNAME || github.actor }}
+          GHCR_TOKEN: ${{ secrets.GHCR_READ_TOKEN || github.token }}
+          IMAGE_REF: ${{ steps.config.outputs.image_name }}:${{ steps.config.outputs.image_tag }}
+        run: |
+          set -Eeuo pipefail
+          printf '%s' "${GHCR_TOKEN}" | docker login ghcr.io --username "${GHCR_USER}" --password-stdin
+          manifest="$(docker buildx imagetools inspect "${IMAGE_REF}")"
+          echo "${manifest}"
+          digest="$(printf '%s\n' "${manifest}" | awk '/^Digest:/ {print $2; exit}')"
+          echo "digest=${digest}" >> "${GITHUB_OUTPUT}"
+
+      - name: Configure SSH client
+        id: ssh
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
+        run: |
+          set -Eeuo pipefail
+          ssh_dir="$(mktemp -d)"
+          chmod 700 "${ssh_dir}"
+
+          umask 077
+          printf '%s\n' "${SSH_PRIVATE_KEY}" > "${ssh_dir}/id_deploy"
+          printf '%s\n' "${SSH_KNOWN_HOSTS}" > "${ssh_dir}/known_hosts"
+          chmod 600 "${ssh_dir}/id_deploy" "${ssh_dir}/known_hosts"
+
+          echo "dir=${ssh_dir}" >> "${GITHUB_OUTPUT}"
+
+      - name: Sync deployment files & execute remote deployment
+        env:
+          SSH_DIR: ${{ steps.ssh.outputs.dir }}
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+          SSH_PORT: ${{ steps.config.outputs.ssh_port }}
+          DEPLOY_PATH: ${{ secrets.DEPLOY_PATH }}
+          IMAGE_NAME: ${{ steps.config.outputs.image_name }}
+          IMAGE_TAG: ${{ steps.config.outputs.image_tag }}
+          EXPECTED_VERSION: ${{ steps.config.outputs.expected_version }}
+          GHCR_USER: ${{ secrets.GHCR_USERNAME || github.actor }}
+          GHCR_TOKEN: ${{ secrets.GHCR_READ_TOKEN || github.token }}
+        run: |
+          set -Eeuo pipefail
+
+          SSH_OPTS=(
+            -i "${SSH_DIR}/id_deploy"
+            -p "${SSH_PORT}"
+            -o BatchMode=yes
+            -o ConnectTimeout=15
+            -o StrictHostKeyChecking=yes
+            -o UserKnownHostsFile="${SSH_DIR}/known_hosts"
+          )
+
+          echo "Syncing docker-compose.prod.yml and deploy scripts to ${DEPLOY_PATH}..."
+          tar -czf - docker-compose.prod.yml deploy/backup-db.sh deploy/deploy.sh deploy/rollback.sh \
+            | ssh "${SSH_OPTS[@]}" "${SSH_USER}@${SSH_HOST}" \
+              "mkdir -p -- '${DEPLOY_PATH}' && tar -xzf - -C '${DEPLOY_PATH}' && chmod 755 '${DEPLOY_PATH}/deploy/'*.sh"
+
+          REMOTE_CMD="'${DEPLOY_PATH}/deploy/deploy.sh' --dir '${DEPLOY_PATH}' --image '${IMAGE_NAME}' --tag '${IMAGE_TAG}' --ghcr-user '${GHCR_USER}' --ghcr-token-stdin"
+          if [[ -n "${EXPECTED_VERSION}" ]]; then
+            REMOTE_CMD="${REMOTE_CMD} --expected-version '${EXPECTED_VERSION}'"
+          fi
+
+          echo "Executing remote deploy.sh for ${IMAGE_NAME}:${IMAGE_TAG}..."
+          printf '%s\n' "${GHCR_TOKEN}" \
+            | ssh "${SSH_OPTS[@]}" "${SSH_USER}@${SSH_HOST}" "${REMOTE_CMD}"
+
+      - name: Clean up SSH key & GHCR session
+        if: always()
+        env:
+          SSH_DIR: ${{ steps.ssh.outputs.dir }}
+        run: |
+          if [[ -n "${SSH_DIR}" && -d "${SSH_DIR}" ]]; then
+            rm -rf "${SSH_DIR}"
+          fi
+          docker logout ghcr.io >/dev/null 2>&1 || true
+
+      - name: Write deployment summary
+        if: always()
+        env:
+          ENV_NAME: ${{ inputs.environment }}
+          IMAGE_REF: ${{ steps.config.outputs.image_name }}:${{ steps.config.outputs.image_tag }}
+          DIGEST: ${{ steps.verify_image.outputs.digest }}
+          REASON: ${{ inputs.reason }}
+          STATUS: ${{ job.status }}
+        run: |
+          {
+            echo "## MeetMesh Deployment Summary"
+            echo ""
+            echo "| Field | Value |"
+            echo "| --- | --- |"
+            echo "| **Status** | \`${STATUS}\` |"
+            echo "| **Environment** | \`${ENV_NAME}\` |"
+            echo "| **Image** | \`${IMAGE_REF}\` |"
+            if [[ -n "${DIGEST}" ]]; then
+              echo "| **Digest** | \`${DIGEST}\` |"
+            fi
+            echo "| **Actor** | @${GITHUB_ACTOR} |"
+            if [[ -n "${REASON}" ]]; then
+              echo "| **Reason** | ${REASON} |"
+            fi
+          } >> "${GITHUB_STEP_SUMMARY}"

@@ -1,5 +1,8 @@
+using System.Net;
 using System.Security.Claims;
+using System.Text;
 using System.Text.Encodings.Web;
+using MeetMesh.Api.Health;
 using MeetMesh.Core.Availability;
 using MeetMesh.Core.Entities;
 using MeetMesh.SyncWorker.Connectors;
@@ -81,6 +84,13 @@ public sealed class MeetMeshWebApplicationFactory : WebApplicationFactory<Progra
                 PollProvider.Timeful,
                 sp.GetRequiredService<IAvailabilityEngine>(),
                 sp.GetRequiredService<IClock>()));
+
+            services.AddHttpClient(KeycloakHealthCheck.HttpClientName)
+                .ConfigurePrimaryHttpMessageHandler(() => new StubHttpMessageHandler(
+                    _ => new HttpResponseMessage(HttpStatusCode.OK)
+                    {
+                        Content = new StringContent("""{"issuer":"http://localhost:8081/realms/meet-mesh"}""", Encoding.UTF8, "application/json")
+                    }));
         });
     }
 
@@ -140,6 +150,15 @@ public sealed class TestAuthHandler(
         var ticket = new AuthenticationTicket(principal, SchemeName);
         return Task.FromResult(AuthenticateResult.Success(ticket));
     }
+}
+
+public sealed class StubHttpMessageHandler(
+    Func<HttpRequestMessage, HttpResponseMessage> responder) : HttpMessageHandler
+{
+    protected override Task<HttpResponseMessage> SendAsync(
+        HttpRequestMessage request,
+        CancellationToken cancellationToken) =>
+        Task.FromResult(responder(request));
 }
 
 file sealed class TestPollConnector(

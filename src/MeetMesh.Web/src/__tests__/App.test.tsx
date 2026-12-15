@@ -3,6 +3,7 @@ import { render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../App';
 import { createQueryClient } from '../api/queryClient';
+import { formatAppVersionDisplay } from '../utils/appVersion';
 
 function mockWorkspaceFetch() {
   return vi.spyOn(globalThis, 'fetch').mockImplementation((input) => {
@@ -113,5 +114,20 @@ describe('App navigation and de-jargoned UI', () => {
     expect(screen.queryByText(/booking links/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/hangfire/i)).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: /sync queue/i })).toBeInTheDocument();
+    expect(screen.getByTestId('app-version')).toHaveTextContent(/MeetMesh /i);
+  });
+
+  it('formats release and dev version labels cleanly', () => {
+    expect(formatAppVersionDisplay('1.2.3', 'd7d67d4abcdef')).toEqual({
+      label: 'v1.2.3',
+      commit: 'd7d67d4',
+      title: 'MeetMesh v1.2.3 (d7d67d4)',
+    });
+
+    expect(formatAppVersionDisplay('0.0.0-dev', 'dev')).toEqual({
+      label: 'dev',
+      commit: null,
+      title: 'MeetMesh dev',
+    });
   });
 });

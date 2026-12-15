@@ -4,14 +4,17 @@ name: meet-mesh
 
 services:
   app:
-    build:
-      context: .
-      dockerfile: Dockerfile
+    image: ${MEETMESH_IMAGE:-ghcr.io/rubenbroere/meet-mesh}:${MEETMESH_TAG:-latest}
     restart: unless-stopped
     shm_size: "512mb"
     security_opt:
       - no-new-privileges:true
     mem_limit: 1536m
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
     ports:
       - "127.0.0.1:8080:8080"
     depends_on:
@@ -42,6 +45,11 @@ services:
     security_opt:
       - no-new-privileges:true
     mem_limit: 512m
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-meet_mesh}
       POSTGRES_USER: ${POSTGRES_USER:-meet_mesh}

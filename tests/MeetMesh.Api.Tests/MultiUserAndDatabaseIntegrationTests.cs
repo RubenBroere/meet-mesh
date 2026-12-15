@@ -5,6 +5,7 @@ using System.Text;
 using System.Text.Json;
 using Hangfire.Logging;
 using MeetMesh.Api.Auth;
+using MeetMesh.Api.Health;
 using MeetMesh.Core.Data;
 using MeetMesh.Core.Entities;
 using MeetMesh.Core.Security;
@@ -33,8 +34,64 @@ public sealed class MultiUserAndDatabaseIntegrationTests(MeetMeshWebApplicationF
         var response = await client.GetAsync("/health");
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        var text = await response.Content.ReadAsStringAsync();
-        Assert.Equal("Healthy", text);
+        Assert.Equal("application/json", response.Content.Headers.ContentType?.MediaType);
+        Assert.True(response.Headers.CacheControl?.NoStore);
+
+        using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        var root = doc.RootElement;
+
+        Assert.Equal("Healthy", root.GetProperty("status").GetString());
+        Assert.False(string.IsNullOrWhiteSpace(root.GetProperty("version").GetString()));
+        Assert.False(string.IsNullOrWhiteSpace(root.GetProperty("commit").GetString()));
+        Assert.False(string.IsNullOrWhiteSpace(root.GetProperty("buildDate").GetString()));
+        Assert.True(root.TryGetProperty("timestamp", out _));
+        Assert.True(root.GetProperty("totalDurationMs").GetDouble() >= 0);
+
+        var checks = root.GetProperty("checks");
+        Assert.Equal("Healthy", checks.GetProperty("postgresql").GetProperty("status").GetString());
+        Assert.Equal("Healthy", checks.GetProperty("hangfire").GetProperty("status").GetString());
+        Assert.Equal("Healthy", checks.GetProperty("keycloak").GetProperty("status").GetString());
+    }
+
+    [Fact]
+    public async Task HealthEndpoint_ReturnsDegradedWithBuildMetadata_WhenKeycloakDiscoveryIsUnreachable()
+    {
+        try
+        {
+            using var degradedFactory = factory.WithWebHostBuilder(builder =>
+            {
+                builder.ConfigureServices(services =>
+                {
+                    services.AddHttpClient(KeycloakHealthCheck.HttpClientName)
+                        .ConfigurePrimaryHttpMessageHandler(() => new StubHttpMessageHandler(
+                            _ => throw new HttpRequestException("Simulated refusal from internal host 10.0.0.99")));
+                });
+            });
+
+            using var client = degradedFactory.CreateClient();
+            var response = await client.GetAsync("/health");
+
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            var body = await response.Content.ReadAsStringAsync();
+            Assert.DoesNotContain("10.0.0.99", body, StringComparison.Ordinal);
+
+            using var doc = JsonDocument.Parse(body);
+            var root = doc.RootElement;
+
+            Assert.Equal("Degraded", root.GetProperty("status").GetString());
+            Assert.False(string.IsNullOrWhiteSpace(root.GetProperty("version").GetString()));
+            Assert.False(string.IsNullOrWhiteSpace(root.GetProperty("commit").GetString()));
+
+            var checks = root.GetProperty("checks");
+            Assert.Equal("Healthy", checks.GetProperty("postgresql").GetProperty("status").GetString());
+            Assert.Equal("Healthy", checks.GetProperty("hangfire").GetProperty("status").GetString());
+            Assert.Equal("Degraded", checks.GetProperty("keycloak").GetProperty("status").GetString());
+            Assert.Equal("OIDC discovery unreachable", checks.GetProperty("keycloak").GetProperty("description").GetString());
+        }
+        finally
+        {
+            LogProvider.SetCurrentLogProvider(null);
+        }
     }
 
     [Fact]

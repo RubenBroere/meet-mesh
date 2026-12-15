@@ -8,23 +8,63 @@ MeetMesh builds into a single Linux container (`Dockerfile`) that bundles:
 
 ---
 
-## Building the Production Image
+## Building & Pulling the Production Image
+
+### Pulling a Published Release (Recommended)
+Tagged releases (`vX.Y.Z`) are built automatically by GitHub Actions and published to GitHub Container Registry:
 
 ```bash
-docker build -t meet-mesh:latest .
+docker pull ghcr.io/rubenbroere/meet-mesh:1.0.0
+```
+
+See [Release, Version Control & CI/CD Runbook](release-and-cicd.md) for the full GitHub Actions SSH deployment, pre-deploy PostgreSQL backup, and rollback pipeline.
+
+### Building Locally from Source
+```bash
+docker build \
+  --build-arg APP_VERSION=1.0.0 \
+  --build-arg GIT_SHA="$(git rev-parse HEAD)" \
+  --build-arg BUILD_DATE="$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+  -t meet-mesh:latest .
 ```
 
 The container listens on port **`8080`** (`ASPNETCORE_URLS=http://+:8080`) and includes a built-in Docker `HEALTHCHECK` polling `GET http://localhost:8080/health`.
+
+### Health & Version Endpoint (`GET /health`)
+`GET /health` returns a `Cache-Control: no-store` JSON payload containing build metadata (`version`, `commit`, `buildDate`) alongside integration checks (`postgresql`, `hangfire`, and `keycloak`):
+
+```json
+{
+  "status": "Healthy",
+  "version": "1.0.0",
+  "commit": "d7d67d4",
+  "buildDate": "2026-12-15T15:00:00Z",
+  "timestamp": "2026-12-15T15:30:00Z",
+  "totalDurationMs": 12.4,
+  "checks": {
+    "postgresql": { "status": "Healthy", "durationMs": 2.9 },
+    "hangfire": { "status": "Healthy", "durationMs": 2.1 },
+    "keycloak": { "status": "Healthy", "durationMs": 7.2 }
+  }
+}
+```
+
+- Returns HTTP **`200`** for `Healthy` or `Degraded` (e.g., if external Keycloak OIDC discovery is temporarily unreachable, so container orchestrators do not kill MeetMesh during a Keycloak restart).
+- Returns HTTP **`503`** for `Unhealthy` (PostgreSQL or Hangfire storage unavailable).
 
 ---
 
 ## Docker Compose: Local Dev vs Production
 
-- **`docker-compose.yml`** is tailored for local development (`ASPNETCORE_ENVIRONMENT=Development`, pre-seeded Keycloak dev realm, ports bound to `127.0.0.1`).
-- **`docker-compose.prod.yml`** is hardened for production deployments: requires strong secrets via environment variables (`POSTGRES_PASSWORD`, `Keycloak__ClientSecret`, `MeetMesh__PublicBaseUrl`, `Keycloak__Authority`, plus recommended `MeetMesh__DataProtectionMasterKey`), does not expose PostgreSQL externally, enforces `no-new-privileges`, and sets memory and `/dev/shm` limits.
+- **`docker-compose.yml`** is tailored for local development (`ASPNETCORE_ENVIRONMENT=Development`, pre-seeded Keycloak dev realm, ports bound to `127.0.0.1`, builds from source).
+- **`docker-compose.prod.yml`** is hardened for production deployments: pulls a versioned GHCR image (`${MEETMESH_IMAGE}:${MEETMESH_TAG}`), requires strong secrets via `.env` (`POSTGRES_PASSWORD`, `Keycloak__ClientSecret`, `MeetMesh__PublicBaseUrl`, `Keycloak__Authority`, plus recommended `MeetMesh__DataProtectionMasterKey`), does not expose PostgreSQL externally, enforces `no-new-privileges`, rotates container logs (`10m` × 5 files), and sets memory and `/dev/shm` limits.
 
 ```bash
-docker compose -f docker-compose.prod.yml up -d --build
+# Automated / safe deployment (pulls image, runs pg_dump backup, verifies /health, auto-rolls back on failure)
+./deploy/deploy.sh --tag 1.0.0
+
+# Or directly via Docker Compose
+MEETMESH_TAG=1.0.0 docker compose -f docker-compose.prod.yml up -d
 ```
 
 ---
