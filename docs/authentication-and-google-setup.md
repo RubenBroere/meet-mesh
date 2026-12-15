@@ -7,34 +7,34 @@ MeetMesh cleanly decouples **application login** (handled by **Keycloak** via Op
 ## 1. Keycloak OIDC Authentication
 
 ### Local Development (Pre-Seeded)
-Both `.devcontainer/docker-compose.yml` and the root `docker-compose.yml` boot Keycloak 26 with `keycloak/meetmesh-realm.json` automatically imported:
+Both `.devcontainer/docker-compose.yml` and the root `docker-compose.yml` boot Keycloak 26 with `keycloak/meet-mesh-realm.json` automatically imported:
 
-- **Realm:** `meetmesh`
-- **Client ID:** `meetmesh-api` (confidential client, secret: `meetmesh-dev-secret`)
-- **Admin Role:** `meetmesh-admin` (grants access to `/hangfire`)
+- **Realm:** `meet-mesh`
+- **Client ID:** `meet-mesh-api` (confidential client, secret: `meet-mesh-dev-secret`)
+- **Admin Role:** `meet-mesh-admin` (grants access to `/hangfire`)
 - **Dev Users:**
-  - `alice` / `alice` (`alice@meetmesh.local`, roles: `meetmesh-admin`, `meetmesh-user`)
-  - `bob` / `bob` (`bob@meetmesh.local`, role: `meetmesh-user`)
+  - `alice` / `alice` (`alice@meet-mesh.local`, roles: `meet-mesh-admin`, `meet-mesh-user`)
+  - `bob` / `bob` (`bob@meet-mesh.local`, role: `meet-mesh-user`)
 
 ### Production Keycloak Configuration
 To connect MeetMesh to your own Keycloak server:
 
-1. Create or choose a realm (e.g., `meetmesh`).
-2. Create a **confidential** OpenID Connect client (e.g., `meetmesh-api`):
+1. Create or choose a realm (e.g., `meet-mesh`).
+2. Create a **confidential** OpenID Connect client (e.g., `meet-mesh-api`):
    - **Client authentication:** On
    - **Standard flow:** On (PKCE S256 is used automatically by ASP.NET Core)
    - **Valid redirect URIs:** `https://<your-domain>/signin-oidc`
    - **Valid post logout redirect URIs:** `https://<your-domain>/*`
    - **Web origins:** `https://<your-domain>`
-3. Create a realm role named `meetmesh-admin` (or customize `Keycloak__AdminRole`) and assign it to users who should access `/hangfire`.
+3. Create a realm role named `meet-mesh-admin` (or customize `Keycloak__AdminRole`) and assign it to users who should access `/hangfire`.
 4. Ensure realm roles are included in tokens (either via a Realm Role protocol mapper emitting the `roles` claim, or Keycloak's default `realm_access.roles` claim — MeetMesh reads both).
 5. Set environment variables on MeetMesh:
 
 ```env
-Keycloak__Authority=https://auth.example.com/realms/meetmesh
-Keycloak__ClientId=meetmesh-api
+Keycloak__Authority=https://auth.example.com/realms/meet-mesh
+Keycloak__ClientId=meet-mesh-api
 Keycloak__ClientSecret=<your-client-secret>
-Keycloak__AdminRole=meetmesh-admin
+Keycloak__AdminRole=meet-mesh-admin
 Keycloak__RequireHttpsMetadata=true
 Keycloak__AllowVerifiedEmailRelink=false
 ```
@@ -62,7 +62,7 @@ Each authenticated host connects their own Google account inside the MeetMesh da
 5. Set the environment variables on MeetMesh:
 
 ```env
-MeetMesh__PublicBaseUrl=https://meetmesh.example.com
+MeetMesh__PublicBaseUrl=https://meet-mesh.example.com
 Google__ClientId=<your-google-client-id>
 Google__ClientSecret=<your-google-client-secret>
 ```
@@ -84,7 +84,7 @@ Google__ClientSecret=<your-google-client-secret>
 - If running locally over `http://`, watch registration is skipped gracefully and periodic polling + manual **Sync Now** remain available.
 
 ### Encrypted Token Storage
-Google OAuth refresh tokens, access tokens, and optional poll provider tokens are encrypted using ASP.NET Core Data Protection (`MeetMesh.Tokens.v1`) with keys persisted in PostgreSQL (`data_protection_keys`). Set `MeetMesh__DataProtectionMasterKey` in production to encrypt the persisted XML keys at rest using AES-256-GCM (HKDF-SHA256 derived).
+Google OAuth refresh tokens, access tokens, and optional poll provider tokens are encrypted using ASP.NET Core Data Protection (`meet-mesh.tokens.v1`) with keys persisted in PostgreSQL (`data_protection_keys`). Set `MeetMesh__DataProtectionMasterKey` in production to encrypt the persisted XML keys at rest using AES-256-GCM (HKDF-SHA256 derived).
 
 ---
 

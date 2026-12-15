@@ -377,7 +377,7 @@ public sealed class SubscribedCalendarService(
         for (var redirectCount = 0; redirectCount <= MaxRedirects; redirectCount++)
         {
             using var request = new HttpRequestMessage(HttpMethod.Get, currentUri);
-            request.Headers.UserAgent.ParseAdd("MeetMesh/1.0 (+https://meetmesh.local)");
+            request.Headers.UserAgent.ParseAdd("MeetMesh/1.0 (+https://meet-mesh.local)");
             request.Headers.Accept.ParseAdd("text/calendar, text/plain;q=0.9, */*;q=0.1");
 
             using var response = await httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);

@@ -37,4 +37,4 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 RUN dotnet tool install --global dotnet-ef --version 10.*
 ENV PATH="${PATH}:/root/.dotnet/tools"
 
-WORKDIR /workspaces/meetmesh
+WORKDIR /workspaces/meet-mesh

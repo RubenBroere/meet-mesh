@@ -30,9 +30,9 @@ if (isOpenApiBuildGen && string.IsNullOrWhiteSpace(builder.Configuration.GetConn
 {
     builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
     {
-        ["ConnectionStrings:DefaultConnection"] = "Host=localhost;Port=5432;Database=meetmesh_openapi;Username=meetmesh;Password=meetmesh",
-        ["Keycloak:Authority"] = "http://localhost:8081/realms/meetmesh",
-        ["Keycloak:ClientSecret"] = "meetmesh-dev-secret",
+        ["ConnectionStrings:DefaultConnection"] = "Host=localhost;Port=5432;Database=meet_mesh_openapi;Username=meet_mesh;Password=meet_mesh",
+        ["Keycloak:Authority"] = "http://localhost:8081/realms/meet-mesh",
+        ["Keycloak:ClientSecret"] = "meet-mesh-dev-secret",
         ["Keycloak:RequireHttpsMetadata"] = "false",
         ["MeetMesh:PublicBaseUrl"] = "http://localhost:5000"
     });
@@ -67,7 +67,7 @@ if (!isDevOrTest)
     }
 
     if (string.IsNullOrWhiteSpace(keycloakConfig.ClientSecret) ||
-        string.Equals(keycloakConfig.ClientSecret, "meetmesh-dev-secret", StringComparison.Ordinal))
+        string.Equals(keycloakConfig.ClientSecret, "meet-mesh-dev-secret", StringComparison.Ordinal))
     {
         throw new InvalidOperationException(
             "Keycloak:ClientSecret must be set to a strong non-default secret in Production.");
@@ -123,7 +123,7 @@ builder.Services.Configure<ForwardedHeadersOptions>(options =>
 
 builder.Services.AddAntiforgery(options =>
 {
-    options.Cookie.Name = "meetmesh.antiforgery";
+    options.Cookie.Name = "meet-mesh.antiforgery";
     options.Cookie.HttpOnly = true;
     options.Cookie.SameSite = SameSiteMode.Lax;
     options.Cookie.SecurePolicy = isDevOrTest ? CookieSecurePolicy.SameAsRequest : CookieSecurePolicy.Always;

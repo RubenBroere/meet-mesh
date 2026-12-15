@@ -16,7 +16,7 @@ const sampleGroup: PollGroupDto = {
   defaultRespectWorkingHours: false,
   defaultMarkBufferOverlapAsMaybe: true,
   participantNameOverride: 'Group Alias',
-  participantEmailOverride: 'group@meetmesh.local',
+  participantEmailOverride: 'group@meet-mesh.local',
   useCustomCalendarSelection: false,
   calendarRules: [],
   pollCount: 0,
@@ -33,7 +33,7 @@ const samplePoll: SyncedPollDto = {
   externalPollId: 'abc123',
   title: 'Board Game Night',
   participantName: 'Custom Name',
-  participantEmail: 'custom@meetmesh.local',
+  participantEmail: 'custom@meet-mesh.local',
   hasParticipantNameOverride: true,
   hasParticipantEmailOverride: true,
   hasRespectWorkingHoursOverride: true,
@@ -75,7 +75,7 @@ describe('PollEditDrawer', () => {
           poll={samplePoll}
           pollGroups={[sampleGroup]}
           defaultName="Alice"
-          defaultEmail="alice@meetmesh.local"
+          defaultEmail="alice@meet-mesh.local"
           onCancel={vi.fn()}
           onSaved={onSaved}
         />

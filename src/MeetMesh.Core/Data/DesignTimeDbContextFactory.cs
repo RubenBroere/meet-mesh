@@ -8,7 +8,7 @@ public sealed class DesignTimeDbContextFactory : IDesignTimeDbContextFactory<Mee
     public MeetMeshDbContext CreateDbContext(string[] args)
     {
         var connectionString = Environment.GetEnvironmentVariable("ConnectionStrings__DefaultConnection")
-            ?? "Host=localhost;Port=5432;Database=meetmesh;Username=meetmesh;Password=meetmesh";
+            ?? "Host=localhost;Port=5432;Database=meet_mesh;Username=meet_mesh;Password=meet_mesh";
 
         var builder = new DbContextOptionsBuilder<MeetMeshDbContext>();
         builder.UseNpgsql(connectionString, npgsql => npgsql.UseNodaTime());

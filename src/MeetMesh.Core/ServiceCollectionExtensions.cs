@@ -39,7 +39,7 @@ public static class ServiceCollectionExtensions
             }));
 
         var dpBuilder = services.AddDataProtection()
-            .SetApplicationName("MeetMesh");
+            .SetApplicationName("meet-mesh");
 
         if (persistDataProtectionKeysToDb)
         {

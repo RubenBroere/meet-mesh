@@ -37,8 +37,8 @@ public sealed class OpenApiDevOnlyTests(MeetMeshWebApplicationFactory factory)
             using var prodFactory = factory.WithWebHostBuilder(builder =>
             {
                 builder.UseEnvironment("Production");
-                builder.UseSetting("MeetMesh:PublicBaseUrl", "https://meetmesh.example.com");
-                builder.UseSetting("Keycloak:Authority", "https://auth.example.com/realms/meetmesh");
+                builder.UseSetting("MeetMesh:PublicBaseUrl", "https://meet-mesh.example.com");
+                builder.UseSetting("Keycloak:Authority", "https://auth.example.com/realms/meet-mesh");
                 builder.UseSetting("Keycloak:ClientSecret", "prod-test-secret-not-default-value-123456");
                 builder.UseSetting("Keycloak:RequireHttpsMetadata", "false");
             });

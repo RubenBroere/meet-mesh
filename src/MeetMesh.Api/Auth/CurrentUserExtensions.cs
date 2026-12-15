@@ -40,7 +40,7 @@ public static class CurrentUserExtensions
         var emailClaim = principal.FindFirst("email")?.Value
             ?? principal.FindFirst(ClaimTypes.Email)?.Value;
         var hasEmailClaim = !string.IsNullOrWhiteSpace(emailClaim);
-        var email = hasEmailClaim ? emailClaim! : $"{sub}@meetmesh.local";
+        var email = hasEmailClaim ? emailClaim! : $"{sub}@meet-mesh.local";
         var emailVerified = hasEmailClaim && string.Equals(
             principal.FindFirst("email_verified")?.Value,
             "true",

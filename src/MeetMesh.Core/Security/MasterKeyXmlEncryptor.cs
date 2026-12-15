@@ -18,7 +18,7 @@ public sealed class MasterKeyXmlEncryptor(string masterKey) : IXmlEncryptor
 {
     private const int NonceSize = 12;
     private const int TagSize = 16;
-    private static readonly byte[] HkdfSalt = Encoding.UTF8.GetBytes("MeetMesh.DataProtection.MasterKey.v1");
+    private static readonly byte[] HkdfSalt = Encoding.UTF8.GetBytes("meet-mesh.data-protection.master-key.v1");
     private static readonly byte[] HkdfInfo = Encoding.UTF8.GetBytes("aes-256-gcm-key-encryption");
 
     private readonly byte[] _derivedKey = DeriveKey(masterKey);
@@ -43,7 +43,7 @@ public sealed class MasterKeyXmlEncryptor(string masterKey) : IXmlEncryptor
         Buffer.BlockCopy(ciphertext, 0, payload, NonceSize + TagSize, ciphertext.Length);
 
         var element = new XElement(
-            "meetmeshEncryptedKey",
+            "meet-mesh-encrypted-key",
             new XElement("value", Convert.ToBase64String(payload)));
 
         return new EncryptedXmlInfo(element, typeof(MasterKeyXmlDecryptor));

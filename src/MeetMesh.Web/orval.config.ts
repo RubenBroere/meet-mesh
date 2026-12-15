@@ -1,7 +1,7 @@
 import { defineConfig } from 'orval';
 
 export default defineConfig({
-  meetmesh: {
+  'meet-mesh': {
     input: {
       target: process.env.OPENAPI_SPEC_PATH || '../MeetMesh.Api/obj/openapi/v1.json',
     },

@@ -46,7 +46,7 @@ public sealed class ConnectorAndNotifierTests
             redirectHttp, opts, fixedClock, NullLogger<FailureWebhookNotifier>.Instance);
 
         var (redirectOk, redirectMsg) = await redirectNotifier.SendTestNotificationAsync(
-            "http://example.test/hook", "alice@meetmesh.local");
+            "http://example.test/hook", "alice@meet-mesh.local");
         Assert.False(redirectOk);
         Assert.Contains("redirect", redirectMsg, StringComparison.OrdinalIgnoreCase);
 
@@ -56,7 +56,7 @@ public sealed class ConnectorAndNotifierTests
             errorHttp, opts, fixedClock, NullLogger<FailureWebhookNotifier>.Instance);
 
         var (errOk, errMsg) = await errorNotifier.SendTestNotificationAsync(
-            "http://example.test/hook", "alice@meetmesh.local");
+            "http://example.test/hook", "alice@meet-mesh.local");
         Assert.False(errOk);
         Assert.DoesNotContain("db-secret.internal", errMsg, StringComparison.OrdinalIgnoreCase);
     }
@@ -113,7 +113,7 @@ public sealed class ConnectorAndNotifierTests
     [InlineData("https://169.254.169.254/latest/meta-data/", false)]
     [InlineData("https://10.0.0.1/admin", false)]
     [InlineData("https://metadata.google.internal/computeMetadata/v1/", false)]
-    [InlineData("https://keycloak.local/realms/meetmesh", false)]
+    [InlineData("https://keycloak.local/realms/meet-mesh", false)]
     [InlineData("https://user:pass@datumprikker.nl/p/abc", false)]
     public void PlaywrightBrowserPool_IsAllowedBrowserRequestUrl_EnforcesHttpsAndBlocksInternalHosts(
         string url,
@@ -172,7 +172,7 @@ public sealed class ConnectorAndNotifierTests
             PollUrl = "https://lettucemeet.com/l/lm-123",
             ExternalPollId = "lm-123",
             ParticipantName = "Alice",
-            ParticipantEmail = "alice@meetmesh.local",
+            ParticipantEmail = "alice@meet-mesh.local",
             RespectWorkingHours = true
         };
 
@@ -457,7 +457,7 @@ public sealed class ConnectorAndNotifierTests
                               "user": {
                                 "__typename": "AnonymousUser",
                                 "name": "Alice",
-                                "email": "alice@meetmesh.local"
+                                "email": "alice@meet-mesh.local"
                               }
                             }
                           ]
@@ -484,7 +484,7 @@ public sealed class ConnectorAndNotifierTests
             PollUrl = "https://lettucemeet.com/l/lm-num",
             ExternalPollId = "lm-num",
             ParticipantName = "Alice",
-            ParticipantEmail = "alice@meetmesh.local",
+            ParticipantEmail = "alice@meet-mesh.local",
             RespectWorkingHours = true
         };
 
@@ -639,7 +639,7 @@ public sealed class ConnectorAndNotifierTests
             PollUrl = "https://timeful.app/e/tf-123",
             ExternalPollId = "tf-123",
             ParticipantName = "Alice",
-            ParticipantEmail = "alice@meetmesh.local",
+            ParticipantEmail = "alice@meet-mesh.local",
             RespectWorkingHours = true,
             MarkBufferOverlapAsMaybe = true
         };
@@ -678,7 +678,7 @@ public sealed class ConnectorAndNotifierTests
         using var posted = System.Text.Json.JsonDocument.Parse(requests[1].Body!);
         Assert.True(posted.RootElement.GetProperty("guest").GetBoolean());
         Assert.Equal("Alice", posted.RootElement.GetProperty("name").GetString());
-        Assert.Equal("alice@meetmesh.local", posted.RootElement.GetProperty("email").GetString());
+        Assert.Equal("alice@meet-mesh.local", posted.RootElement.GetProperty("email").GetString());
         var avail = posted.RootElement.GetProperty("availability").EnumerateArray().Select(e => e.GetString()).ToList();
         var ifNeeded = posted.RootElement.GetProperty("ifNeeded").EnumerateArray().Select(e => e.GetString()).ToList();
         Assert.Equal(["2026-12-14T10:30:00Z"], avail);

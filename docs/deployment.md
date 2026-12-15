@@ -11,7 +11,7 @@ MeetMesh builds into a single Linux container (`Dockerfile`) that bundles:
 ## Building the Production Image
 
 ```bash
-docker build -t meetmesh:latest .
+docker build -t meet-mesh:latest .
 ```
 
 The container listens on port **`8080`** (`ASPNETCORE_URLS=http://+:8080`) and includes a built-in Docker `HEALTHCHECK` polling `GET http://localhost:8080/health`.
@@ -34,16 +34,16 @@ docker compose -f docker-compose.prod.yml up -d --build
 | Variable | Required | Default | Description |
 | --- | --- | --- | --- |
 | `ConnectionStrings__DefaultConnection` | Yes | — | PostgreSQL 17 connection string (`Host=...;Port=5432;Database=...;Username=...;Password=...`). |
-| `MeetMesh__PublicBaseUrl` | Yes | *(empty)* | Public HTTPS origin (e.g., `https://meetmesh.example.com`). Required (`https://`) in Production for OAuth callbacks, CSRF origin checks, and Google push webhooks. |
+| `MeetMesh__PublicBaseUrl` | Yes | *(empty)* | Public HTTPS origin (e.g., `https://meet-mesh.example.com`). Required (`https://`) in Production for OAuth callbacks, CSRF origin checks, and Google push webhooks. |
 | `MeetMesh__DataProtectionMasterKey` | Recommended | *(empty)* | Strong random secret (`>= 32` chars) used with HKDF-SHA256 + AES-256-GCM to encrypt ASP.NET Core Data Protection keys at rest in PostgreSQL. Logs a startup warning in Production if unset. |
 | `MeetMesh__TrustedProxies__0` | No | *(loopback)* | Additional trusted reverse proxy IP addresses for `ForwardedHeaders`. |
 | `MeetMesh__TrustedNetworks__0` | No | *(RFC 1918)* | Additional trusted reverse proxy CIDRs (`IP/prefix`) for `ForwardedHeaders` (loopback + `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16` are trusted by default with `ForwardLimit=1`). |
 | `MeetMesh__AllowPrivateCalendarFeeds` | No | `false` | Keep `false` in production so SSRF validation enforces HTTPS (port 443), DNS-pinned connections, and blocks private/loopback/metadata IPs for subscribed `.ics` URLs. |
-| `Keycloak__Authority` | Yes | — | Public Keycloak realm issuer URL (e.g., `https://auth.example.com/realms/meetmesh`). |
+| `Keycloak__Authority` | Yes | — | Public Keycloak realm issuer URL (e.g., `https://auth.example.com/realms/meet-mesh`). |
 | `Keycloak__MetadataAddress` | No | *(empty)* | Optional internal OIDC discovery URL if Keycloak runs on a private container network. |
-| `Keycloak__ClientId` | Yes | `meetmesh-api` | Keycloak confidential client ID. |
+| `Keycloak__ClientId` | Yes | `meet-mesh-api` | Keycloak confidential client ID. |
 | `Keycloak__ClientSecret` | Yes | — | Keycloak confidential client secret (startup fails in Production if unset or set to the dev secret). |
-| `Keycloak__AdminRole` | No | `meetmesh-admin` | Keycloak realm role required to access `/hangfire`. |
+| `Keycloak__AdminRole` | No | `meet-mesh-admin` | Keycloak realm role required to access `/hangfire`. |
 | `Keycloak__RequireHttpsMetadata` | No | `true` | Keep `true` in production. |
 | `Keycloak__AllowVerifiedEmailRelink` | No | `false` | Keep `false` in production to prevent cross-subject email relinking unless deliberately migrating realms. |
 | `Google__ClientId` | Optional | — | Google Cloud OAuth 2.0 Web Client ID (optional if users only use subscribed `.ics` URL feeds). |

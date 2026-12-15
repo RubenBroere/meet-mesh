@@ -36,7 +36,7 @@ public sealed class HangfirePollSyncLockProvider(IServiceProvider serviceProvide
             var connection = storage.GetConnection();
             try
             {
-                var distributedLock = connection.AcquireDistributedLock($"meetmesh:poll-sync:{syncedPollId:N}", timeout);
+                var distributedLock = connection.AcquireDistributedLock($"meet-mesh:poll-sync:{syncedPollId:N}", timeout);
                 return new CompositeDisposable(distributedLock, connection);
             }
             catch

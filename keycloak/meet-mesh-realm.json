@@ -1,6 +1,6 @@
 {
-  "id": "meetmesh",
-  "realm": "meetmesh",
+  "id": "meet-mesh",
+  "realm": "meet-mesh",
   "displayName": "MeetMesh",
   "enabled": true,
   "registrationAllowed": true,
@@ -11,23 +11,23 @@
   "roles": {
     "realm": [
       {
-        "name": "meetmesh-admin",
+        "name": "meet-mesh-admin",
         "description": "Administrator access to Hangfire dashboard and system jobs"
       },
       {
-        "name": "meetmesh-user",
+        "name": "meet-mesh-user",
         "description": "Standard MeetMesh host user"
       }
     ]
   },
   "clients": [
     {
-      "clientId": "meetmesh-api",
+      "clientId": "meet-mesh-api",
       "name": "MeetMesh API (BFF)",
       "enabled": true,
       "protocol": "openid-connect",
       "publicClient": false,
-      "secret": "meetmesh-dev-secret",
+      "secret": "meet-mesh-dev-secret",
       "standardFlowEnabled": true,
       "directAccessGrantsEnabled": false,
       "serviceAccountsEnabled": false,
@@ -72,7 +72,7 @@
       "emailVerified": true,
       "firstName": "Alice",
       "lastName": "Admin",
-      "email": "alice@meetmesh.local",
+      "email": "alice@meet-mesh.local",
       "credentials": [
         {
           "type": "password",
@@ -80,7 +80,7 @@
           "temporary": false
         }
       ],
-      "realmRoles": ["meetmesh-admin", "meetmesh-user"]
+      "realmRoles": ["meet-mesh-admin", "meet-mesh-user"]
     },
     {
       "id": "22222222-2222-4222-8222-222222222222",
@@ -89,7 +89,7 @@
       "emailVerified": true,
       "firstName": "Bob",
       "lastName": "Host",
-      "email": "bob@meetmesh.local",
+      "email": "bob@meet-mesh.local",
       "credentials": [
         {
           "type": "password",
@@ -97,7 +97,7 @@
           "temporary": false
         }
       ],
-      "realmRoles": ["meetmesh-user"]
+      "realmRoles": ["meet-mesh-user"]
     }
   ]
 }

@@ -15,7 +15,7 @@ public sealed class WebhookRenewalJob(
     IOptions<MeetMeshOptions> options,
     ILogger<WebhookRenewalJob> logger)
 {
-    public const string JobId = "meetmesh-webhook-renewal";
+    public const string JobId = "meet-mesh-webhook-renewal";
 
     public async Task RenewExpiringWatchesAsync(CancellationToken ct = default)
     {
@@ -48,7 +48,7 @@ public sealed class PeriodicPollSyncJob(
     IClock clock,
     ILogger<PeriodicPollSyncJob> logger)
 {
-    public const string JobId = "meetmesh-periodic-poll-sync";
+    public const string JobId = "meet-mesh-periodic-poll-sync";
     private const int BatchSize = 200;
 
     public async Task EnqueueActivePollsAsync(CancellationToken ct = default)
@@ -128,7 +128,7 @@ public sealed class SyncMaintenanceJob(
     IClock clock,
     ILogger<SyncMaintenanceJob> logger)
 {
-    public const string JobId = "meetmesh-sync-maintenance";
+    public const string JobId = "meet-mesh-sync-maintenance";
     private static readonly Duration StaleSyncingThreshold = Duration.FromMinutes(15);
     private static readonly Duration AttemptRetentionPeriod = Duration.FromDays(30);
 

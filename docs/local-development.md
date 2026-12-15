@@ -17,7 +17,7 @@ docker compose up --build
 - **Dev API Docs (Scalar UI):** `http://localhost:8080/api-docs` (`ASPNETCORE_ENVIRONMENT=Development`)
 - **Keycloak Admin Console:** `http://localhost:8081` (`admin` / `admin`)
 - **Pre-seeded host accounts:**
-  - **`alice` / `alice`** — Admin (`meetmesh-admin` role, has access to `/hangfire`)
+  - **`alice` / `alice`** — Admin (`meet-mesh-admin` role, has access to `/hangfire`)
   - **`bob` / `bob`** — Standard host user (isolated workspace, `/hangfire` returns `403 Forbidden`)
 - **Calendars in local dev:** Either connect Google Calendar via OAuth 2.0 (after setting `Google__ClientId` and `Google__ClientSecret`) or subscribe directly to any `.ics` / `webcal://` URL feed.
 

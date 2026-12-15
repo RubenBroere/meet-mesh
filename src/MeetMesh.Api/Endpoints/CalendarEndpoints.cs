@@ -17,7 +17,7 @@ namespace MeetMesh.Api.Endpoints;
 
 public static class CalendarEndpoints
 {
-    private const string OAuthNonceCookieName = "meetmesh.gcal_oauth_nonce";
+    private const string OAuthNonceCookieName = "meet-mesh.gcal_oauth_nonce";
     private const int MaxEnabledCalendarsCount = 200;
     private const int MaxSubscriptionNameLength = 200;
 
@@ -154,7 +154,7 @@ public static class CalendarEndpoints
             var redirectUri = EndpointHelpers.BuildCallbackUri(httpContext, options.Value);
 
             var nonce = Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
-            var stateProtector = dataProtection.CreateProtector("MeetMesh.GoogleOAuthState.v1");
+            var stateProtector = dataProtection.CreateProtector("meet-mesh.google-oauth-state.v1");
             var statePayload = $"{user.Id:N}|{clock.GetCurrentInstant().ToUnixTimeSeconds()}|{nonce}";
             var state = stateProtector.Protect(statePayload);
 
@@ -219,7 +219,7 @@ public static class CalendarEndpoints
             }
 
             var user = await principal.GetRequiredCurrentUserAsync(db, clock, ct);
-            var stateProtector = dataProtection.CreateProtector("MeetMesh.GoogleOAuthState.v1");
+            var stateProtector = dataProtection.CreateProtector("meet-mesh.google-oauth-state.v1");
 
             string unprotected;
             try

@@ -8,6 +8,6 @@ const rootDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const generatedIndex = resolve(rootDir, 'src/generated/models/index.ts');
 
 if (!existsSync(generatedIndex)) {
-  console.log('[meetmesh] Generated API client missing — running `npm run generate:api`...');
+  console.log('[meet-mesh] Generated API client missing — running `npm run generate:api`...');
   execSync('npm run generate:api', { cwd: rootDir, stdio: 'inherit' });
 }

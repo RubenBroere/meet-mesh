@@ -2,7 +2,7 @@
   "name": "MeetMesh (.NET 10 + Postgres 17 + Keycloak + Playwright)",
   "dockerComposeFile": "docker-compose.yml",
   "service": "app",
-  "workspaceFolder": "/workspaces/meetmesh",
+  "workspaceFolder": "/workspaces/meet-mesh",
   "forwardPorts": [5000, 5173, 8081, 5432],
   "portsAttributes": {
     "5000": { "label": "MeetMesh API" },

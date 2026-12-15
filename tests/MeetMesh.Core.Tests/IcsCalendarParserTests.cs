@@ -16,7 +16,7 @@ public sealed class IcsCalendarParserTests
             VERSION:2.0
             PRODID:-//MeetMesh//Test//EN
             BEGIN:VEVENT
-            UID:opaque-1@meetmesh
+            UID:opaque-1@meet-mesh
             DTSTART:20261214T100000Z
             DTEND:20261214T110000Z
             SUMMARY:Busy Standup
@@ -24,21 +24,21 @@ public sealed class IcsCalendarParserTests
             STATUS:CONFIRMED
             END:VEVENT
             BEGIN:VEVENT
-            UID:transparent-1@meetmesh
+            UID:transparent-1@meet-mesh
             DTSTART:20261214T120000Z
             DTEND:20261214T130000Z
             SUMMARY:Free Reminder
             TRANSP:TRANSPARENT
             END:VEVENT
             BEGIN:VEVENT
-            UID:cancelled-1@meetmesh
+            UID:cancelled-1@meet-mesh
             DTSTART:20261214T140000Z
             DTEND:20261214T150000Z
             SUMMARY:Cancelled Meeting
             STATUS:CANCELLED
             END:VEVENT
             BEGIN:VEVENT
-            UID:recurring-1@meetmesh
+            UID:recurring-1@meet-mesh
             DTSTART:20261214T150000Z
             DTEND:20261214T160000Z
             RRULE:FREQ=DAILY;COUNT=2
@@ -69,7 +69,7 @@ public sealed class IcsCalendarParserTests
             VERSION:2.0
             PRODID:-//MeetMesh//Test//EN
             BEGIN:VEVENT
-            UID:allday-1@meetmesh
+            UID:allday-1@meet-mesh
             DTSTART;VALUE=DATE:20261214
             DTEND;VALUE=DATE:20261215
             SUMMARY:Company Offsite
@@ -106,7 +106,7 @@ public sealed class IcsCalendarParserTests
             VERSION:2.0
             PRODID:-//MeetMesh//Test//EN
             BEGIN:VEVENT
-            UID:e1@meetmesh
+            UID:e1@meet-mesh
             DTSTART:20261214T100000Z
             DTEND:20261214T110000Z
             SUMMARY:Team Sync
@@ -114,21 +114,21 @@ public sealed class IcsCalendarParserTests
             LOCATION:Room A
             END:VEVENT
             BEGIN:VEVENT
-            UID:e2@meetmesh
+            UID:e2@meet-mesh
             DTSTART:20261214T120000Z
             DTEND:20261214T130000Z
             SUMMARY:Optional Team Sync
             DESCRIPTION:Optional for Ruben
             END:VEVENT
             BEGIN:VEVENT
-            UID:e3@meetmesh
+            UID:e3@meet-mesh
             DTSTART:20261214T140000Z
             DTEND:20261214T150000Z
             SUMMARY:Other Meeting
             DESCRIPTION:Alice only
             END:VEVENT
             BEGIN:VEVENT
-            UID:e4@meetmesh
+            UID:e4@meet-mesh
             DTSTART;VALUE=DATE:20261215
             DTEND;VALUE=DATE:20261216
             SUMMARY:Ruben WFH All Day
@@ -161,14 +161,14 @@ public sealed class IcsCalendarParserTests
             VERSION:2.0
             PRODID:-//MeetMesh//Test//EN
             BEGIN:VEVENT
-            UID:dos-secondly@meetmesh
+            UID:dos-secondly@meet-mesh
             DTSTART:20261214T100000Z
             DTEND:20261214T100001Z
             RRULE:FREQ=SECONDLY;COUNT=50000
             SUMMARY:DoS Event
             END:VEVENT
             BEGIN:VEVENT
-            UID:valid-after@meetmesh
+            UID:valid-after@meet-mesh
             DTSTART:20261214T140000Z
             DTEND:20261214T150000Z
             SUMMARY:Real Meeting
@@ -193,7 +193,7 @@ public sealed class IcsCalendarParserTests
             VERSION:2.0
             PRODID:-//MeetMesh//Test//EN
             BEGIN:VEVENT
-            UID:minutely-heavy@meetmesh
+            UID:minutely-heavy@meet-mesh
             DTSTART:20261214T000000Z
             DTEND:20261214T000100Z
             RRULE:FREQ=MINUTELY;COUNT=15000

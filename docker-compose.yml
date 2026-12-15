@@ -1,5 +1,7 @@
 # Local development Docker Compose stack.
 # For production behind an HTTPS reverse proxy, use docker-compose.prod.yml.
+name: meet-mesh
+
 services:
   app:
     build:
@@ -19,18 +21,18 @@ services:
         condition: service_healthy
     environment:
       ASPNETCORE_ENVIRONMENT: Development
-      ConnectionStrings__DefaultConnection: Host=db;Port=5432;Database=${POSTGRES_DB:-meetmesh};Username=${POSTGRES_USER:-meetmesh};Password=${POSTGRES_PASSWORD:-meetmesh}
+      ConnectionStrings__DefaultConnection: Host=db;Port=5432;Database=${POSTGRES_DB:-meet_mesh};Username=${POSTGRES_USER:-meet_mesh};Password=${POSTGRES_PASSWORD:-meet_mesh}
       MeetMesh__PublicBaseUrl: ${MeetMesh__PublicBaseUrl:-http://localhost:8080}
       MeetMesh__AllowPrivateCalendarFeeds: ${MeetMesh__AllowPrivateCalendarFeeds:-false}
       MeetMesh__AllowPrivateFailureWebhooks: ${MeetMesh__AllowPrivateFailureWebhooks:-false}
       MeetMesh__MaxConcurrentBrowserJobs: ${MeetMesh__MaxConcurrentBrowserJobs:-2}
       MeetMesh__PeriodicSyncIntervalMinutes: ${MeetMesh__PeriodicSyncIntervalMinutes:-30}
       MeetMesh__DataProtectionMasterKey: ${MeetMesh__DataProtectionMasterKey:-}
-      Keycloak__Authority: ${Keycloak__Authority:-http://localhost:8081/realms/meetmesh}
-      Keycloak__MetadataAddress: ${Keycloak__MetadataAddress:-http://keycloak:8080/realms/meetmesh/.well-known/openid-configuration}
-      Keycloak__ClientId: ${Keycloak__ClientId:-meetmesh-api}
-      Keycloak__ClientSecret: ${Keycloak__ClientSecret:-meetmesh-dev-secret}
-      Keycloak__AdminRole: ${Keycloak__AdminRole:-meetmesh-admin}
+      Keycloak__Authority: ${Keycloak__Authority:-http://localhost:8081/realms/meet-mesh}
+      Keycloak__MetadataAddress: ${Keycloak__MetadataAddress:-http://keycloak:8080/realms/meet-mesh/.well-known/openid-configuration}
+      Keycloak__ClientId: ${Keycloak__ClientId:-meet-mesh-api}
+      Keycloak__ClientSecret: ${Keycloak__ClientSecret:-meet-mesh-dev-secret}
+      Keycloak__AdminRole: ${Keycloak__AdminRole:-meet-mesh-admin}
       Keycloak__RequireHttpsMetadata: ${Keycloak__RequireHttpsMetadata:-false}
       Keycloak__AllowVerifiedEmailRelink: ${Keycloak__AllowVerifiedEmailRelink:-true}
       Google__ClientId: ${Google__ClientId:-}
@@ -43,15 +45,15 @@ services:
       - no-new-privileges:true
     mem_limit: 512m
     environment:
-      POSTGRES_DB: ${POSTGRES_DB:-meetmesh}
-      POSTGRES_USER: ${POSTGRES_USER:-meetmesh}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-meetmesh}
+      POSTGRES_DB: ${POSTGRES_DB:-meet_mesh}
+      POSTGRES_USER: ${POSTGRES_USER:-meet_mesh}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-meet_mesh}
     ports:
       - "127.0.0.1:5432:5432"
     volumes:
-      - meetmesh-pgdata:/var/lib/postgresql/data
+      - meet-mesh-pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-meetmesh} -d ${POSTGRES_DB:-meetmesh}"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-meet_mesh} -d ${POSTGRES_DB:-meet_mesh}"]
       interval: 5s
       timeout: 5s
       retries: 10
@@ -73,7 +75,7 @@ services:
     ports:
       - "127.0.0.1:8081:8080"
     volumes:
-      - ./keycloak/meetmesh-realm.json:/opt/keycloak/data/import/meetmesh-realm.json:ro
+      - ./keycloak/meet-mesh-realm.json:/opt/keycloak/data/import/meet-mesh-realm.json:ro
     healthcheck:
       test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n' >&3 && grep -q '200 OK' <&3"]
       interval: 10s
@@ -82,4 +84,4 @@ services:
       start_period: 20s
 
 volumes:
-  meetmesh-pgdata:
+  meet-mesh-pgdata:

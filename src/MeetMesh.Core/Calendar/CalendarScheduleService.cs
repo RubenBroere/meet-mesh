@@ -220,7 +220,7 @@ public sealed class CalendarScheduleService(
                 booking.TimeSlot.End,
                 IsAllDay: false,
                 ScheduleEventSource.Booking,
-                "meetmesh-bookings",
+                "meet-mesh-bookings",
                 "MeetMesh Bookings",
                 CountsAsBusy: true,
                 CalendarEventExclusionReason.None));

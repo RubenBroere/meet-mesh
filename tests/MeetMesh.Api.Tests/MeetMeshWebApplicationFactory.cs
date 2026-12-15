@@ -26,9 +26,9 @@ public sealed class ApiIntegrationCollection : ICollectionFixture<MeetMeshWebApp
 public sealed class MeetMeshWebApplicationFactory : WebApplicationFactory<Program>, IAsyncLifetime
 {
     private readonly PostgreSqlContainer _postgres = new PostgreSqlBuilder("postgres:17-alpine")
-        .WithDatabase("meetmesh_test")
-        .WithUsername("meetmesh")
-        .WithPassword("meetmesh")
+        .WithDatabase("meet_mesh_test")
+        .WithUsername("meet_mesh")
+        .WithPassword("meet_mesh")
         .Build();
 
     public string ConnectionString => _postgres.GetConnectionString();
@@ -53,10 +53,10 @@ public sealed class MeetMeshWebApplicationFactory : WebApplicationFactory<Progra
         builder.UseSetting("MeetMesh:AllowPrivateFailureWebhooks", "true");
         builder.UseSetting("MeetMesh:AllowPrivateCalendarFeeds", "true");
         builder.UseSetting("MeetMesh:PublicBaseUrl", "http://localhost:8080");
-        builder.UseSetting("Keycloak:Authority", "http://localhost:8081/realms/meetmesh");
-        builder.UseSetting("Keycloak:ClientId", "meetmesh-api");
-        builder.UseSetting("Keycloak:ClientSecret", "meetmesh-dev-secret");
-        builder.UseSetting("Keycloak:AdminRole", "meetmesh-admin");
+        builder.UseSetting("Keycloak:Authority", "http://localhost:8081/realms/meet-mesh");
+        builder.UseSetting("Keycloak:ClientId", "meet-mesh-api");
+        builder.UseSetting("Keycloak:ClientSecret", "meet-mesh-dev-secret");
+        builder.UseSetting("Keycloak:AdminRole", "meet-mesh-admin");
         builder.UseSetting("Keycloak:RequireHttpsMetadata", "false");
 
         builder.ConfigureServices(services =>
@@ -116,22 +116,22 @@ public sealed class TestAuthHandler(
         if (userKey == "alice")
         {
             claims.Add(new Claim("sub", "kc-sub-alice"));
-            claims.Add(new Claim("email", "alice@meetmesh.local"));
+            claims.Add(new Claim("email", "alice@meet-mesh.local"));
             claims.Add(new Claim("name", "Alice Admin"));
-            claims.Add(new Claim(ClaimTypes.Role, "meetmesh-admin"));
-            claims.Add(new Claim(ClaimTypes.Role, "meetmesh-user"));
+            claims.Add(new Claim(ClaimTypes.Role, "meet-mesh-admin"));
+            claims.Add(new Claim(ClaimTypes.Role, "meet-mesh-user"));
         }
         else if (userKey == "bob")
         {
             claims.Add(new Claim("sub", "kc-sub-bob"));
-            claims.Add(new Claim("email", "bob@meetmesh.local"));
+            claims.Add(new Claim("email", "bob@meet-mesh.local"));
             claims.Add(new Claim("name", "Bob Host"));
-            claims.Add(new Claim(ClaimTypes.Role, "meetmesh-user"));
+            claims.Add(new Claim(ClaimTypes.Role, "meet-mesh-user"));
         }
         else
         {
             claims.Add(new Claim("sub", $"kc-sub-{userKey}"));
-            claims.Add(new Claim("email", $"{userKey}@meetmesh.local"));
+            claims.Add(new Claim("email", $"{userKey}@meet-mesh.local"));
             claims.Add(new Claim("name", userKey));
         }
 

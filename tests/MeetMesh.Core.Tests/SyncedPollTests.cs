@@ -27,13 +27,13 @@ public sealed class SyncedPollTests
         {
             KeycloakSubject = "sub-1",
             DisplayName = "User Default",
-            Email = "user@meetmesh.local"
+            Email = "user@meet-mesh.local"
         };
         var group = new PollGroup
         {
             Name = "Social",
             ParticipantNameOverride = "Group Name",
-            ParticipantEmailOverride = "group@meetmesh.local",
+            ParticipantEmailOverride = "group@meet-mesh.local",
             DefaultRespectWorkingHours = false,
             DefaultMarkBufferOverlapAsMaybe = true
         };
@@ -47,18 +47,18 @@ public sealed class SyncedPollTests
 
         // Inherits from group when poll properties are null
         Assert.Equal("Group Name", poll.ResolveEffectiveParticipantName(user));
-        Assert.Equal("group@meetmesh.local", poll.ResolveEffectiveParticipantEmail(user));
+        Assert.Equal("group@meet-mesh.local", poll.ResolveEffectiveParticipantEmail(user));
         Assert.False(poll.ResolveEffectiveRespectWorkingHours());
         Assert.True(poll.ResolveEffectiveMarkBufferOverlapAsMaybe());
 
         // Poll explicit values override group
         poll.ParticipantName = "Poll Override";
-        poll.ParticipantEmail = "poll@meetmesh.local";
+        poll.ParticipantEmail = "poll@meet-mesh.local";
         poll.RespectWorkingHours = true;
         poll.MarkBufferOverlapAsMaybe = false;
 
         Assert.Equal("Poll Override", poll.ResolveEffectiveParticipantName(user));
-        Assert.Equal("poll@meetmesh.local", poll.ResolveEffectiveParticipantEmail(user));
+        Assert.Equal("poll@meet-mesh.local", poll.ResolveEffectiveParticipantEmail(user));
         Assert.True(poll.ResolveEffectiveRespectWorkingHours());
         Assert.False(poll.ResolveEffectiveMarkBufferOverlapAsMaybe());
 
@@ -70,7 +70,7 @@ public sealed class SyncedPollTests
             Provider = PollProvider.LettuceMeet
         };
         Assert.Equal("User Default", ungrouped.ResolveEffectiveParticipantName(user));
-        Assert.Equal("user@meetmesh.local", ungrouped.ResolveEffectiveParticipantEmail(user));
+        Assert.Equal("user@meet-mesh.local", ungrouped.ResolveEffectiveParticipantEmail(user));
         Assert.True(ungrouped.ResolveEffectiveRespectWorkingHours());
         Assert.False(ungrouped.ResolveEffectiveMarkBufferOverlapAsMaybe());
     }

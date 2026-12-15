@@ -13,7 +13,7 @@ This document covers the cross-cutting HTTP conventions, security rules, and ope
 
 ## Authentication & Multi-Tenant Isolation
 
-- All authenticated `/api/*` endpoints rely on the `HttpOnly`, `SameSite=Lax` session cookie (`meetmesh.session`) issued after Keycloak OIDC sign-in (`GET /api/auth/login`).
+- All authenticated `/api/*` endpoints rely on the `HttpOnly`, `SameSite=Lax` session cookie (`meet-mesh.session`) issued after Keycloak OIDC sign-in (`GET /api/auth/login`).
 - Every database query is strictly scoped to the authenticated user's `UserId`; accessing another user's resource returns `404 Not Found`.
 - Public API routes are limited to `GET /api/auth/login`, `GET /api/auth/me` (returns `{ authenticated: false }` when anonymous), `POST /api/webhooks/google`, and `GET /health`.
 
@@ -56,4 +56,4 @@ ASP.NET Core fixed-window rate limiting returns `429 Too Many Requests` (`applic
 | --- | --- | --- | --- |
 | `POST` | `/api/webhooks/google` | Channel Token + Resource ID | Verifies `X-Goog-Channel-ID`, constant-time `X-Goog-Channel-Token`, `X-Goog-Resource-ID`, and channel expiry; enqueues affected active polls. |
 | `GET` | `/health` | Public | Liveness and PostgreSQL connectivity health check (`200 Healthy`). |
-| `GET` | `/hangfire` | `meetmesh-admin` role | Embedded Hangfire queue dashboard (`401` anonymous, `403` non-admin, CSRF antiforgery enabled). |
+| `GET` | `/hangfire` | `meet-mesh-admin` role | Embedded Hangfire queue dashboard (`401` anonymous, `403` non-admin, CSRF antiforgery enabled). |

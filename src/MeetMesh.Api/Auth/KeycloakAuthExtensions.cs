@@ -18,8 +18,8 @@ namespace MeetMesh.Api.Auth;
 public static class KeycloakAuthExtensions
 {
     public const string AdminPolicy = "MeetMeshAdmin";
-    public const string MeetMeshUserIdClaim = "meetmesh_user_id";
-    public const string SessionCookieName = "meetmesh.session";
+    public const string MeetMeshUserIdClaim = "meet_mesh_user_id";
+    public const string SessionCookieName = "meet-mesh.session";
 
     public static IServiceCollection AddMeetMeshKeycloakAuth(
         this IServiceCollection services,
@@ -123,7 +123,7 @@ public static class KeycloakAuthExtensions
                     var emailClaim = identity.FindFirst("email")?.Value
                         ?? identity.FindFirst(ClaimTypes.Email)?.Value;
                     var hasEmailClaim = !string.IsNullOrWhiteSpace(emailClaim);
-                    var email = hasEmailClaim ? emailClaim! : $"{sub}@meetmesh.local";
+                    var email = hasEmailClaim ? emailClaim! : $"{sub}@meet-mesh.local";
                     var emailVerified = hasEmailClaim && string.Equals(
                         identity.FindFirst("email_verified")?.Value,
                         "true",
@@ -386,7 +386,7 @@ public static class KeycloakAuthExtensions
     {
         var existingRoles = identity.FindAll(ClaimTypes.Role).Select(c => c.Value).ToHashSet(StringComparer.Ordinal);
 
-        // 1. Direct multivalued 'roles' claim (from meetmesh-realm protocol mapper)
+        // 1. Direct multivalued 'roles' claim (from meet-mesh-realm protocol mapper)
         foreach (var roleClaim in identity.FindAll("roles").ToList())
         {
             if (existingRoles.Add(roleClaim.Value))

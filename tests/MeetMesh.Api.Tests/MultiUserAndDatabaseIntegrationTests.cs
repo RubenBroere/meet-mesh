@@ -60,14 +60,14 @@ public sealed class MultiUserAndDatabaseIntegrationTests(MeetMeshWebApplicationF
         var hostA = new User
         {
             KeycloakSubject = $"excl-host-a-{Guid.NewGuid():N}",
-            Email = $"hosta-{Guid.NewGuid():N}@meetmesh.local",
+            Email = $"hosta-{Guid.NewGuid():N}@meet-mesh.local",
             DisplayName = "Host A",
             CreatedAt = now
         };
         var hostB = new User
         {
             KeycloakSubject = $"excl-host-b-{Guid.NewGuid():N}",
-            Email = $"hostb-{Guid.NewGuid():N}@meetmesh.local",
+            Email = $"hostb-{Guid.NewGuid():N}@meet-mesh.local",
             DisplayName = "Host B",
             CreatedAt = now
         };
@@ -157,7 +157,7 @@ public sealed class MultiUserAndDatabaseIntegrationTests(MeetMeshWebApplicationF
             VERSION:2.0
             PRODID:-//MeetMesh//IntegrationTest//EN
             BEGIN:VEVENT
-            UID:test-busy-1@meetmesh.local
+            UID:test-busy-1@meet-mesh.local
             DTSTART:{dtStart}
             DTEND:{dtEnd}
             SUMMARY:Team Standup
@@ -323,7 +323,7 @@ public sealed class MultiUserAndDatabaseIntegrationTests(MeetMeshWebApplicationF
     public async Task UpsertUserAsync_RelinksVerifiedEmailOnSubjectChange_AndRejectsUnverifiedRelink()
     {
         var token = Guid.NewGuid().ToString("N");
-        var email = $"relink-{token}@meetmesh.local";
+        var email = $"relink-{token}@meet-mesh.local";
         var originalSub = $"kc-sub-old-{token}";
         var newSub = $"kc-sub-new-{token}";
         var unverifiedSub = $"kc-sub-unverified-{token}";
@@ -386,7 +386,7 @@ public sealed class MultiUserAndDatabaseIntegrationTests(MeetMeshWebApplicationF
     {
         var token = Guid.NewGuid().ToString("N");
         var sub = $"kc-sub-race-{token}";
-        var email = $"race-{token}@meetmesh.local";
+        var email = $"race-{token}@meet-mesh.local";
 
         async Task<Guid> RunUpsertAsync()
         {
@@ -446,13 +446,13 @@ public sealed class MultiUserAndDatabaseIntegrationTests(MeetMeshWebApplicationF
             VERSION:2.0
             PRODID:-//MeetMesh//Test//EN
             BEGIN:VEVENT
-            UID:work-1-{token}@meetmesh
+            UID:work-1-{token}@meet-mesh
             DTSTART:{dayStamp}T090000Z
             DTEND:{dayStamp}T100000Z
             SUMMARY:Standup
             END:VEVENT
             BEGIN:VEVENT
-            UID:work-2-{token}@meetmesh
+            UID:work-2-{token}@meet-mesh
             DTSTART:{dayStamp}T100000Z
             DTEND:{dayStamp}T110000Z
             SUMMARY:Optional Coffee
@@ -469,19 +469,19 @@ public sealed class MultiUserAndDatabaseIntegrationTests(MeetMeshWebApplicationF
             VERSION:2.0
             PRODID:-//MeetMesh//Test//EN
             BEGIN:VEVENT
-            UID:social-1-{token}@meetmesh
+            UID:social-1-{token}@meet-mesh
             DTSTART:{dayStamp}T110000Z
             DTEND:{dayStamp}T120000Z
             SUMMARY:Party with Ruben
             END:VEVENT
             BEGIN:VEVENT
-            UID:social-2-{token}@meetmesh
+            UID:social-2-{token}@meet-mesh
             DTSTART:{dayStamp}T120000Z
             DTEND:{dayStamp}T130000Z
             SUMMARY:Other Friend Hangout
             END:VEVENT
             BEGIN:VEVENT
-            UID:social-allday-{token}@meetmesh
+            UID:social-allday-{token}@meet-mesh
             DTSTART;VALUE=DATE:{dayStamp}
             DTEND;VALUE=DATE:{nextDayStamp}
             SUMMARY:Ruben Holiday
@@ -574,7 +574,7 @@ public sealed class MultiUserAndDatabaseIntegrationTests(MeetMeshWebApplicationF
             defaultRespectWorkingHours = true,
             defaultMarkBufferOverlapAsMaybe = false,
             participantNameOverride = "Ruben Party",
-            participantEmailOverride = "party@meetmesh.local",
+            participantEmailOverride = "party@meet-mesh.local",
             useCustomCalendarSelection = true,
             calendarRules = new[]
             {
@@ -680,7 +680,7 @@ public sealed class MultiUserAndDatabaseIntegrationTests(MeetMeshWebApplicationF
             defaultRespectWorkingHours = true,
             defaultMarkBufferOverlapAsMaybe = false,
             participantNameOverride = "DJ Ruben",
-            participantEmailOverride = "party@meetmesh.local",
+            participantEmailOverride = "party@meet-mesh.local",
             useCustomCalendarSelection = true,
             calendarRules = Array.Empty<object>()
         });
@@ -843,7 +843,7 @@ public sealed class MultiUserAndDatabaseIntegrationTests(MeetMeshWebApplicationF
         {
             Content = JsonContent.Create(new { pollUrl = "https://lettucemeet.com/l/csrf3" })
         };
-        cookieNoXrwReq.Headers.Add("Cookie", "meetmesh.session=fake-cookie-value");
+        cookieNoXrwReq.Headers.Add("Cookie", "meet-mesh.session=fake-cookie-value");
         var cookieNoXrwResp = await alice.SendAsync(cookieNoXrwReq);
         Assert.Equal(HttpStatusCode.Forbidden, cookieNoXrwResp.StatusCode);
 

@@ -10,7 +10,7 @@ public interface ITokenProtector
 
 public sealed class DataProtectionTokenProtector(IDataProtectionProvider provider) : ITokenProtector
 {
-    private readonly IDataProtector _protector = provider.CreateProtector("MeetMesh.Tokens.v1");
+    private readonly IDataProtector _protector = provider.CreateProtector("meet-mesh.tokens.v1");
 
     public string Protect(string plaintext)
     {

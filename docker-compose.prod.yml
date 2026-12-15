@@ -1,5 +1,7 @@
 # Production Docker Compose template for self-hosting MeetMesh behind an HTTPS reverse proxy
 # (Traefik, Caddy, or Nginx). Supply all required secrets via your environment or a .env file.
+name: meet-mesh
+
 services:
   app:
     build:
@@ -17,7 +19,7 @@ services:
         condition: service_healthy
     environment:
       ASPNETCORE_ENVIRONMENT: Production
-      ConnectionStrings__DefaultConnection: Host=db;Port=5432;Database=${POSTGRES_DB:-meetmesh};Username=${POSTGRES_USER:-meetmesh};Password=${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+      ConnectionStrings__DefaultConnection: Host=db;Port=5432;Database=${POSTGRES_DB:-meet_mesh};Username=${POSTGRES_USER:-meet_mesh};Password=${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
       MeetMesh__PublicBaseUrl: ${MeetMesh__PublicBaseUrl:?MeetMesh__PublicBaseUrl must be set to your public HTTPS origin}
       MeetMesh__AllowPrivateCalendarFeeds: ${MeetMesh__AllowPrivateCalendarFeeds:-false}
       MeetMesh__AllowPrivateFailureWebhooks: ${MeetMesh__AllowPrivateFailureWebhooks:-false}
@@ -26,9 +28,9 @@ services:
       MeetMesh__DataProtectionMasterKey: ${MeetMesh__DataProtectionMasterKey:-}
       Keycloak__Authority: ${Keycloak__Authority:?Keycloak__Authority is required}
       Keycloak__MetadataAddress: ${Keycloak__MetadataAddress:-}
-      Keycloak__ClientId: ${Keycloak__ClientId:-meetmesh-api}
+      Keycloak__ClientId: ${Keycloak__ClientId:-meet-mesh-api}
       Keycloak__ClientSecret: ${Keycloak__ClientSecret:?Keycloak__ClientSecret is required}
-      Keycloak__AdminRole: ${Keycloak__AdminRole:-meetmesh-admin}
+      Keycloak__AdminRole: ${Keycloak__AdminRole:-meet-mesh-admin}
       Keycloak__RequireHttpsMetadata: ${Keycloak__RequireHttpsMetadata:-true}
       Keycloak__AllowVerifiedEmailRelink: ${Keycloak__AllowVerifiedEmailRelink:-false}
       Google__ClientId: ${Google__ClientId:-}
@@ -41,16 +43,16 @@ services:
       - no-new-privileges:true
     mem_limit: 512m
     environment:
-      POSTGRES_DB: ${POSTGRES_DB:-meetmesh}
-      POSTGRES_USER: ${POSTGRES_USER:-meetmesh}
+      POSTGRES_DB: ${POSTGRES_DB:-meet_mesh}
+      POSTGRES_USER: ${POSTGRES_USER:-meet_mesh}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
     volumes:
-      - meetmesh-pgdata:/var/lib/postgresql/data
+      - meet-mesh-pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-meetmesh} -d ${POSTGRES_DB:-meetmesh}"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-meet_mesh} -d ${POSTGRES_DB:-meet_mesh}"]
       interval: 5s
       timeout: 5s
       retries: 10
 
 volumes:
-  meetmesh-pgdata:
+  meet-mesh-pgdata:

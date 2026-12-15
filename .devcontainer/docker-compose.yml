@@ -5,7 +5,7 @@ services:
       dockerfile: Dockerfile
     shm_size: "512mb"
     volumes:
-      - ..:/workspaces/meetmesh:cached
+      - ..:/workspaces/meet-mesh:cached
     command: sleep infinity
     depends_on:
       db:
@@ -14,29 +14,29 @@ services:
         condition: service_started
     environment:
       ASPNETCORE_ENVIRONMENT: Development
-      ConnectionStrings__DefaultConnection: Host=db;Port=5432;Database=meetmesh;Username=meetmesh;Password=meetmesh
+      ConnectionStrings__DefaultConnection: Host=db;Port=5432;Database=meet_mesh;Username=meet_mesh;Password=meet_mesh
       MeetMesh__PublicBaseUrl: http://localhost:5000
       MeetMesh__AllowPrivateCalendarFeeds: "true"
-      Keycloak__Authority: http://localhost:8081/realms/meetmesh
-      Keycloak__MetadataAddress: http://keycloak:8080/realms/meetmesh/.well-known/openid-configuration
-      Keycloak__ClientId: meetmesh-api
-      Keycloak__ClientSecret: meetmesh-dev-secret
-      Keycloak__AdminRole: meetmesh-admin
+      Keycloak__Authority: http://localhost:8081/realms/meet-mesh
+      Keycloak__MetadataAddress: http://keycloak:8080/realms/meet-mesh/.well-known/openid-configuration
+      Keycloak__ClientId: meet-mesh-api
+      Keycloak__ClientSecret: meet-mesh-dev-secret
+      Keycloak__AdminRole: meet-mesh-admin
       Keycloak__RequireHttpsMetadata: "false"
 
   db:
     image: postgres:17-alpine
     restart: unless-stopped
     environment:
-      POSTGRES_DB: meetmesh
-      POSTGRES_USER: meetmesh
-      POSTGRES_PASSWORD: meetmesh
+      POSTGRES_DB: meet_mesh
+      POSTGRES_USER: meet_mesh
+      POSTGRES_PASSWORD: meet_mesh
     ports:
       - "5432:5432"
     volumes:
-      - meetmesh-dev-pgdata:/var/lib/postgresql/data
+      - meet-mesh-dev-pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U meetmesh -d meetmesh"]
+      test: ["CMD-SHELL", "pg_isready -U meet_mesh -d meet_mesh"]
       interval: 5s
       timeout: 5s
       retries: 10
@@ -54,7 +54,7 @@ services:
     ports:
       - "8081:8080"
     volumes:
-      - ../keycloak/meetmesh-realm.json:/opt/keycloak/data/import/meetmesh-realm.json:ro
+      - ../keycloak/meet-mesh-realm.json:/opt/keycloak/data/import/meet-mesh-realm.json:ro
 
 volumes:
-  meetmesh-dev-pgdata:
+  meet-mesh-dev-pgdata:

@@ -20,9 +20,9 @@ public sealed class KeycloakOptions
 
     public string Authority { get; set; } = string.Empty;
     public string? MetadataAddress { get; set; }
-    public string ClientId { get; set; } = "meetmesh-api";
+    public string ClientId { get; set; } = "meet-mesh-api";
     public string ClientSecret { get; set; } = string.Empty;
-    public string AdminRole { get; set; } = "meetmesh-admin";
+    public string AdminRole { get; set; } = "meet-mesh-admin";
     public bool RequireHttpsMetadata { get; set; } = true;
     public bool AllowVerifiedEmailRelink { get; set; }
 }

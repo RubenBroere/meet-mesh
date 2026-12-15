@@ -6,7 +6,7 @@ MeetMesh runs as a single deployable ASP.NET Core process (`MeetMesh.Api`) that 
 
 ```mermaid
 flowchart LR
-    KC["Keycloak (OIDC)\nRealm: meetmesh"]
+    KC["Keycloak (OIDC)\nRealm: meet-mesh"]
     SPA["MeetMesh.Web\n(React + Vite + Tailwind v4)"]
 
     subgraph Process["MeetMesh.Api (.NET 10 Container)"]
@@ -130,10 +130,10 @@ On startup, `DatabaseMigrationExtensions.ApplyMigrationsWithAdvisoryLockAsync()`
 
 ## Background Queue & Rate Limiting
 
-- **Concurrency Guard:** `PollSyncJob.SyncPollAsync` acquires a per-poll distributed lock (`meetmesh:poll-sync:{pollId}`) via `IPollSyncLockProvider` (backed by Hangfire storage distributed locks), allowing independent polls to sync concurrently without overlapping runs on the same poll.
+- **Concurrency Guard:** `PollSyncJob.SyncPollAsync` acquires a per-poll distributed lock (`meet-mesh:poll-sync:{pollId}`) via `IPollSyncLockProvider` (backed by Hangfire storage distributed locks), allowing independent polls to sync concurrently without overlapping runs on the same poll.
 - **Retries:** `[AutomaticRetry(Attempts = 3, DelaysInSeconds = [30, 120, 300])]` retries only transient network/5xx/429 failures (via `TransientPollSyncException`, including failed `.ics` fetches so MeetMesh fails closed rather than voting Available while blind). Permanent failures (`PollNotFound`, `SelectorMismatch`, `ActionRequired`, `Archived`) stop immediately and alert the user.
 - **Per-Provider Throttling:** `ProviderRateLimiterRegistry` applies a `TokenBucketRateLimiter` per provider (`Datumprikker`: 2 tokens/5s, `LettuceMeet`: 5 tokens/5s, `Timeful`: 5 tokens/5s).
 - **Recurring Maintenance Jobs:**
-  - `meetmesh-webhook-renewal` (every 12 hours): renews Google Calendar watch channels expiring within 24 hours.
-  - `meetmesh-periodic-poll-sync` (default every 30 minutes, configurable via `MeetMesh:PeriodicSyncIntervalMinutes`): auto-archives past polls and acts as a safety-net sync for active polls (skipping polls already `Pending` or `Syncing`).
-  - `meetmesh-sync-maintenance` (every 15 minutes): recovers polls stuck in `Syncing` for more than 15 minutes after a worker crash and prunes `poll_sync_attempts` older than 30 days.
+  - `meet-mesh-webhook-renewal` (every 12 hours): renews Google Calendar watch channels expiring within 24 hours.
+  - `meet-mesh-periodic-poll-sync` (default every 30 minutes, configurable via `MeetMesh:PeriodicSyncIntervalMinutes`): auto-archives past polls and acts as a safety-net sync for active polls (skipping polls already `Pending` or `Syncing`).
+  - `meet-mesh-sync-maintenance` (every 15 minutes): recovers polls stuck in `Syncing` for more than 15 minutes after a worker crash and prunes `poll_sync_attempts` older than 30 days.
