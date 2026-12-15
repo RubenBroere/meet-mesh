@@ -56,8 +56,10 @@ Each authenticated host connects their own Google account inside the MeetMesh da
    - `openid`
    - `email`
    - `https://www.googleapis.com/auth/calendar.readonly`
-4. Under **Credentials → Create Credentials → OAuth client ID** (Web application), add the Authorized Redirect URI:
-   - Local: `http://localhost:5000/api/calendars/callback` (or `http://localhost:8080/api/calendars/callback`)
+4. Under **Credentials → Create Credentials → OAuth client ID** (Web application), add the Authorized Redirect URI(s):
+   - Local (Vite hot-reload): `http://localhost:5173/api/calendars/callback`
+   - Local (Direct API): `http://localhost:5000/api/calendars/callback`
+   - Local (Docker Compose): `http://localhost:8080/api/calendars/callback`
    - Production: `https://<your-domain>/api/calendars/callback`
 5. Set the environment variables on MeetMesh:
 
@@ -66,6 +68,8 @@ MeetMesh__PublicBaseUrl=https://meet-mesh.example.com
 Google__ClientId=<your-google-client-id>
 Google__ClientSecret=<your-google-client-secret>
 ```
+
+> **Local Dev Note:** In `Development`, `MeetMesh:PublicBaseUrl` is left empty by default so Google OAuth callbacks automatically match the active local origin (`http://localhost:5173` via Vite or `http://localhost:5000` directly). Set `MeetMesh__PublicBaseUrl` explicitly only if you want a fixed origin (for example, an HTTPS tunnel URL to test Google push webhooks locally).
 
 ### Calendar Selection & Per-Calendar Event Filters
 - After connecting Google Calendar, MeetMesh fetches your paginated `CalendarList` so you can select which calendars count toward busy conflicts.

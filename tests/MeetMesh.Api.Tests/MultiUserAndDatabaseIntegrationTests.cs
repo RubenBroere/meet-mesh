@@ -3,13 +3,17 @@ using System.Net.Http.Json;
 using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
+using Hangfire.Logging;
 using MeetMesh.Api.Auth;
 using MeetMesh.Core.Data;
 using MeetMesh.Core.Entities;
 using MeetMesh.Core.Security;
 using MeetMesh.SyncWorker.Jobs;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using NodaTime;
 using Npgsql;
@@ -1203,6 +1207,86 @@ public sealed class MultiUserAndDatabaseIntegrationTests(MeetMeshWebApplicationF
         Assert.True(overlay.GetProperty("hasSlotData").GetBoolean());
         var slot = Assert.Single(overlay.GetProperty("slots").EnumerateArray());
         Assert.Equal("Available", slot.GetProperty("submittedVote").GetString());
+    }
+
+    [Fact]
+    public async Task GoogleCalendarConnect_UsesIncomingHost_WhenPublicBaseUrlIsEmpty_AndRespectsExplicitOverride()
+    {
+        var devConfig = new ConfigurationBuilder()
+            .SetBasePath(AppContext.BaseDirectory)
+            .AddJsonFile("appsettings.Development.json", optional: false)
+            .Build();
+        Assert.True(string.IsNullOrWhiteSpace(devConfig["MeetMesh:PublicBaseUrl"]));
+
+        try
+        {
+            using var devFactory = factory.WithWebHostBuilder(builder =>
+            {
+                builder.UseEnvironment("Development");
+                builder.UseSetting("MeetMesh:PublicBaseUrl", "");
+                builder.UseSetting("Google:ClientId", "test-google-client-id");
+                builder.UseSetting("Google:ClientSecret", "test-google-client-secret");
+            });
+
+            using var devClient = devFactory.CreateClient(new WebApplicationFactoryClientOptions
+            {
+                AllowAutoRedirect = false
+            });
+            devClient.DefaultRequestHeaders.Add(TestAuthHandler.UserHeader, "alice");
+
+            // Vite dev server proxies /api with changeOrigin: false, preserving Host: localhost:5173
+            using (var viteReq = new HttpRequestMessage(HttpMethod.Get, "/api/calendars/connect"))
+            {
+                viteReq.Headers.Host = "localhost:5173";
+                var viteResp = await devClient.SendAsync(viteReq);
+
+                Assert.Equal(HttpStatusCode.Found, viteResp.StatusCode);
+                var location = Assert.IsType<Uri>(viteResp.Headers.Location);
+                Assert.Equal("accounts.google.com", location.Host);
+                var query = QueryHelpers.ParseQuery(location.Query);
+                Assert.Equal("http://localhost:5173/api/calendars/callback", query["redirect_uri"].ToString());
+            }
+
+            // Direct API access on localhost:5000 resolves to http://localhost:5000/api/calendars/callback
+            using (var directReq = new HttpRequestMessage(HttpMethod.Get, "/api/calendars/connect"))
+            {
+                directReq.Headers.Host = "localhost:5000";
+                var directResp = await devClient.SendAsync(directReq);
+
+                Assert.Equal(HttpStatusCode.Found, directResp.StatusCode);
+                var location = Assert.IsType<Uri>(directResp.Headers.Location);
+                var query = QueryHelpers.ParseQuery(location.Query);
+                Assert.Equal("http://localhost:5000/api/calendars/callback", query["redirect_uri"].ToString());
+            }
+
+            // Explicit MeetMesh:PublicBaseUrl still takes precedence over incoming Host
+            using var overrideFactory = factory.WithWebHostBuilder(builder =>
+            {
+                builder.UseEnvironment("Development");
+                builder.UseSetting("MeetMesh:PublicBaseUrl", "http://localhost:8080");
+                builder.UseSetting("Google:ClientId", "test-google-client-id");
+                builder.UseSetting("Google:ClientSecret", "test-google-client-secret");
+            });
+
+            using var overrideClient = overrideFactory.CreateClient(new WebApplicationFactoryClientOptions
+            {
+                AllowAutoRedirect = false
+            });
+            overrideClient.DefaultRequestHeaders.Add(TestAuthHandler.UserHeader, "alice");
+
+            using var overrideReq = new HttpRequestMessage(HttpMethod.Get, "/api/calendars/connect");
+            overrideReq.Headers.Host = "localhost:5173";
+            var overrideResp = await overrideClient.SendAsync(overrideReq);
+
+            Assert.Equal(HttpStatusCode.Found, overrideResp.StatusCode);
+            var overrideLocation = Assert.IsType<Uri>(overrideResp.Headers.Location);
+            var overrideQuery = QueryHelpers.ParseQuery(overrideLocation.Query);
+            Assert.Equal("http://localhost:8080/api/calendars/callback", overrideQuery["redirect_uri"].ToString());
+        }
+        finally
+        {
+            LogProvider.SetCurrentLogProvider(null);
+        }
     }
 
     private sealed class LocalIcsFeedServer : IAsyncDisposable

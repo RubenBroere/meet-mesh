@@ -48,6 +48,8 @@ npm run dev
 
 Open **http://localhost:5173**.
 
+> **Google Calendar OAuth with Vite:** Because `MeetMesh:PublicBaseUrl` is empty by default in `Development`, connecting Google Calendar from `http://localhost:5173` uses `http://localhost:5173/api/calendars/callback` as the OAuth redirect URI and returns cleanly to Vite. Add `http://localhost:5173/api/calendars/callback` as an Authorized Redirect URI in Google Cloud Console and pass `Google__ClientId` and `Google__ClientSecret` when running `MeetMesh.Api`.
+
 ---
 
 ## 3. Dev-Only API Docs & C# → TypeScript DTO Generation
