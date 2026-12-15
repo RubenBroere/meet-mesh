@@ -24,10 +24,10 @@ export function FailureAlertsBanner({ polls, retryingIds, onRetry }: Props) {
       aria-label="Sync Failure Alerts"
       className="rounded-xl border border-rose-500/40 bg-rose-950/30 p-4 shadow-lg shadow-rose-950/20"
     >
-      <div className="mb-3 flex items-center gap-2 text-rose-300">
-        <AlertTriangle className="h-5 w-5 shrink-0" aria-hidden="true" />
-        <h2 className="text-sm font-semibold tracking-wide uppercase">
-          {failingPolls.length} Poll Sync {failingPolls.length === 1 ? 'Alert' : 'Alerts'} Requiring Attention
+      <div className="mb-2.5 flex items-center gap-2 text-rose-300">
+        <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
+        <h2 className="text-xs font-semibold tracking-wide uppercase">
+          {failingPolls.length} Sync {failingPolls.length === 1 ? 'Issue' : 'Issues'}
         </h2>
       </div>
 

@@ -43,7 +43,7 @@ export function CalendarFilterEditor({ value, onChange, compact = false }: Props
       <div className="grid gap-3 sm:grid-cols-2">
         <div>
           <label htmlFor={includeId} className="mb-1 block text-xs font-medium text-slate-300">
-            Include regex <span className="font-normal text-slate-500">(optional — only matching events block time)</span>
+            Include pattern <span className="font-normal text-slate-500">(only matches block)</span>
           </label>
           <input
             id={includeId}
@@ -56,14 +56,14 @@ export function CalendarFilterEditor({ value, onChange, compact = false }: Props
                 includeEventRegex: e.target.value,
               })
             }
-            placeholder="e.g. Ruben|On-call|Dinner"
+            placeholder="e.g. On-call|Dinner"
             className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 font-mono text-xs text-white placeholder-slate-500 focus:border-indigo-500 focus:outline-none"
           />
         </div>
 
         <div>
           <label htmlFor={excludeId} className="mb-1 block text-xs font-medium text-slate-300">
-            Exclude regex <span className="font-normal text-slate-500">(optional — matching events are ignored)</span>
+            Exclude pattern <span className="font-normal text-slate-500">(matches ignored)</span>
           </label>
           <input
             id={excludeId}
@@ -76,7 +76,7 @@ export function CalendarFilterEditor({ value, onChange, compact = false }: Props
                 excludeEventRegex: e.target.value,
               })
             }
-            placeholder="e.g. ^(Tentative|Optional|WFH|Lunch)"
+            placeholder="e.g. ^(Optional|WFH|Lunch)"
             className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 font-mono text-xs text-white placeholder-slate-500 focus:border-indigo-500 focus:outline-none"
           />
         </div>
@@ -95,7 +95,7 @@ export function CalendarFilterEditor({ value, onChange, compact = false }: Props
             }
             className="h-3.5 w-3.5 rounded border-slate-600 bg-slate-800 text-indigo-500"
           />
-          Also match description &amp; location <span className="text-slate-500">(default: title only)</span>
+          Match description &amp; location
         </label>
 
         <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-300">

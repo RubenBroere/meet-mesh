@@ -24,9 +24,16 @@ interface Props {
   polls: SyncedPollDto[];
   calendars: CalendarConnectionSummary | null;
   settings: UserSettingsDto | null;
+  onPreviewInCalendar?: (groupId: string) => void;
 }
 
-export function PollGroupsPanel({ groups, polls, calendars, settings }: Props) {
+export function PollGroupsPanel({
+  groups,
+  polls,
+  calendars,
+  settings,
+  onPreviewInCalendar,
+}: Props) {
   const queryClient = useQueryClient();
   const deletePollGroupMutation = useDeletePollGroup();
   const calendarItems = useMemo(() => buildCalendarItems(calendars), [calendars]);
@@ -80,28 +87,22 @@ export function PollGroupsPanel({ groups, polls, calendars, settings }: Props) {
   };
 
   return (
-    <div className="space-y-6">
-      <section className="rounded-xl border border-slate-800 bg-slate-900/70 p-6">
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <h2 className="flex items-center gap-2 text-lg font-semibold text-white">
-              <Layers className="h-5 w-5 text-indigo-400" aria-hidden="true" />
-              Poll Groups
-            </h2>
-            <p className="mt-1 text-sm text-slate-400">
-              Create reusable rulesets for different types of polls — such as <span className="text-slate-200">Evening Parties</span> or{' '}
-              <span className="text-slate-200">Afternoons Only</span> — with custom working hours, buffers, participant identity, calendar selection, and event regex filters.
-            </p>
+    <div className="space-y-5">
+      <section className="rounded-xl border border-slate-800 bg-slate-900/70 p-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <Layers className="h-5 w-5 text-indigo-400" aria-hidden="true" />
+            <h2 className="text-base font-semibold text-white">Poll Groups</h2>
           </div>
 
           {!editingGroupId && (
             <button
               type="button"
               onClick={openCreateForm}
-              className="inline-flex shrink-0 items-center gap-2 rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-indigo-500"
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-2 text-sm font-medium text-white transition hover:bg-indigo-500"
             >
               <FolderPlus className="h-4 w-4" aria-hidden="true" />
-              New Poll Group
+              New Group
             </button>
           )}
         </div>
@@ -142,15 +143,15 @@ export function PollGroupsPanel({ groups, polls, calendars, settings }: Props) {
       )}
 
       {groups.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-slate-800 bg-slate-900/40 py-14 text-center">
-          <Layers className="mx-auto h-8 w-8 text-slate-600" aria-hidden="true" />
-          <p className="mt-3 text-sm font-medium text-slate-300">No poll groups configured yet</p>
+        <div className="rounded-xl border border-dashed border-slate-800 bg-slate-900/40 py-12 text-center">
+          <Layers className="mx-auto h-7 w-7 text-slate-600" aria-hidden="true" />
+          <p className="mt-2.5 text-sm font-medium text-slate-300">No groups yet</p>
           <p className="mt-1 text-xs text-slate-500">
-            Polls without a group continue using your global working hours and enabled calendars.
+            Group polls that share custom hours, calendars, or event filters.
           </p>
         </div>
       ) : (
-        <div className="space-y-4">
+        <div className="space-y-3">
           {groups.map((group) => {
             const groupPolls = polls.filter(
               (p) => p.pollGroupId === group.id && p.syncStatus !== 'Archived',
@@ -168,6 +169,9 @@ export function PollGroupsPanel({ groups, polls, calendars, settings }: Props) {
                 isDeleting={deletingId === group.id}
                 onTogglePolls={() =>
                   setExpandedPollsGroupId((prev) => (prev === group.id ? null : group.id))
+                }
+                onPreviewInCalendar={
+                  onPreviewInCalendar ? () => onPreviewInCalendar(group.id) : undefined
                 }
                 onEdit={() => openEditForm(group)}
                 onRequestDelete={() => setPendingDelete(group)}

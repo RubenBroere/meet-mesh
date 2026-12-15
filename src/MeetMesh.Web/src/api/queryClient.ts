@@ -1,5 +1,8 @@
 import { QueryClient } from '@tanstack/react-query';
-import { getGetCalendarsQueryKey } from '../generated/endpoints/calendars/calendars';
+import {
+  getGetCalendarScheduleQueryKey,
+  getGetCalendarsQueryKey,
+} from '../generated/endpoints/calendars/calendars';
 import { getGetPollGroupsQueryKey } from '../generated/endpoints/poll-groups/poll-groups';
 import { getGetPollsQueryKey } from '../generated/endpoints/polls/polls';
 import { getGetSettingsQueryKey } from '../generated/endpoints/settings/settings';
@@ -32,6 +35,7 @@ export async function invalidateWorkspaceQueries(client: QueryClient): Promise<v
     client.invalidateQueries({ queryKey: getGetPollsQueryKey() }),
     client.invalidateQueries({ queryKey: getGetPollGroupsQueryKey() }),
     client.invalidateQueries({ queryKey: getGetCalendarsQueryKey() }),
+    client.invalidateQueries({ queryKey: getGetCalendarScheduleQueryKey() }),
     client.invalidateQueries({ queryKey: getGetSettingsQueryKey() }),
   ]);
 }
@@ -40,12 +44,14 @@ export async function invalidatePollsAndGroups(client: QueryClient): Promise<voi
   await Promise.all([
     client.invalidateQueries({ queryKey: getGetPollsQueryKey() }),
     client.invalidateQueries({ queryKey: getGetPollGroupsQueryKey() }),
+    client.invalidateQueries({ queryKey: getGetCalendarScheduleQueryKey() }),
   ]);
 }
 
 export async function invalidateCalendarsAndPolls(client: QueryClient): Promise<void> {
   await Promise.all([
     client.invalidateQueries({ queryKey: getGetCalendarsQueryKey() }),
+    client.invalidateQueries({ queryKey: getGetCalendarScheduleQueryKey() }),
     client.invalidateQueries({ queryKey: getGetPollsQueryKey() }),
   ]);
 }
@@ -53,6 +59,7 @@ export async function invalidateCalendarsAndPolls(client: QueryClient): Promise<
 export async function invalidateSettingsAndPolls(client: QueryClient): Promise<void> {
   await Promise.all([
     client.invalidateQueries({ queryKey: getGetSettingsQueryKey() }),
+    client.invalidateQueries({ queryKey: getGetCalendarScheduleQueryKey() }),
     client.invalidateQueries({ queryKey: getGetPollsQueryKey() }),
   ]);
 }

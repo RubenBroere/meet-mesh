@@ -169,28 +169,28 @@ export function WorkingWindowsEditor({ windows, onChange, showPresets = true, co
             onClick={() => onChange(createPresetWindows('workdays'))}
             className="rounded-md border border-slate-700 bg-slate-800/80 px-2.5 py-1 text-slate-300 hover:bg-slate-700 hover:text-white"
           >
-            Workdays 09–17
+            Workdays
           </button>
           <button
             type="button"
             onClick={() => onChange(createPresetWindows('afternoons'))}
             className="rounded-md border border-slate-700 bg-slate-800/80 px-2.5 py-1 text-slate-300 hover:bg-slate-700 hover:text-white"
           >
-            Afternoons 13–17
+            Afternoons
           </button>
           <button
             type="button"
             onClick={() => onChange(createPresetWindows('evenings'))}
             className="rounded-md border border-slate-700 bg-slate-800/80 px-2.5 py-1 text-slate-300 hover:bg-slate-700 hover:text-white"
           >
-            Evenings 18–00
+            Evenings
           </button>
           <button
             type="button"
             onClick={() => onChange(createPresetWindows('late-night'))}
             className="rounded-md border border-slate-700 bg-slate-800/80 px-2.5 py-1 text-slate-300 hover:bg-slate-700 hover:text-white"
           >
-            Fri–Sun Parties 19–02
+            Fri–Sun Late
           </button>
           {copyFromWindows && copyFromWindows.length > 0 && (
             <button
@@ -198,7 +198,7 @@ export function WorkingWindowsEditor({ windows, onChange, showPresets = true, co
               onClick={() => onChange(copyFromWindows.map((w) => ({ ...w })))}
               className="rounded-md border border-indigo-500/30 bg-indigo-950/40 px-2.5 py-1 text-indigo-300 hover:bg-indigo-900/50"
             >
-              Copy global hours
+              Copy global
             </button>
           )}
         </div>
@@ -309,11 +309,6 @@ export function WorkingWindowsEditor({ windows, onChange, showPresets = true, co
           );
         })}
       </div>
-
-      <p className="text-xs text-slate-500">
-        Tip: Set an end time earlier than start time (e.g. <code className="text-slate-400">18:00</code> to{' '}
-        <code className="text-slate-400">00:00</code> or <code className="text-slate-400">02:00</code>) for evening / overnight windows crossing midnight.
-      </p>
     </div>
   );
 }

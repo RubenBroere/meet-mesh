@@ -28,6 +28,7 @@ public sealed class SyncedPoll
     public int ConsecutiveFailures { get; set; }
     public Instant? LatestCandidateEndAt { get; set; }
     public Instant? LastSyncedAt { get; set; }
+    public List<SyncedPollSlot>? LastEvaluatedSlots { get; set; }
     public Instant CreatedAt { get; set; }
     public Instant UpdatedAt { get; set; }
 

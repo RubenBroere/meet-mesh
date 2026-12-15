@@ -57,3 +57,26 @@ public enum CalendarSourceKind
     Google = 0,
     Subscribed = 1
 }
+
+public enum PollSlotVote
+{
+    Unavailable = 0,
+    Maybe = 1,
+    Available = 2
+}
+
+public enum ScheduleEventSource
+{
+    Google = 0,
+    Subscribed = 1,
+    Booking = 2
+}
+
+public enum CalendarEventExclusionReason
+{
+    None = 0,
+    CalendarDisabled = 1,
+    CalendarExcludedByGroup = 2,
+    FilteredOutByRule = 3,
+    AllDayIgnored = 4
+}

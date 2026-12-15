@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Claims;
 using System.Security.Cryptography;
 using Hangfire;
@@ -10,6 +11,7 @@ using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using NodaTime;
+using NodaTime.Text;
 
 namespace MeetMesh.Api.Endpoints;
 
@@ -81,6 +83,61 @@ public static class CalendarEndpoints
         .WithSummary("Gets Google Calendar connection status, monitored calendars, and subscribed URL feeds.")
         .Produces<CalendarConnectionSummary>(StatusCodes.Status200OK);
 
+        group.MapGet("/schedule", async (
+            string start,
+            string end,
+            Guid? pollGroupId,
+            bool? ungroupedOnly,
+            bool? refresh,
+            ClaimsPrincipal principal,
+            MeetMeshDbContext db,
+            ICalendarScheduleService scheduleService,
+            IClock clock,
+            CancellationToken ct) =>
+        {
+            if (!TryParseIsoInstant(start, out var startInstant) || !TryParseIsoInstant(end, out var endInstant))
+            {
+                return Results.BadRequest(new ApiErrorResponse("Invalid start or end timestamp. Use ISO-8601 UTC format."));
+            }
+
+            if (endInstant <= startInstant)
+            {
+                return Results.BadRequest(new ApiErrorResponse("Schedule end must be after start."));
+            }
+
+            if (endInstant - startInstant > Duration.FromDays(CalendarScheduleService.MaxWindowDays))
+            {
+                return Results.BadRequest(new ApiErrorResponse($"Schedule window cannot exceed {CalendarScheduleService.MaxWindowDays} days."));
+            }
+
+            var user = await principal.GetRequiredCurrentUserAsync(db, clock, ct);
+            try
+            {
+                var schedule = await scheduleService.GetScheduleAsync(
+                    user.Id,
+                    new Interval(startInstant, endInstant),
+                    pollGroupId,
+                    ungroupedOnly == true,
+                    bypassCache: refresh == true,
+                    ct);
+
+                return Results.Ok(schedule);
+            }
+            catch (KeyNotFoundException ex)
+            {
+                return Results.NotFound(new ApiErrorResponse(ex.Message));
+            }
+            catch (ArgumentException ex)
+            {
+                return Results.BadRequest(new ApiErrorResponse(ex.Message));
+            }
+        })
+        .WithName("getCalendarSchedule")
+        .WithSummary("Returns synced calendar events and overlayed poll slots for a date range, evaluated under an optional poll group lens.")
+        .Produces<CalendarScheduleDto>(StatusCodes.Status200OK)
+        .Produces<ApiErrorResponse>(StatusCodes.Status400BadRequest)
+        .Produces<ApiErrorResponse>(StatusCodes.Status404NotFound);
+
         group.MapGet("/connect", async (
             ClaimsPrincipal principal,
             HttpContext httpContext,
@@ -135,6 +192,7 @@ public static class CalendarEndpoints
             HttpContext httpContext,
             MeetMeshDbContext db,
             ICalendarProvider calendarProvider,
+            CalendarScheduleCache scheduleCache,
             IDataProtectionProvider dataProtection,
             IOptions<MeetMeshOptions> options,
             ILoggerFactory loggerFactory,
@@ -193,6 +251,7 @@ public static class CalendarEndpoints
             try
             {
                 await calendarProvider.CompleteAuthorizationAsync(user.Id, code, redirectUri, webhookUri, ct);
+                scheduleCache.InvalidateUser(user.Id);
                 return Results.Redirect("/?calendar=connected");
             }
             catch (Exception ex)
@@ -209,6 +268,7 @@ public static class CalendarEndpoints
             ClaimsPrincipal principal,
             MeetMeshDbContext db,
             ICalendarProvider calendarProvider,
+            CalendarScheduleCache scheduleCache,
             ILoggerFactory loggerFactory,
             IClock clock,
             CancellationToken ct) =>
@@ -217,6 +277,7 @@ public static class CalendarEndpoints
             try
             {
                 var calendars = await calendarProvider.RefreshCalendarListAsync(user.Id, ct);
+                scheduleCache.InvalidateUser(user.Id);
                 return Results.Ok(calendars.Select(ToMonitoredDto).ToList());
             }
             catch (InvalidOperationException ex)
@@ -246,6 +307,7 @@ public static class CalendarEndpoints
             HttpContext httpContext,
             MeetMeshDbContext db,
             ICalendarProvider calendarProvider,
+            CalendarScheduleCache scheduleCache,
             IBackgroundJobClient backgroundJobs,
             IOptions<MeetMeshOptions> options,
             ILoggerFactory loggerFactory,
@@ -263,6 +325,7 @@ public static class CalendarEndpoints
             try
             {
                 var updated = await calendarProvider.UpdateCalendarSelectionAsync(user.Id, ids, webhookUri, ct);
+                scheduleCache.InvalidateUser(user.Id);
                 await EndpointHelpers.EnqueueActivePollsAsync(db, backgroundJobs, clock, user.Id, ct: ct);
                 return Results.Ok(updated.Select(ToMonitoredDto).ToList());
             }
@@ -291,6 +354,7 @@ public static class CalendarEndpoints
             UpdateCalendarFilterRequest request,
             ClaimsPrincipal principal,
             MeetMeshDbContext db,
+            CalendarScheduleCache scheduleCache,
             IBackgroundJobClient backgroundJobs,
             IClock clock,
             CancellationToken ct) =>
@@ -324,6 +388,7 @@ public static class CalendarEndpoints
             cal.IgnoreAllDayEvents = request.IgnoreAllDayEvents;
 
             await db.SaveChangesAsync(ct);
+            scheduleCache.InvalidateUser(user.Id);
             await EndpointHelpers.EnqueueActivePollsAsync(db, backgroundJobs, clock, user.Id, ct: ct);
 
             return Results.Ok(ToMonitoredDto(cal));
@@ -375,12 +440,14 @@ public static class CalendarEndpoints
             ClaimsPrincipal principal,
             MeetMeshDbContext db,
             ICalendarProvider calendarProvider,
+            CalendarScheduleCache scheduleCache,
             IBackgroundJobClient backgroundJobs,
             IClock clock,
             CancellationToken ct) =>
         {
             var user = await principal.GetRequiredCurrentUserAsync(db, clock, ct);
             await calendarProvider.DisconnectAsync(user.Id, ct);
+            scheduleCache.InvalidateUser(user.Id);
             await EndpointHelpers.EnqueueActivePollsAsync(db, backgroundJobs, clock, user.Id, ct: ct);
             return Results.NoContent();
         })
@@ -416,6 +483,7 @@ public static class CalendarEndpoints
             ClaimsPrincipal principal,
             MeetMeshDbContext db,
             ISubscribedCalendarService subscribedCalendarService,
+            CalendarScheduleCache scheduleCache,
             IBackgroundJobClient backgroundJobs,
             ILoggerFactory loggerFactory,
             IClock clock,
@@ -440,6 +508,7 @@ public static class CalendarEndpoints
                     request.FeedUrl,
                     ct);
 
+                scheduleCache.InvalidateUser(user.Id);
                 await EndpointHelpers.EnqueueActivePollsAsync(db, backgroundJobs, clock, user.Id, ct: ct);
                 return Results.Created($"/api/calendars/subscriptions/{created.Id}", ToDto(created));
             }
@@ -478,6 +547,7 @@ public static class CalendarEndpoints
             UpdateSubscriptionRequest request,
             ClaimsPrincipal principal,
             MeetMeshDbContext db,
+            CalendarScheduleCache scheduleCache,
             IBackgroundJobClient backgroundJobs,
             IClock clock,
             CancellationToken ct) =>
@@ -552,6 +622,7 @@ public static class CalendarEndpoints
 
             sub.UpdatedAt = clock.GetCurrentInstant();
             await db.SaveChangesAsync(ct);
+            scheduleCache.InvalidateUser(user.Id);
 
             if (resyncNeeded)
             {
@@ -571,6 +642,7 @@ public static class CalendarEndpoints
             ClaimsPrincipal principal,
             MeetMeshDbContext db,
             ISubscribedCalendarService subscribedCalendarService,
+            CalendarScheduleCache scheduleCache,
             IBackgroundJobClient backgroundJobs,
             IClock clock,
             CancellationToken ct) =>
@@ -579,6 +651,7 @@ public static class CalendarEndpoints
             try
             {
                 var updated = await subscribedCalendarService.RefreshAsync(user.Id, id, ct);
+                scheduleCache.InvalidateUser(user.Id);
                 if (updated.IsEnabled && updated.LastError is null)
                 {
                     await EndpointHelpers.EnqueueActivePollsAsync(db, backgroundJobs, clock, user.Id, ct: ct);
@@ -601,6 +674,7 @@ public static class CalendarEndpoints
             Guid id,
             ClaimsPrincipal principal,
             MeetMeshDbContext db,
+            CalendarScheduleCache scheduleCache,
             IBackgroundJobClient backgroundJobs,
             IClock clock,
             CancellationToken ct) =>
@@ -614,6 +688,7 @@ public static class CalendarEndpoints
 
             db.SubscribedCalendars.Remove(sub);
             await db.SaveChangesAsync(ct);
+            scheduleCache.InvalidateUser(user.Id);
 
             await EndpointHelpers.EnqueueActivePollsAsync(db, backgroundJobs, clock, user.Id, ct: ct);
             return Results.NoContent();
@@ -624,6 +699,42 @@ public static class CalendarEndpoints
         .Produces(StatusCodes.Status404NotFound);
 
         return app;
+    }
+
+    private static bool TryParseIsoInstant(string? raw, out Instant instant)
+    {
+        instant = default;
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return false;
+        }
+
+        var trimmed = raw.Trim();
+        var extended = InstantPattern.ExtendedIso.Parse(trimmed);
+        if (extended.Success)
+        {
+            instant = extended.Value;
+            return true;
+        }
+
+        var general = InstantPattern.General.Parse(trimmed);
+        if (general.Success)
+        {
+            instant = general.Value;
+            return true;
+        }
+
+        if (DateTimeOffset.TryParse(
+            trimmed,
+            CultureInfo.InvariantCulture,
+            DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal,
+            out var dto))
+        {
+            instant = Instant.FromDateTimeOffset(dto);
+            return true;
+        }
+
+        return false;
     }
 
     private static MonitoredCalendarDto ToMonitoredDto(MonitoredCalendar c) => new(

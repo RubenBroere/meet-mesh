@@ -378,11 +378,9 @@ export function PollEditDrawer({
               className="flex items-center gap-1.5 font-medium text-slate-300"
             >
               <KeyRound className="h-3.5 w-3.5 text-indigo-400" aria-hidden="true" />
-              {poll.provider === 'LettuceMeet'
-                ? 'LettuceMeet Bearer Token'
-                : 'Timeful Session Cookie'}
+              {poll.provider === 'LettuceMeet' ? 'Session token' : 'Session cookie'}
               <span className="font-normal text-slate-500">
-                ({poll.hasProviderToken ? 'saved — enter new value to replace' : 'none saved'})
+                ({poll.hasProviderToken ? 'saved' : 'not set'})
               </span>
             </label>
             {poll.hasProviderToken && (
@@ -412,9 +410,9 @@ export function PollEditDrawer({
             onChange={(e) => setDraft({ ...draft, newProviderToken: e.target.value })}
             placeholder={
               poll.hasProviderToken
-                ? 'Leave blank to keep existing saved token'
+                ? 'Leave blank to keep current'
                 : poll.provider === 'LettuceMeet'
-                  ? 'Optional Bearer token'
+                  ? 'Optional session token'
                   : 'Optional session cookie'
             }
             className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white placeholder-slate-500 disabled:opacity-40"

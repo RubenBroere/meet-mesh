@@ -26,7 +26,7 @@ export function PollGroupCalendarRulesEditor({
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-center gap-2 text-sm font-semibold text-white">
           <Calendar className="h-4 w-4 text-indigo-400" aria-hidden="true" />
-          Calendar Selection &amp; Event Filters
+          Calendars &amp; Filters
         </div>
 
         <div className="flex flex-wrap gap-2 text-xs">
@@ -40,7 +40,7 @@ export function PollGroupCalendarRulesEditor({
                 : 'border border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800'
             }`}
           >
-            Use globally enabled calendars
+            Global calendars
           </button>
           <button
             type="button"
@@ -52,18 +52,18 @@ export function PollGroupCalendarRulesEditor({
                 : 'border border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800'
             }`}
           >
-            Select specific calendars
+            Custom selection
           </button>
         </div>
       </div>
 
       {!calendarsLoaded ? (
         <p role="status" className="text-xs text-amber-300">
-          Loading connected calendars… Saving is disabled until calendar sources finish loading so stored rules are preserved.
+          Loading connected calendars…
         </p>
       ) : calendarItems.length === 0 ? (
         <p className="text-xs text-slate-500">
-          No Google Calendars or subscribed .ics feeds connected yet. Connect a calendar in the Calendars tab to configure per-calendar selection or regex rules.
+          No calendars connected yet. Add Google Calendar or an .ics feed from Calendar Sources.
         </p>
       ) : (
         <div className="divide-y divide-slate-800 rounded-lg border border-slate-800 bg-slate-950/60">

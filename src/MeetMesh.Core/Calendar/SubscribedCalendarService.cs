@@ -30,6 +30,13 @@ public interface ISubscribedCalendarService
         string fallbackTimeZoneId,
         IReadOnlyList<SubscribedCalendarQuery>? calendarQueries = null,
         CancellationToken ct = default);
+
+    Task<CalendarEventsFetchResult> GetCalendarEventsAsync(
+        Guid userId,
+        Interval window,
+        string fallbackTimeZoneId,
+        IReadOnlyList<SubscribedCalendar> subscriptions,
+        CancellationToken ct = default);
 }
 
 public sealed class SubscribedCalendarService(
@@ -268,6 +275,75 @@ public sealed class SubscribedCalendarService(
         }
 
         return busyIntervals;
+    }
+
+    public async Task<CalendarEventsFetchResult> GetCalendarEventsAsync(
+        Guid userId,
+        Interval window,
+        string fallbackTimeZoneId,
+        IReadOnlyList<SubscribedCalendar> subscriptions,
+        CancellationToken ct = default)
+    {
+        if (subscriptions.Count == 0)
+        {
+            return new CalendarEventsFetchResult([], []);
+        }
+
+        var snapshots = new List<CalendarEventSnapshot>();
+        var warnings = new List<string>();
+
+        foreach (var sub in subscriptions)
+        {
+            ct.ThrowIfCancellationRequested();
+            try
+            {
+                var (isValid, uri, error) = await OutboundUrlValidator.ValidateOutboundUrlAsync(
+                    sub.FeedUrl,
+                    allowPrivateAndHttp: options.Value.AllowPrivateCalendarFeeds,
+                    normalizeWebcal: true,
+                    ct);
+
+                if (!isValid || uri is null)
+                {
+                    warnings.Add($"Feed \"{sub.Name}\" could not be loaded: {error ?? "invalid URL"}.");
+                    continue;
+                }
+
+                var (icsContent, _, _) = await FetchIcsContentAsync(uri, ct);
+                var parsed = IcsCalendarParser.ParseEvents(icsContent, window, fallbackTimeZoneId, ct);
+                var calKey = sub.Id.ToString("D");
+
+                foreach (var raw in parsed.Events)
+                {
+                    snapshots.Add(new CalendarEventSnapshot(
+                        raw.EventId,
+                        raw.Summary,
+                        raw.Description,
+                        raw.Location,
+                        raw.Start,
+                        raw.End,
+                        raw.IsAllDay,
+                        ScheduleEventSource.Subscribed,
+                        calKey,
+                        sub.Name));
+                }
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                logger.LogWarning(
+                    ex,
+                    "Failed to load subscribed calendar {SubscriptionId} ({Host}) for schedule view",
+                    sub.Id,
+                    GetSafeHost(sub.FeedUrl));
+                warnings.Add($"Could not load feed \"{sub.Name}\".");
+            }
+        }
+
+        return new CalendarEventsFetchResult(snapshots, warnings);
     }
 
     private async Task<(ParsedIcsFeed Parsed, string? ETag, string? LastModified)> FetchAndParseAsync(

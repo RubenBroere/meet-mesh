@@ -33,7 +33,8 @@ public sealed record PollSyncResult(
     Instant? LatestCandidateEndAt = null,
     PollSyncErrorCode ErrorCode = PollSyncErrorCode.None,
     string? ErrorMessage = null,
-    bool IsTransientFailure = false)
+    bool IsTransientFailure = false,
+    IReadOnlyList<SyncedPollSlot>? EvaluatedSlots = null)
 {
     public static PollSyncResult Success(
         int evaluated,
@@ -41,8 +42,9 @@ public sealed record PollSyncResult(
         int maybe = 0,
         string? title = null,
         string? responseId = null,
-        Instant? latestEnd = null) =>
-        new(PollSyncStatus.Synced, evaluated, available, maybe, title, responseId, latestEnd);
+        Instant? latestEnd = null,
+        IReadOnlyList<SyncedPollSlot>? evaluatedSlots = null) =>
+        new(PollSyncStatus.Synced, evaluated, available, maybe, title, responseId, latestEnd, EvaluatedSlots: evaluatedSlots);
 
     public static PollSyncResult Archived(string? title = null, Instant? latestEnd = null, string? reason = null) =>
         new(PollSyncStatus.Archived, PollTitle: title, LatestCandidateEndAt: latestEnd, ErrorMessage: reason);

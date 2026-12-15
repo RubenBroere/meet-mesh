@@ -89,26 +89,33 @@ public sealed class CalendarEventFilter
         string? summary,
         string? description,
         string? location,
+        bool isAllDay) =>
+        EvaluateExclusionReason(summary, description, location, isAllDay) == CalendarEventExclusionReason.None;
+
+    public CalendarEventExclusionReason EvaluateExclusionReason(
+        string? summary,
+        string? description,
+        string? location,
         bool isAllDay)
     {
         if (IgnoreAllDayEvents && isAllDay)
         {
-            return false;
+            return CalendarEventExclusionReason.AllDayIgnored;
         }
 
         // Fail closed (matchOnTimeout: true) for include regex so a timeout never silently drops a busy event
         if (_includeCompiled is not null && !MatchesAnyField(_includeCompiled, summary, description, location, matchOnTimeout: true))
         {
-            return false;
+            return CalendarEventExclusionReason.FilteredOutByRule;
         }
 
         // Fail closed (matchOnTimeout: false) for exclude regex so a timeout never silently excludes a busy event
         if (_excludeCompiled is not null && MatchesAnyField(_excludeCompiled, summary, description, location, matchOnTimeout: false))
         {
-            return false;
+            return CalendarEventExclusionReason.FilteredOutByRule;
         }
 
-        return true;
+        return CalendarEventExclusionReason.None;
     }
 
     private bool MatchesAnyField(Regex regex, string? summary, string? description, string? location, bool matchOnTimeout)

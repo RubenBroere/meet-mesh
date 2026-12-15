@@ -12,15 +12,16 @@ import {
   RefreshCw,
   Settings,
   Shield,
-  Sparkles,
   X,
 } from 'lucide-react';
 import { setUnauthorizedHandler } from './api/mutator';
 import { invalidatePollsAndGroups, invalidateWorkspaceQueries } from './api/queryClient';
-import { CalendarPanel } from './components/CalendarPanel';
 import { FailureAlertsBanner } from './components/FailureAlertsBanner';
 import { PollGroupsPanel } from './components/PollGroupsPanel';
 import { PollsPanel } from './components/PollsPanel';
+import { CalendarSourcesDrawer } from './components/schedule/CalendarSourcesDrawer';
+import { CalendarWorkspace, type GroupLens } from './components/schedule/CalendarWorkspace';
+import { getTodayDateKey, resolveSafeTimeZone } from './components/schedule/scheduleUtils';
 import { SettingsPanel } from './components/SettingsPanel';
 import {
   getAntiforgeryToken,
@@ -32,8 +33,9 @@ import { useGetCalendars } from './generated/endpoints/calendars/calendars';
 import { useGetPollGroups } from './generated/endpoints/poll-groups/poll-groups';
 import { useGetPolls, useRetrySyncPoll } from './generated/endpoints/polls/polls';
 import { useGetSettings } from './generated/endpoints/settings/settings';
+import type { SyncedPollDto } from './types';
 
-type Tab = 'polls' | 'groups' | 'calendars' | 'settings';
+type Tab = 'calendar' | 'polls' | 'groups' | 'settings';
 
 const OAUTH_ERROR_MESSAGES: Record<string, string> = {
   not_configured: 'Google OAuth credentials are not configured on the server.',
@@ -51,10 +53,18 @@ function mapOAuthErrorCode(rawCode: string): string {
 export function App() {
   const queryClient = useQueryClient();
   const [sessionExpiredNotice, setSessionExpiredNotice] = useState(false);
-  const [activeTab, setActiveTab] = useState<Tab>(() => {
+  const [activeTab, setActiveTab] = useState<Tab>('calendar');
+  const [sourcesDrawerOpen, setSourcesDrawerOpen] = useState(() => {
     const params = new URLSearchParams(window.location.search);
-    return params.get('calendarError') || params.get('calendar') === 'connected' ? 'calendars' : 'polls';
+    return Boolean(params.get('calendarError') || params.get('calendar') === 'connected');
   });
+  const [calendarLens, setCalendarLens] = useState<GroupLens>('all');
+  const [calendarAnchorDate, setCalendarAnchorDate] = useState<string>(() =>
+    getTodayDateKey(resolveSafeTimeZone(null)),
+  );
+  const [highlightedPollId, setHighlightedPollId] = useState<string | null>(null);
+  const [editPollIdOnOpen, setEditPollIdOnOpen] = useState<string | null>(null);
+
   const [retryingIds, setRetryingIds] = useState<Set<string>>(new Set());
   const [actionError, setActionError] = useState<string | null>(null);
   const [dismissedQueryError, setDismissedQueryError] = useState<string | null>(null);
@@ -145,7 +155,7 @@ export function App() {
     }
   };
 
-  // Top-level POST form submission with antiforgery token so OIDC RP-initiated logout redirects cleanly to Keycloak
+  // Top-level POST form submission with antiforgery token so OIDC RP-initiated logout redirects cleanly
   const handleLogout = async () => {
     if (signingOut) return;
     setSigningOut(true);
@@ -174,6 +184,23 @@ export function App() {
     }
   };
 
+  const handlePreviewGroupInCalendar = (groupId: string) => {
+    setCalendarLens(groupId);
+    setHighlightedPollId(null);
+    setActiveTab('calendar');
+  };
+
+  const handleViewPollInCalendar = (poll: SyncedPollDto) => {
+    setCalendarLens(poll.pollGroupId ?? 'all');
+    setHighlightedPollId(poll.id);
+    setActiveTab('calendar');
+  };
+
+  const handleEditPollFromCalendar = (pollId: string) => {
+    setEditPollIdOnOpen(pollId);
+    setActiveTab('polls');
+  };
+
   if (meQuery.isError && !auth) {
     const errMsg =
       meQuery.error instanceof Error ? meQuery.error.message : 'Could not reach MeetMesh API.';
@@ -197,7 +224,10 @@ export function App() {
 
   if (!auth) {
     return (
-      <div role="status" className="flex min-h-screen items-center justify-center text-sm text-slate-400">
+      <div
+        role="status"
+        className="flex min-h-screen items-center justify-center text-sm text-slate-400"
+      >
         Loading MeetMesh…
       </div>
     );
@@ -206,38 +236,36 @@ export function App() {
   if (!auth.authenticated || !auth.user) {
     return (
       <div className="flex min-h-screen flex-col items-center justify-center bg-gradient-to-b from-slate-950 via-slate-900 to-slate-950 p-6">
-        <div className="w-full max-w-md rounded-2xl border border-slate-800 bg-slate-900/80 p-8 shadow-2xl">
-          <div className="mb-6 flex items-center gap-3">
-            <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-indigo-600/20 text-indigo-400 ring-1 ring-indigo-500/40">
-              <CalendarClock className="h-6 w-6" aria-hidden="true" />
+        <div className="w-full max-w-sm rounded-2xl border border-slate-800 bg-slate-900/80 p-8 shadow-2xl">
+          <div className="mb-5 flex items-center gap-3">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-600/20 text-indigo-400 ring-1 ring-indigo-500/40">
+              <CalendarClock className="h-5 w-5" aria-hidden="true" />
             </div>
             <div>
               <h1 className="text-xl font-bold text-white">MeetMesh</h1>
-              <p className="text-xs text-slate-400">Calendar &amp; Poll Auto-Sync</p>
+              <p className="text-xs text-slate-400">Calendar &amp; poll sync</p>
             </div>
           </div>
 
           {sessionExpiredNotice && (
             <div
               role="alert"
-              className="mb-4 rounded-lg border border-amber-500/30 bg-amber-950/30 px-3.5 py-2.5 text-xs text-amber-200"
+              className="mb-4 rounded-lg border border-amber-500/30 bg-amber-950/30 px-3.5 py-2 text-xs text-amber-200"
             >
-              Your session has expired. Please sign in again to continue.
+              Session expired. Please sign in again.
             </div>
           )}
 
           <p className="text-sm leading-relaxed text-slate-300">
-            Keep your <span className="font-medium text-white">LettuceMeet</span>,{' '}
-            <span className="font-medium text-white">Datumprikker</span>, and{' '}
-            <span className="font-medium text-white">Timeful</span> availability mirrored with your Google Calendar and subscribed iCalendar (<code className="text-indigo-300">.ics</code>) feeds automatically.
+            Keep your scheduling polls synced with your calendars automatically.
           </p>
 
           <a
             href="/api/auth/login"
-            className="mt-6 flex w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-3 text-sm font-semibold text-white transition hover:bg-indigo-500"
+            className="mt-6 flex w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-indigo-500"
           >
             <LogIn className="h-4 w-4" aria-hidden="true" />
-            Sign in with Keycloak
+            Sign in
           </a>
         </div>
       </div>
@@ -253,15 +281,25 @@ export function App() {
     calendars !== null &&
     (calendars.isConnected || calendars.subscriptions.some((s) => s.isEnabled));
 
+  const failingPollsCount = polls.filter(
+    (p) => p.syncStatus === 'Failed' || p.syncStatus === 'ActionRequired',
+  ).length;
+
   const tabs = [
-    { key: 'polls' as const, label: 'Synced Polls', Icon: Link2 },
+    { key: 'calendar' as const, label: 'Calendar', Icon: Calendar, badge: null as number | null },
+    {
+      key: 'polls' as const,
+      label: 'Polls',
+      Icon: Link2,
+      badge: failingPollsCount > 0 ? failingPollsCount : null,
+    },
     {
       key: 'groups' as const,
-      label: `Poll Groups${pollGroups.length > 0 ? ` (${pollGroups.length})` : ''}`,
+      label: 'Groups',
       Icon: Layers,
+      badge: pollGroups.length > 0 ? pollGroups.length : null,
     },
-    { key: 'calendars' as const, label: 'Calendars', Icon: Calendar },
-    { key: 'settings' as const, label: 'Working Hours & Alerts', Icon: Settings },
+    { key: 'settings' as const, label: 'Settings', Icon: Settings, badge: null as number | null },
   ];
 
   return (
@@ -274,17 +312,57 @@ export function App() {
       </a>
 
       <header className="sticky top-0 z-20 border-b border-slate-800/80 bg-slate-950/90 backdrop-blur">
-        <div className="mx-auto flex max-w-5xl items-center justify-between gap-4 px-4 py-3.5 sm:px-6">
-          <div className="flex items-center gap-3">
-            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-indigo-600/20 text-indigo-400 ring-1 ring-indigo-500/40">
-              <CalendarClock className="h-5 w-5" aria-hidden="true" />
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="font-bold tracking-tight text-white">MeetMesh</span>
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3 sm:px-6">
+          <div className="flex items-center gap-6">
+            <div className="flex items-center gap-2.5">
+              <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-indigo-600/20 text-indigo-400 ring-1 ring-indigo-500/40">
+                <CalendarClock className="h-4.5 w-4.5" aria-hidden="true" />
               </div>
-              <p className="text-xs text-slate-400">{auth.user.email}</p>
+              <span className="font-bold tracking-tight text-white">MeetMesh</span>
             </div>
+
+            <nav aria-label="Workspace sections" className="hidden md:block">
+              <div role="tablist" className="flex items-center gap-1">
+                {tabs.map(({ key, label, Icon, badge }) => {
+                  const selected = activeTab === key;
+                  return (
+                    <button
+                      key={key}
+                      id={`tab-${key}`}
+                      role="tab"
+                      type="button"
+                      aria-selected={selected}
+                      aria-controls={`tabpanel-${key}`}
+                      onClick={() => {
+                        setEditPollIdOnOpen(null);
+                        setActiveTab(key);
+                      }}
+                      className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium transition ${
+                        selected
+                          ? 'bg-indigo-600 text-white shadow-sm'
+                          : 'text-slate-400 hover:bg-slate-900 hover:text-slate-100'
+                      }`}
+                    >
+                      <Icon className="h-4 w-4" aria-hidden="true" />
+                      {label}
+                      {badge !== null && (
+                        <span
+                          className={`rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${
+                            key === 'polls'
+                              ? 'bg-rose-500/25 text-rose-200'
+                              : selected
+                                ? 'bg-indigo-500/50 text-white'
+                                : 'bg-slate-800 text-slate-400'
+                          }`}
+                        >
+                          {badge}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </nav>
           </div>
 
           <div className="flex items-center gap-2">
@@ -293,13 +371,16 @@ export function App() {
                 href="/hangfire"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-800"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-800"
               >
                 <Activity className="h-3.5 w-3.5 text-indigo-400" aria-hidden="true" />
-                Hangfire Queue
+                Sync Queue
               </a>
             )}
-            <span className="hidden items-center gap-1 rounded-lg bg-slate-900 px-2.5 py-1.5 text-xs text-slate-400 sm:inline-flex">
+            <span
+              className="hidden items-center gap-1 rounded-lg bg-slate-900 px-2.5 py-1.5 text-xs text-slate-400 sm:inline-flex"
+              title={auth.user.email}
+            >
               <Shield className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
               {auth.user.displayName}
             </span>
@@ -314,9 +395,49 @@ export function App() {
             </button>
           </div>
         </div>
+
+        {/* Mobile navigation row */}
+        <nav
+          aria-label="Workspace sections mobile"
+          className="flex items-center gap-1 overflow-x-auto border-t border-slate-800/80 px-4 py-2 md:hidden"
+        >
+          {tabs.map(({ key, label, Icon, badge }) => {
+            const selected = activeTab === key;
+            return (
+              <button
+                key={key}
+                type="button"
+                aria-current={selected ? 'page' : undefined}
+                onClick={() => {
+                  setEditPollIdOnOpen(null);
+                  setActiveTab(key);
+                }}
+                className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition ${
+                  selected
+                    ? 'bg-indigo-600 text-white'
+                    : 'text-slate-400 hover:bg-slate-900 hover:text-slate-100'
+                }`}
+              >
+                <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+                {label}
+                {badge !== null && (
+                  <span
+                    className={`rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${
+                      key === 'polls'
+                        ? 'bg-rose-500/25 text-rose-200'
+                        : 'bg-slate-800 text-slate-300'
+                    }`}
+                  >
+                    {badge}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </nav>
       </header>
 
-      <main id="main-content" className="mx-auto max-w-5xl space-y-6 px-4 py-6 sm:px-6">
+      <main id="main-content" className="mx-auto max-w-6xl space-y-5 px-4 py-5 sm:px-6">
         {visibleError && (
           <div
             role="alert"
@@ -360,66 +481,52 @@ export function App() {
         />
 
         {calendars && !hasAnyCalendarSource && (
-          <div className="flex flex-col items-start justify-between gap-3 rounded-xl border border-indigo-500/30 bg-indigo-950/25 p-4 sm:flex-row sm:items-center">
-            <div className="text-sm text-indigo-200">
-              <strong className="text-white">Connect a calendar</strong> (Google Calendar OAuth or a subscribed{' '}
-              <code className="text-indigo-300">.ics</code> URL) to enable automatic free/busy syncing for your polls.
-            </div>
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-indigo-500/30 bg-indigo-950/25 px-4 py-3">
+            <span className="text-sm text-indigo-200">
+              No calendars connected yet. Add Google Calendar or an <code className="text-indigo-300">.ics</code> feed to sync availability.
+            </span>
             <button
               type="button"
-              onClick={() => setActiveTab('calendars')}
+              onClick={() => setSourcesDrawerOpen(true)}
               className="shrink-0 rounded-lg bg-indigo-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-indigo-500"
             >
-              Go to Calendars
+              Connect Calendar
             </button>
           </div>
         )}
 
-        {/* Navigation Tabs */}
-        <nav
-          aria-label="Workspace sections"
-          className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-3"
-        >
-          <div role="tablist" className="flex flex-wrap gap-2">
-            {tabs.map(({ key, label, Icon }) => {
-              const selected = activeTab === key;
-              return (
-                <button
-                  key={key}
-                  id={`tab-${key}`}
-                  role="tab"
-                  type="button"
-                  aria-selected={selected}
-                  aria-controls={`tabpanel-${key}`}
-                  onClick={() => setActiveTab(key)}
-                  className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-sm font-medium transition ${
-                    selected
-                      ? 'bg-indigo-600 text-white shadow-sm'
-                      : 'text-slate-400 hover:bg-slate-900 hover:text-slate-100'
-                  }`}
-                >
-                  <Icon className="h-4 w-4" aria-hidden="true" />
-                  {label}
-                </button>
-              );
-            })}
-          </div>
-
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-800 bg-slate-900/70 px-3 py-1 text-xs text-slate-400">
-            <Sparkles className="h-3.5 w-3.5 text-indigo-400" aria-hidden="true" />
-            Booking Links — Phase 3
-          </span>
-        </nav>
-
         <div id={`tabpanel-${activeTab}`} role="tabpanel" aria-labelledby={`tab-${activeTab}`}>
+          {activeTab === 'calendar' && (
+            <CalendarWorkspace
+              pollGroups={pollGroups}
+              calendars={calendars}
+              settings={settings}
+              defaultName={auth.user.displayName}
+              defaultEmail={auth.user.email}
+              retryingIds={retryingIds}
+              lens={calendarLens}
+              anchorDateKey={calendarAnchorDate}
+              highlightedPollId={highlightedPollId}
+              onChangeLens={setCalendarLens}
+              onChangeAnchorDateKey={setCalendarAnchorDate}
+              onClearHighlightedPoll={() => setHighlightedPollId(null)}
+              onRetryPoll={handleRetrySync}
+              onEditPoll={handleEditPollFromCalendar}
+              onOpenSources={() => setSourcesDrawerOpen(true)}
+            />
+          )}
+
           {activeTab === 'polls' && (
             <PollsPanel
+              key={editPollIdOnOpen ?? 'polls'}
               polls={polls}
               pollGroups={pollGroups}
               defaultName={auth.user.displayName}
               defaultEmail={auth.user.email}
               retryingIds={retryingIds}
               onRetry={handleRetrySync}
+              onViewInCalendar={handleViewPollInCalendar}
+              initialEditingPollId={editPollIdOnOpen}
             />
           )}
 
@@ -429,20 +536,28 @@ export function App() {
               polls={polls}
               calendars={calendars}
               settings={settings}
+              onPreviewInCalendar={handlePreviewGroupInCalendar}
             />
           )}
 
-          {activeTab === 'calendars' && (
-            <CalendarPanel
-              summary={calendars}
+          {activeTab === 'settings' && settings && (
+            <SettingsPanel
+              settings={settings}
+              calendars={calendars}
               oauthError={oauthError}
               onDismissOAuthError={() => setOauthError(null)}
             />
           )}
-
-          {activeTab === 'settings' && settings && <SettingsPanel settings={settings} />}
         </div>
       </main>
+
+      <CalendarSourcesDrawer
+        open={sourcesDrawerOpen}
+        summary={calendars}
+        oauthError={oauthError}
+        onDismissOAuthError={() => setOauthError(null)}
+        onClose={() => setSourcesDrawerOpen(false)}
+      />
     </div>
   );
 }

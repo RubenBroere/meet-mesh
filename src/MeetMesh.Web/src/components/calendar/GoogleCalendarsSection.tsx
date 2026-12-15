@@ -66,7 +66,17 @@ export function GoogleCalendarsSection({
     (selectedIds.length !== savedSelected.length ||
       selectedIds.some((id) => !savedSelected.includes(id)));
 
+  const [mountedAt] = useState(() => Date.now());
   const isAnyBusy = busyAction !== null;
+  const needsWatchRenewal = Boolean(
+    summary?.calendars.some(
+      (c) =>
+        c.isEnabled &&
+        (!c.hasActiveWebhook ||
+          (c.webhookExpiresAt !== null &&
+            new Date(c.webhookExpiresAt).getTime() - mountedAt < 24 * 60 * 60 * 1000)),
+    ),
+  );
 
   const toggleCalendar = (calId: string) => {
     const set = new Set(effectiveSelected);
@@ -189,26 +199,28 @@ export function GoogleCalendarsSection({
   };
 
   return (
-    <section className="rounded-xl border border-slate-800 bg-slate-900/70 p-6">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+    <section className="rounded-xl border border-slate-800 bg-slate-900/70 p-5">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h2 className="flex items-center gap-2 text-lg font-semibold text-white">
-            <Calendar className="h-5 w-5 text-indigo-400" aria-hidden="true" />
-            Google Calendar (OAuth 2.0)
+          <h2 className="flex items-center gap-2 text-base font-semibold text-white">
+            <Calendar className="h-4.5 w-4.5 text-indigo-400" aria-hidden="true" />
+            Google Calendar
           </h2>
-          <p className="mt-1 text-sm text-slate-400">
-            Connect your Google account and select globally monitored calendars. You can also configure default regex or all-day filters per calendar (overridable inside Poll Groups).
-          </p>
+          {!summary?.isConnected && (
+            <p className="mt-0.5 text-xs text-slate-400">
+              Sync events automatically from your Google account.
+            </p>
+          )}
         </div>
 
         {!summary?.isConnected ? (
           <button
             type="button"
             onClick={handleConnectGoogle}
-            className="inline-flex shrink-0 items-center gap-2 rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-indigo-500"
+            className="inline-flex shrink-0 items-center gap-2 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-indigo-500"
           >
             <Calendar className="h-4 w-4" aria-hidden="true" />
-            Connect Google Calendar
+            Connect Google
           </button>
         ) : (
           <div className="flex flex-wrap gap-2">
@@ -216,30 +228,32 @@ export function GoogleCalendarsSection({
               type="button"
               disabled={isAnyBusy}
               onClick={() => void handleRefreshGoogleList()}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-2 text-sm text-slate-200 hover:bg-slate-700 disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-700 disabled:opacity-50"
             >
               <RefreshCw
-                className={`h-4 w-4 ${busyAction === 'refresh' ? 'animate-spin' : ''}`}
+                className={`h-3.5 w-3.5 ${busyAction === 'refresh' ? 'animate-spin' : ''}`}
                 aria-hidden="true"
               />
-              Refresh List
+              Refresh
             </button>
-            <button
-              type="button"
-              disabled={isAnyBusy}
-              onClick={() => void handleRenewWatches()}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-2 text-sm text-slate-200 hover:bg-slate-700 disabled:opacity-50"
-            >
-              <Radio className="h-4 w-4" aria-hidden="true" />
-              {busyAction === 'renew' ? 'Renewing…' : 'Renew Watches'}
-            </button>
+            {needsWatchRenewal && (
+              <button
+                type="button"
+                disabled={isAnyBusy}
+                onClick={() => void handleRenewWatches()}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-700 disabled:opacity-50"
+              >
+                <Radio className="h-3.5 w-3.5" aria-hidden="true" />
+                {busyAction === 'renew' ? 'Renewing…' : 'Renew Watches'}
+              </button>
+            )}
             <button
               type="button"
               disabled={isAnyBusy}
               onClick={() => setConfirmDisconnectOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-rose-500/30 bg-rose-950/30 px-3 py-2 text-sm text-rose-300 hover:bg-rose-900/40 disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-rose-500/30 bg-rose-950/30 px-3 py-1.5 text-xs font-medium text-rose-300 hover:bg-rose-900/40 disabled:opacity-50"
             >
-              <Unplug className="h-4 w-4" aria-hidden="true" />
+              <Unplug className="h-3.5 w-3.5" aria-hidden="true" />
               Disconnect
             </button>
           </div>

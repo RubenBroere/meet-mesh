@@ -19,6 +19,7 @@ interface Props {
   isPollsOpen: boolean;
   isDeleting: boolean;
   onTogglePolls: () => void;
+  onPreviewInCalendar?: () => void;
   onEdit: () => void;
   onRequestDelete: () => void;
   onBanner: (message: string) => void;
@@ -31,6 +32,7 @@ export function PollGroupCard({
   isPollsOpen,
   isDeleting,
   onTogglePolls,
+  onPreviewInCalendar,
   onEdit,
   onRequestDelete,
   onBanner,
@@ -55,14 +57,13 @@ export function PollGroupCard({
           <div className="flex flex-wrap gap-2 text-xs">
             <span className="inline-flex items-center gap-1 rounded-md bg-slate-800/90 px-2 py-1 text-slate-300">
               <Clock className="h-3.5 w-3.5 text-indigo-400" aria-hidden="true" />
-              {group.useCustomWorkingHours ? 'Custom working hours' : 'Global working hours'}
-              {!group.defaultRespectWorkingHours && ' (default off)'}
+              {group.useCustomWorkingHours ? 'Custom hours' : 'Global hours'}
+              {!group.defaultRespectWorkingHours && ' (off)'}
             </span>
 
             {(group.bufferBeforeMinutes !== null || group.bufferAfterMinutes !== null) && (
               <span className="rounded-md bg-slate-800/90 px-2 py-1 text-slate-300">
-                Buffers: {group.bufferBeforeMinutes ?? 'global'}m /{' '}
-                {group.bufferAfterMinutes ?? 'global'}m
+                Buffers {group.bufferBeforeMinutes ?? '–'}m / {group.bufferAfterMinutes ?? '–'}m
               </span>
             )}
 
@@ -76,14 +77,24 @@ export function PollGroupCard({
             <span className="inline-flex items-center gap-1 rounded-md bg-slate-800/90 px-2 py-1 text-slate-300">
               <Calendar className="h-3.5 w-3.5 text-sky-400" aria-hidden="true" />
               {group.useCustomCalendarSelection
-                ? `${group.calendarRules.filter((r) => r.isIncluded).length} selected calendar(s)`
+                ? `${group.calendarRules.filter((r) => r.isIncluded).length} calendars`
                 : 'Global calendars'}
-              {customFilterCount > 0 ? ` · ${customFilterCount} filter override(s)` : ''}
+              {customFilterCount > 0 ? ` · ${customFilterCount} filter${customFilterCount === 1 ? '' : 's'}` : ''}
             </span>
           </div>
         </div>
 
         <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+          {onPreviewInCalendar && (
+            <button
+              type="button"
+              onClick={onPreviewInCalendar}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-500/30 bg-indigo-500/10 px-2.5 py-1.5 text-xs font-medium text-indigo-300 hover:bg-indigo-500/20"
+            >
+              <Calendar className="h-3.5 w-3.5" aria-hidden="true" />
+              Calendar
+            </button>
+          )}
           <button
             type="button"
             aria-expanded={isPollsOpen}
@@ -91,7 +102,7 @@ export function PollGroupCard({
             className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-700"
           >
             <Link2 className="h-3.5 w-3.5 text-indigo-400" aria-hidden="true" />
-            Manage Polls
+            Polls
             {isPollsOpen ? (
               <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" />
             ) : (

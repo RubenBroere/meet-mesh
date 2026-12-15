@@ -219,15 +219,14 @@ export function SubscribedCalendarsSection({ subscriptions }: Props) {
   };
 
   return (
-    <section className="rounded-xl border border-slate-800 bg-slate-900/70 p-6">
+    <section className="rounded-xl border border-slate-800 bg-slate-900/70 p-5">
       <div>
-        <h2 className="flex items-center gap-2 text-lg font-semibold text-white">
-          <Globe className="h-5 w-5 text-indigo-400" aria-hidden="true" />
-          Subscribed URL Calendars (iCal / .ics)
+        <h2 className="flex items-center gap-2 text-base font-semibold text-white">
+          <Globe className="h-4.5 w-4.5 text-indigo-400" aria-hidden="true" />
+          Calendar Feeds (.ics)
         </h2>
-        <p className="mt-1 text-sm text-slate-400">
-          Subscribe to any public or secret iCalendar feed (<code className="text-slate-300">https://...ics</code> or{' '}
-          <code className="text-slate-300">webcal://...</code>) from Outlook, Apple iCloud, Fastmail, Nextcloud, or Google secret ICS URLs. Configure global event filters per feed or override them inside Poll Groups.
+        <p className="mt-0.5 text-xs text-slate-400">
+          Add any <code className="text-slate-300">.ics</code> or <code className="text-slate-300">webcal://</code> URL (Outlook, iCloud, Fastmail, Nextcloud).
         </p>
       </div>
 
@@ -292,9 +291,8 @@ export function SubscribedCalendarsSection({ subscriptions }: Props) {
       )}
 
       {subscriptions.length === 0 ? (
-        <div className="mt-5 rounded-lg border border-dashed border-slate-800 py-8 text-center text-sm text-slate-500">
-          No URL calendars subscribed yet. Add an <code className="text-slate-400">.ics</code> or{' '}
-          <code className="text-slate-400">webcal://</code> link above to include external calendars alongside (or instead of) Google Calendar.
+        <div className="mt-4 rounded-lg border border-dashed border-slate-800 py-6 text-center text-xs text-slate-500">
+          No calendar feeds subscribed yet.
         </div>
       ) : (
         <div className="mt-5 divide-y divide-slate-800 rounded-lg border border-slate-800 bg-slate-950/50">

@@ -386,6 +386,10 @@ public sealed class PollSyncJob(
                 poll.LastErrorCode = PollSyncErrorCode.None;
                 poll.LastErrorMessage = null;
                 poll.ConsecutiveFailures = 0;
+                if (result.EvaluatedSlots is not null)
+                {
+                    poll.LastEvaluatedSlots = result.EvaluatedSlots.ToList();
+                }
                 break;
 
             case PollSyncStatus.Archived:

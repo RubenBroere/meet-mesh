@@ -5,17 +5,26 @@ using Microsoft.AspNetCore.DataProtection.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
+using NodaTime;
+using NodaTime.Serialization.SystemTextJson;
 
 namespace MeetMesh.Core.Data;
 
 public sealed class MeetMeshDbContext(DbContextOptions<MeetMeshDbContext> options)
     : DbContext(options), IDataProtectionKeyContext
 {
-    private static readonly JsonSerializerOptions JsonColumnOptions = new()
+    private static readonly JsonSerializerOptions JsonColumnOptions = CreateJsonColumnOptions();
+
+    private static JsonSerializerOptions CreateJsonColumnOptions()
     {
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-        Converters = { new JsonStringEnumConverter() }
-    };
+        var opts = new JsonSerializerOptions
+        {
+            PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+            Converters = { new JsonStringEnumConverter() }
+        };
+        opts.ConfigureForNodaTime(DateTimeZoneProviders.Tzdb);
+        return opts;
+    }
 
     public DbSet<User> Users => Set<User>();
     public DbSet<UserConnection> UserConnections => Set<UserConnection>();
@@ -240,6 +249,15 @@ public sealed class MeetMeshDbContext(DbContextOptions<MeetMeshDbContext> option
                 .OnDelete(DeleteBehavior.Cascade);
         });
 
+        var evaluatedSlotsConverter = new ValueConverter<List<SyncedPollSlot>?, string?>(
+            v => v == null ? null : JsonSerializer.Serialize(v, JsonColumnOptions),
+            v => string.IsNullOrEmpty(v) ? null : JsonSerializer.Deserialize<List<SyncedPollSlot>>(v, JsonColumnOptions));
+
+        var evaluatedSlotsComparer = new ValueComparer<List<SyncedPollSlot>?>(
+            (a, b) => SequencesEqual(a, b),
+            v => ComputeSequenceHash(v),
+            v => v == null ? null : v.ToList());
+
         modelBuilder.Entity<SyncedPoll>(e =>
         {
             e.ToTable("synced_polls");
@@ -264,6 +282,10 @@ public sealed class MeetMeshDbContext(DbContextOptions<MeetMeshDbContext> option
             e.Property(x => x.ConsecutiveFailures).HasColumnName("consecutive_failures");
             e.Property(x => x.LatestCandidateEndAt).HasColumnName("latest_candidate_end_at");
             e.Property(x => x.LastSyncedAt).HasColumnName("last_synced_at");
+            e.Property(x => x.LastEvaluatedSlots)
+                .HasColumnName("last_evaluated_slots")
+                .HasColumnType("jsonb")
+                .HasConversion(evaluatedSlotsConverter, evaluatedSlotsComparer);
             e.Property(x => x.CreatedAt).HasColumnName("created_at");
             e.Property(x => x.UpdatedAt).HasColumnName("updated_at");
             e.Property<uint>("xmin").IsRowVersion();

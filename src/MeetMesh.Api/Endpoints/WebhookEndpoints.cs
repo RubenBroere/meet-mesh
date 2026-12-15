@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using Hangfire;
+using MeetMesh.Core.Calendar;
 using MeetMesh.Core.Data;
 using MeetMesh.Core.Entities;
 using MeetMesh.SyncWorker.Jobs;
@@ -16,6 +17,7 @@ public static class WebhookEndpoints
         app.MapPost("/api/webhooks/google", async (
             HttpContext httpContext,
             MeetMeshDbContext db,
+            CalendarScheduleCache scheduleCache,
             IBackgroundJobClient backgroundJobs,
             IClock clock,
             ILoggerFactory loggerFactory,
@@ -83,6 +85,7 @@ public static class WebhookEndpoints
             }
 
             var userId = calendar.UserConnection.UserId;
+            scheduleCache.InvalidateUser(userId);
             var candidatePolls = await db.SyncedPolls
                 .Include(p => p.PollGroup)
                 .Where(p => p.UserId == userId &&

@@ -111,9 +111,7 @@ export function PollGroupPollsDrawer({
           Polls in {group.name} ({groupPolls.length})
         </h4>
         {groupPolls.length === 0 ? (
-          <p className="text-xs text-slate-500">
-            No active polls assigned to this group yet. Add a new poll or assign existing polls below.
-          </p>
+          <p className="text-xs text-slate-500">No polls in this group yet.</p>
         ) : (
           <div className="divide-y divide-slate-800 rounded-lg border border-slate-800 bg-slate-950/60">
             {groupPolls.map((poll) => {
@@ -165,9 +163,7 @@ export function PollGroupPollsDrawer({
         onSubmit={handleQuickAdd}
         className="space-y-2.5 rounded-lg border border-slate-800 bg-slate-950/50 p-3.5"
       >
-        <div className="text-xs font-semibold text-slate-300">
-          Add New Poll Straight to &ldquo;{group.name}&rdquo;
-        </div>
+        <div className="text-xs font-semibold text-slate-300">Add poll to {group.name}</div>
         <div className="flex flex-col gap-2 sm:flex-row">
           <div className="relative flex-1">
             <label htmlFor={quickUrlId} className="sr-only">
@@ -202,7 +198,7 @@ export function PollGroupPollsDrawer({
                 onChange={(e) => setQuickProviderToken(e.target.value)}
                 placeholder={
                   quickDetected === 'LettuceMeet'
-                    ? 'Optional Bearer token'
+                    ? 'Optional session token'
                     : 'Optional session cookie'
                 }
                 className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white placeholder-slate-500 sm:w-52"
@@ -218,9 +214,6 @@ export function PollGroupPollsDrawer({
             {quickPollBusy ? 'Adding…' : 'Add & Sync'}
           </button>
         </div>
-        <p className="text-[11px] text-slate-500">
-          The new poll automatically inherits live working hours, calendar rules, buffers, and identity from this group.
-        </p>
       </form>
 
       {assignablePolls.length > 0 && (

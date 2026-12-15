@@ -118,6 +118,7 @@ public sealed class TimefulConnector(
 
             var availableTimestamps = new List<Instant>();
             var ifNeededTimestamps = new List<Instant>();
+            var rawEvaluatedSlots = new List<SyncedPollSlot>(candidates.Count);
 
             if (eventData.DaysOnly == true)
             {
@@ -131,16 +132,30 @@ public sealed class TimefulConnector(
                             context.RespectWorkingHours)
                         : SlotEvaluationStatus.OutsideWorkingHours;
 
+                    PollSlotVote vote;
                     switch (status)
                     {
                         case SlotEvaluationStatus.Available:
                             availableTimestamps.Add(candidate.SubmitTimestamp);
+                            vote = PollSlotVote.Available;
                             break;
 
                         case SlotEvaluationStatus.BufferConflict when context.MarkBufferOverlapAsMaybe:
                             ifNeededTimestamps.Add(candidate.SubmitTimestamp);
+                            vote = PollSlotVote.Maybe;
+                            break;
+
+                        default:
+                            vote = PollSlotVote.Unavailable;
                             break;
                     }
+
+                    rawEvaluatedSlots.Add(new SyncedPollSlot(
+                        candidate.EvaluationSlot.Start,
+                        candidate.EvaluationSlot.End,
+                        IsAllDay: true,
+                        status,
+                        vote));
                 }
             }
             else
@@ -153,16 +168,31 @@ public sealed class TimefulConnector(
 
                 for (var i = 0; i < evaluations.Count; i++)
                 {
-                    switch (evaluations[i].Status)
+                    var status = evaluations[i].Status;
+                    PollSlotVote vote;
+                    switch (status)
                     {
                         case SlotEvaluationStatus.Available:
                             availableTimestamps.Add(candidates[i].SubmitTimestamp);
+                            vote = PollSlotVote.Available;
                             break;
 
                         case SlotEvaluationStatus.BufferConflict when context.MarkBufferOverlapAsMaybe:
                             ifNeededTimestamps.Add(candidates[i].SubmitTimestamp);
+                            vote = PollSlotVote.Maybe;
+                            break;
+
+                        default:
+                            vote = PollSlotVote.Unavailable;
                             break;
                     }
+
+                    rawEvaluatedSlots.Add(new SyncedPollSlot(
+                        candidates[i].EvaluationSlot.Start,
+                        candidates[i].EvaluationSlot.End,
+                        IsAllDay: false,
+                        status,
+                        vote));
                 }
             }
 
@@ -198,13 +228,16 @@ public sealed class TimefulConnector(
                 sessionCookie,
                 ct);
 
+            var mergedSlots = PollSlotSnapshotBuilder.BuildMergedSlots(rawEvaluatedSlots);
+
             return PollSyncResult.Success(
                 evaluated: candidates.Count,
                 available: availableTimestamps.Count,
                 maybe: ifNeededTimestamps.Count,
                 title: eventData.Name,
                 responseId: responseId,
-                latestEnd: latestEnd);
+                latestEnd: latestEnd,
+                evaluatedSlots: mergedSlots);
         }
         catch (TimefulApiException ex)
         {

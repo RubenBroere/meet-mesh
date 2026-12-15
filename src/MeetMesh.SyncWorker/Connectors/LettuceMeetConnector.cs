@@ -145,13 +145,24 @@ public sealed class LettuceMeetConnector(
                 context.DecryptedProviderToken,
                 ct);
 
+            var evaluatedSlots = PollSlotSnapshotBuilder.BuildMergedSlots(
+                evaluations.Select(e => new SyncedPollSlot(
+                    e.Slot.Start,
+                    e.Slot.End,
+                    IsAllDay: false,
+                    e.Status,
+                    e.Status == SlotEvaluationStatus.Available
+                        ? PollSlotVote.Available
+                        : PollSlotVote.Unavailable)));
+
             return PollSyncResult.Success(
                 evaluated: evaluations.Count,
                 available: availableSlots.Count,
                 maybe: 0,
                 title: eventData.Title,
                 responseId: responseId ?? existingResponseId,
-                latestEnd: latestEnd);
+                latestEnd: latestEnd,
+                evaluatedSlots: evaluatedSlots);
         }
         catch (LettuceMeetApiException ex)
         {

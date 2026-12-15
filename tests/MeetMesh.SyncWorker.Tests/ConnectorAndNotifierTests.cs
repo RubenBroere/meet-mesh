@@ -202,6 +202,12 @@ public sealed class ConnectorAndNotifierTests
         Assert.Equal("resp-999", result.ExternalResponseId);
         Assert.Equal(4, result.SlotsEvaluated);
         Assert.Equal(3, result.SlotsMarkedAvailable);
+        Assert.NotNull(result.EvaluatedSlots);
+        Assert.Equal(3, result.EvaluatedSlots!.Count);
+        Assert.Equal(PollSlotVote.Available, result.EvaluatedSlots[0].SubmittedVote);
+        Assert.Equal(SlotEvaluationStatus.BusyConflict, result.EvaluatedSlots[1].EvaluationStatus);
+        Assert.Equal(PollSlotVote.Available, result.EvaluatedSlots[2].SubmittedVote);
+        Assert.Equal(Instant.FromUtc(2026, 12, 14, 11, 0), result.EvaluatedSlots[2].End);
         Assert.Equal(2, calls.Count);
         Assert.Contains("CreatePollResponse", calls[1], StringComparison.Ordinal);
     }

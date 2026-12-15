@@ -1,5 +1,6 @@
 import {
   Archive,
+  Calendar,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
@@ -16,7 +17,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import type { PollGroupDto, PollSyncStatus, SyncedPollDto } from '../../types';
-import { isSafeHttpUrl, supportsBufferOverlapAsMaybe } from '../../utils/pollUrl';
+import { isSafeHttpUrl } from '../../utils/pollUrl';
 import { PollEditDrawer } from './PollEditDrawer';
 import { PollHistoryDrawer } from './PollHistoryDrawer';
 
@@ -34,7 +35,16 @@ interface Props {
   onToggleExpand: (pollId: string) => void;
   onToggleEnabled: (poll: SyncedPollDto) => void;
   onRequestDelete: (poll: SyncedPollDto) => void;
+  onViewInCalendar?: (poll: SyncedPollDto) => void;
   onEditSaved: () => Promise<void>;
+}
+
+function formatRelativeTime(iso: string): string {
+  const diffSec = Math.round((Date.now() - new Date(iso).getTime()) / 1000);
+  if (diffSec < 60) return 'just now';
+  if (diffSec < 3600) return `${Math.floor(diffSec / 60)}m ago`;
+  if (diffSec < 86400) return `${Math.floor(diffSec / 3600)}h ago`;
+  return `${Math.floor(diffSec / 86400)}d ago`;
 }
 
 function StatusBadge({ status }: { status: PollSyncStatus }) {
@@ -77,39 +87,28 @@ export function PollCard({
   onToggleExpand,
   onToggleEnabled,
   onRequestDelete,
+  onViewInCalendar,
   onEditSaved,
 }: Props) {
   const safeUrl = isSafeHttpUrl(poll.pollUrl) ? poll.pollUrl : null;
   const pollLabel = poll.title ?? poll.externalPollId;
+  const hasAnyOverride =
+    Boolean(poll.pollGroupId) &&
+    (poll.hasParticipantNameOverride ||
+      poll.hasParticipantEmailOverride ||
+      poll.hasRespectWorkingHoursOverride ||
+      poll.hasMarkBufferOverlapAsMaybeOverride);
 
   return (
-    <div className="rounded-lg border border-slate-800 bg-slate-950/60 p-4 transition hover:border-slate-700">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-        <div className="min-w-0 space-y-1.5">
+    <div className="rounded-lg border border-slate-800 bg-slate-950/60 p-3.5 transition hover:border-slate-700">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="min-w-0 space-y-1">
           <div className="flex flex-wrap items-center gap-2">
             <StatusBadge status={poll.syncStatus} />
             {!poll.isEnabled && poll.syncStatus !== 'Archived' && (
               <span className="inline-flex items-center gap-1 rounded-full bg-slate-700/50 px-2 py-0.5 text-xs font-medium text-slate-300 ring-1 ring-slate-600/50">
                 <Pause className="h-3 w-3" aria-hidden="true" />
                 Paused
-              </span>
-            )}
-            <span className="rounded bg-slate-800 px-2 py-0.5 text-xs font-medium text-slate-300">
-              {poll.provider}
-            </span>
-            {poll.hasProviderToken && (
-              <span
-                className="inline-flex items-center gap-1 rounded bg-emerald-500/10 px-2 py-0.5 text-[11px] font-medium text-emerald-300 ring-1 ring-emerald-500/25"
-                title="Encrypted provider session token/cookie saved"
-              >
-                <KeyRound className="h-3 w-3" aria-hidden="true" />
-                Token saved
-              </span>
-            )}
-            {poll.pollGroupName && (
-              <span className="inline-flex items-center gap-1 rounded-full bg-indigo-500/15 px-2.5 py-0.5 text-xs font-medium text-indigo-300 ring-1 ring-indigo-500/30">
-                <Layers className="h-3 w-3" aria-hidden="true" />
-                {poll.pollGroupName}
               </span>
             )}
             {safeUrl ? (
@@ -125,29 +124,26 @@ export function PollCard({
             ) : (
               <span className="font-medium text-white">{pollLabel}</span>
             )}
-          </div>
-
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-400">
-            <span>
-              Participant: <span className="text-slate-200">{poll.participantName}</span>
-              {poll.pollGroupId && poll.hasParticipantNameOverride && (
-                <span className="ml-1 text-[11px] text-amber-300">(override)</span>
-              )}
+            <span className="rounded bg-slate-800 px-2 py-0.5 text-[11px] font-medium text-slate-300">
+              {poll.provider}
             </span>
-            <span>
-              Working hours: {poll.respectWorkingHours ? 'Enforced' : 'Calendar only'}
-              {poll.pollGroupId && poll.hasRespectWorkingHoursOverride && (
-                <span className="ml-1 text-[11px] text-amber-300">(override)</span>
-              )}
-            </span>
-            {supportsBufferOverlapAsMaybe(poll.provider) && (
-              <span>
-                Buffer overlap: {poll.markBufferOverlapAsMaybe ? 'If needed' : 'Unavailable'}
-                {poll.pollGroupId && poll.hasMarkBufferOverlapAsMaybeOverride && (
-                  <span className="ml-1 text-[11px] text-amber-300">(override)</span>
-                )}
+            {poll.pollGroupName && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-indigo-500/15 px-2 py-0.5 text-[11px] font-medium text-indigo-300 ring-1 ring-indigo-500/30">
+                <Layers className="h-3 w-3" aria-hidden="true" />
+                {poll.pollGroupName}
               </span>
             )}
+            {poll.hasProviderToken && (
+              <span
+                className="inline-flex items-center gap-1 rounded bg-emerald-500/10 px-1.5 py-0.5 text-[11px] font-medium text-emerald-300 ring-1 ring-emerald-500/25"
+                title="Session token saved"
+              >
+                <KeyRound className="h-3 w-3" aria-hidden="true" />
+              </span>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-400">
             {poll.latestAttempt && poll.latestAttempt.slotsEvaluated > 0 && (
               <span className="text-emerald-300/90">
                 {poll.latestAttempt.slotsMarkedAvailable}/{poll.latestAttempt.slotsEvaluated} available
@@ -157,8 +153,12 @@ export function PollCard({
               </span>
             )}
             {poll.lastSyncedAt && (
-              <span>Synced {new Date(poll.lastSyncedAt).toLocaleString()}</span>
+              <span title={new Date(poll.lastSyncedAt).toLocaleString()}>
+                Synced {formatRelativeTime(poll.lastSyncedAt)}
+              </span>
             )}
+            {!poll.respectWorkingHours && <span>Calendar only</span>}
+            {hasAnyOverride && <span className="text-amber-300/90">Custom overrides</span>}
           </div>
 
           {poll.lastErrorMessage && (
@@ -167,6 +167,17 @@ export function PollCard({
         </div>
 
         <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+          {onViewInCalendar && poll.syncStatus !== 'Archived' && (
+            <button
+              type="button"
+              onClick={() => onViewInCalendar(poll)}
+              aria-label={`View ${pollLabel} on calendar`}
+              title="View on calendar"
+              className="rounded-lg border border-slate-700 bg-slate-800 p-1.5 text-slate-300 hover:border-indigo-500/40 hover:bg-indigo-500/15 hover:text-indigo-300"
+            >
+              <Calendar className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
+          )}
           <button
             type="button"
             disabled={isRetrying || isBusy}
@@ -175,8 +186,8 @@ export function PollCard({
           >
             <RefreshCw className={`h-3.5 w-3.5 ${isRetrying ? 'animate-spin' : ''}`} aria-hidden="true" />
             {poll.syncStatus === 'Failed' || poll.syncStatus === 'ActionRequired'
-              ? 'Retry Sync'
-              : 'Sync Now'}
+              ? 'Retry'
+              : 'Sync'}
           </button>
 
           <button

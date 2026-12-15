@@ -235,6 +235,7 @@ public sealed partial class DatumprikkerConnector(
 
         var availableCount = 0;
         var maybeCount = 0;
+        var rawEvaluatedSlots = new List<SyncedPollSlot>(parsedNodes.Count);
 
         for (var i = 0; i < parsedNodes.Count; i++)
         {
@@ -250,6 +251,20 @@ public sealed partial class DatumprikkerConnector(
 
             if (targetChoice == DatumprikkerChoice.Yes) availableCount++;
             else if (targetChoice == DatumprikkerChoice.Maybe) maybeCount++;
+
+            var vote = targetChoice switch
+            {
+                DatumprikkerChoice.Yes => PollSlotVote.Available,
+                DatumprikkerChoice.Maybe => PollSlotVote.Maybe,
+                _ => PollSlotVote.Unavailable
+            };
+
+            rawEvaluatedSlots.Add(new SyncedPollSlot(
+                parsedNodes[i].Slot.Start,
+                parsedNodes[i].Slot.End,
+                IsAllDay: parsedNodes[i].WholeDayDate.HasValue,
+                eval,
+                vote));
 
             var clicked = await SelectOptionChoiceAsync(node, targetChoice);
             if (!clicked)
@@ -346,12 +361,15 @@ public sealed partial class DatumprikkerConnector(
             }
         }
 
+        var mergedSlots = PollSlotSnapshotBuilder.BuildMergedSlots(rawEvaluatedSlots);
+
         return PollSyncResult.Success(
             evaluated: parsedNodes.Count,
             available: availableCount,
             maybe: maybeCount,
             title: pageTitle,
-            latestEnd: latestEnd);
+            latestEnd: latestEnd,
+            evaluatedSlots: mergedSlots);
     }
 
     internal static PollSyncResult? ClassifyInitialHttpStatus(int statusCode)

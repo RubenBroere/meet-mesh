@@ -5,6 +5,19 @@ using NodaTime;
 
 namespace MeetMesh.Core.Calendar;
 
+public sealed record RawCalendarEvent(
+    string EventId,
+    string? Summary,
+    string? Description,
+    string? Location,
+    Instant Start,
+    Instant End,
+    bool IsAllDay);
+
+public sealed record ParsedIcsEvents(
+    IReadOnlyList<RawCalendarEvent> Events,
+    int TotalEventsInFeed);
+
 public sealed record ParsedIcsFeed(
     IReadOnlyList<Interval> BusyIntervals,
     int TotalEventsInFeed);
@@ -19,6 +32,27 @@ public static class IcsCalendarParser
         Interval window,
         string fallbackTimeZoneId = "UTC",
         CalendarEventFilter? eventFilter = null,
+        CancellationToken ct = default)
+    {
+        var parsed = ParseEvents(icsContent, window, fallbackTimeZoneId, ct);
+        var busyIntervals = new List<Interval>(parsed.Events.Count);
+        foreach (var ev in parsed.Events)
+        {
+            if (eventFilter is not null && !eventFilter.IsBusyMatch(ev.Summary, ev.Description, ev.Location, ev.IsAllDay))
+            {
+                continue;
+            }
+
+            busyIntervals.Add(new Interval(ev.Start, ev.End));
+        }
+
+        return new ParsedIcsFeed(busyIntervals, parsed.TotalEventsInFeed);
+    }
+
+    public static ParsedIcsEvents ParseEvents(
+        string icsContent,
+        Interval window,
+        string fallbackTimeZoneId = "UTC",
         CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(icsContent);
@@ -54,7 +88,7 @@ public static class IcsCalendarParser
         var queryStart = new CalDateTime((window.Start - NodaTime.Duration.FromDays(1)).ToDateTimeUtc(), hasTime: true);
         var queryEnd = new CalDateTime((window.End + NodaTime.Duration.FromDays(1)).ToDateTimeUtc(), hasTime: true);
 
-        var busyIntervals = new List<Interval>();
+        var events = new List<RawCalendarEvent>();
         var occurrences = calendar.GetOccurrences(queryStart).TakeWhileBefore(queryEnd);
         var processedOccurrences = 0;
 
@@ -93,10 +127,6 @@ public static class IcsCalendarParser
             }
 
             var isAllDay = !startTime.HasTime;
-            if (eventFilter is not null && !eventFilter.IsBusyMatch(ev.Summary, ev.Description, ev.Location, isAllDay))
-            {
-                continue;
-            }
 
             if (!TryToInstant(startTime, fallbackZone, out var startInstant) ||
                 !TryToInstant(endTime, fallbackZone, out var endInstant))
@@ -118,11 +148,20 @@ public static class IcsCalendarParser
 
             if (startInstant < window.End && window.Start < endInstant)
             {
-                busyIntervals.Add(new Interval(startInstant, endInstant));
+                var uid = string.IsNullOrWhiteSpace(ev.Uid) ? $"ics-{processedOccurrences}" : ev.Uid.Trim();
+                var eventId = $"{uid}:{startInstant.ToUnixTimeSeconds()}";
+                events.Add(new RawCalendarEvent(
+                    eventId,
+                    ev.Summary,
+                    ev.Description,
+                    ev.Location,
+                    startInstant,
+                    endInstant,
+                    isAllDay));
             }
         }
 
-        return new ParsedIcsFeed(busyIntervals, totalEvents);
+        return new ParsedIcsEvents(events, totalEvents);
     }
 
     private static bool TryToInstant(CalDateTime calDateTime, DateTimeZone fallbackZone, out Instant instant)

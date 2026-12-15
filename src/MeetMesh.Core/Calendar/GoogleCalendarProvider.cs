@@ -550,6 +550,82 @@ public sealed class GoogleCalendarProvider(
         return results;
     }
 
+    public async Task<CalendarEventsFetchResult> GetCalendarEventsAsync(
+        Guid userId,
+        Interval window,
+        string fallbackTimeZoneId,
+        IReadOnlyList<MonitoredCalendar> calendars,
+        CancellationToken ct = default)
+    {
+        if (calendars.Count == 0)
+        {
+            return new CalendarEventsFetchResult([], []);
+        }
+
+        var connection = await db.UserConnections
+            .AsNoTracking()
+            .FirstOrDefaultAsync(c => c.UserId == userId, ct);
+        if (connection is null)
+        {
+            return new CalendarEventsFetchResult([], []);
+        }
+
+        var fallbackZone = string.IsNullOrWhiteSpace(fallbackTimeZoneId)
+            ? DateTimeZone.Utc
+            : DateTimeZoneProviders.Tzdb.GetZoneOrNull(fallbackTimeZoneId) ?? DateTimeZone.Utc;
+
+        var snapshots = new List<CalendarEventSnapshot>();
+        var warnings = new List<string>();
+
+        try
+        {
+            using var lease = await CreateAuthorizedServiceAsync(connection, ct);
+            foreach (var cal in calendars)
+            {
+                ct.ThrowIfCancellationRequested();
+                try
+                {
+                    var events = await ListEventsInWindowAsync(lease.Service, cal.GoogleCalendarId, window, ct);
+                    var extracted = ExtractRawEventsFromGoogleEvents(events, window, fallbackZone);
+                    foreach (var raw in extracted)
+                    {
+                        snapshots.Add(new CalendarEventSnapshot(
+                            raw.EventId,
+                            raw.Summary,
+                            raw.Description,
+                            raw.Location,
+                            raw.Start,
+                            raw.End,
+                            raw.IsAllDay,
+                            ScheduleEventSource.Google,
+                            cal.GoogleCalendarId,
+                            cal.Summary));
+                    }
+                }
+                catch (OperationCanceledException) when (ct.IsCancellationRequested)
+                {
+                    throw;
+                }
+                catch (Exception ex)
+                {
+                    logger.LogWarning(ex, "Failed to load Google Calendar events for {CalendarSummary} ({UserId})", cal.Summary, userId);
+                    warnings.Add($"Could not load Google calendar \"{cal.Summary}\".");
+                }
+            }
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Failed to authorize Google Calendar client for schedule view ({UserId})", userId);
+            warnings.Add("Could not reach Google Calendar right now. Try reconnecting or refreshing.");
+        }
+
+        return new CalendarEventsFetchResult(snapshots, warnings);
+    }
+
     private static async Task<List<CalendarListEntry>> ListAllCalendarsAsync(
         CalendarService service,
         CancellationToken ct)
@@ -592,7 +668,7 @@ public sealed class GoogleCalendarProvider(
             listReq.TimeMinDateTimeOffset = (window.Start - Duration.FromDays(1)).ToDateTimeOffset();
             listReq.TimeMaxDateTimeOffset = (window.End + Duration.FromDays(1)).ToDateTimeOffset();
             listReq.MaxResults = 2500;
-            listReq.Fields = "nextPageToken,items(status,transparency,eventType,summary,description,location,start,end,attendees(self,responseStatus))";
+            listReq.Fields = "nextPageToken,items(id,status,transparency,eventType,summary,description,location,start,end,attendees(self,responseStatus))";
             listReq.PageToken = pageToken;
 
             var page = await listReq.ExecuteAsync(ct);
@@ -617,9 +693,29 @@ public sealed class GoogleCalendarProvider(
         DateTimeZone fallbackZone,
         CalendarEventFilter filter)
     {
-        var results = new List<Interval>();
+        var raw = ExtractRawEventsFromGoogleEvents(events, window, fallbackZone);
+        var results = new List<Interval>(raw.Count);
+        foreach (var ev in raw)
+        {
+            if (filter.IsBusyMatch(ev.Summary, ev.Description, ev.Location, ev.IsAllDay))
+            {
+                results.Add(new Interval(ev.Start, ev.End));
+            }
+        }
+
+        return results;
+    }
+
+    internal static IReadOnlyList<RawCalendarEvent> ExtractRawEventsFromGoogleEvents(
+        IEnumerable<Event> events,
+        Interval window,
+        DateTimeZone fallbackZone)
+    {
+        var results = new List<RawCalendarEvent>();
+        var idx = 0;
         foreach (var ev in events)
         {
+            idx++;
             if (string.Equals(ev.Status, "cancelled", StringComparison.OrdinalIgnoreCase))
             {
                 continue;
@@ -648,10 +744,6 @@ public sealed class GoogleCalendarProvider(
             }
 
             var isAllDay = !string.IsNullOrWhiteSpace(ev.Start.Date) && !ev.Start.DateTimeDateTimeOffset.HasValue;
-            if (!filter.IsBusyMatch(ev.Summary, ev.Description, ev.Location, isAllDay))
-            {
-                continue;
-            }
 
             Instant start;
             Instant end;
@@ -686,7 +778,17 @@ public sealed class GoogleCalendarProvider(
 
             if (end > start && start < window.End && window.Start < end)
             {
-                results.Add(new Interval(start, end));
+                var eventId = !string.IsNullOrWhiteSpace(ev.Id)
+                    ? ev.Id
+                    : $"gcal-{idx}:{start.ToUnixTimeSeconds()}";
+                results.Add(new RawCalendarEvent(
+                    eventId,
+                    ev.Summary,
+                    ev.Description,
+                    ev.Location,
+                    start,
+                    end,
+                    isAllDay));
             }
         }
 

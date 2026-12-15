@@ -15,6 +15,8 @@ interface Props {
   defaultEmail: string;
   retryingIds: Set<string>;
   onRetry: (pollId: string) => void;
+  onViewInCalendar?: (poll: SyncedPollDto) => void;
+  initialEditingPollId?: string | null;
 }
 
 type FilterTab = 'active' | 'errors' | 'archived';
@@ -26,6 +28,8 @@ export function PollsPanel({
   defaultEmail,
   retryingIds,
   onRetry,
+  onViewInCalendar,
+  initialEditingPollId = null,
 }: Props) {
   const queryClient = useQueryClient();
   const updatePollMutation = useUpdatePoll();
@@ -33,7 +37,7 @@ export function PollsPanel({
   const [filter, setFilter] = useState<FilterTab>('active');
   const [groupFilter, setGroupFilter] = useState<string>('all'); // 'all' | 'ungrouped' | groupId
   const [expandedPollId, setExpandedPollId] = useState<string | null>(null);
-  const [editingPollId, setEditingPollId] = useState<string | null>(null);
+  const [editingPollId, setEditingPollId] = useState<string | null>(initialEditingPollId);
   const [busyPollIds, setBusyPollIds] = useState<Set<string>>(new Set());
   const [actionError, setActionError] = useState<string | null>(null);
   const [pendingDelete, setPendingDelete] = useState<SyncedPollDto | null>(null);
@@ -177,11 +181,11 @@ export function PollsPanel({
         )}
 
         {visiblePolls.length === 0 ? (
-          <div className="rounded-lg border border-dashed border-slate-800 py-12 text-center text-sm text-slate-500">
-            No polls in this view yet. Paste a LettuceMeet, Datumprikker, or Timeful URL above to start auto-syncing.
+          <div className="rounded-lg border border-dashed border-slate-800 py-10 text-center text-sm text-slate-500">
+            No polls here yet. Paste a poll link above to start syncing.
           </div>
         ) : (
-          <div className="space-y-3">
+          <div className="space-y-2.5">
             {visiblePolls.map((poll) => (
               <PollCard
                 key={poll.id}
@@ -198,6 +202,7 @@ export function PollsPanel({
                 onToggleExpand={(id) => setExpandedPollId((prev) => (prev === id ? null : id))}
                 onToggleEnabled={handleToggleEnabled}
                 onRequestDelete={setPendingDelete}
+                onViewInCalendar={onViewInCalendar}
                 onEditSaved={async () => {
                   setEditingPollId(null);
                   await invalidatePollsAndGroups(queryClient);

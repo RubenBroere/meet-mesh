@@ -230,9 +230,7 @@ export function PollGroupForm({
             copyFromWindows={settings?.weeklyWindows}
           />
         ) : (
-          <p className="text-xs text-slate-400">
-            Inheriting your global weekly working hours from Working Hours &amp; Alerts.
-          </p>
+          <p className="text-xs text-slate-400">Uses global working hours.</p>
         )}
       </div>
 
@@ -240,7 +238,7 @@ export function PollGroupForm({
       <div className="space-y-4 rounded-lg border border-slate-800 bg-slate-950/40 p-4">
         <div className="flex items-center gap-2 text-sm font-semibold text-white">
           <UserCheck className="h-4 w-4 text-indigo-400" aria-hidden="true" />
-          Buffers, Poll Defaults &amp; Participant Identity
+          Buffers &amp; Defaults
         </div>
 
         <div className="grid gap-4 sm:grid-cols-2 md:grid-cols-4">

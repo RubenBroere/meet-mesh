@@ -1,0 +1,516 @@
+import type {
+  CalendarEventExclusionReason,
+  DailyWorkingWindow,
+  DayOfWeekName,
+  PollSlotVote,
+  SlotEvaluationStatus,
+} from '../../types';
+
+export interface ZonedDateParts {
+  year: number;
+  month: number; // 1-12
+  day: number; // 1-31
+  hour: number; // 0-23
+  minute: number; // 0-59
+  isoDayOfWeek: number; // 1=Mon..7=Sun
+}
+
+export interface CalendarDayInfo {
+  dateKey: string; // YYYY-MM-DD
+  year: number;
+  month: number;
+  day: number;
+  isoDayOfWeek: number; // 1=Mon..7=Sun
+  dayOfWeekName: DayOfWeekName;
+  prevDayOfWeekName: DayOfWeekName;
+  shortLabel: string; // e.g. "Mon"
+  inCurrentMonth: boolean;
+  isToday: boolean;
+}
+
+export interface MinuteRange {
+  startMin: number; // 0..1440
+  endMin: number; // 0..1440
+}
+
+export interface PositionedBlock<T> {
+  item: T;
+  startMin: number;
+  endMin: number;
+  column: number;
+  totalColumns: number;
+}
+
+const ISO_DAY_NAMES: DayOfWeekName[] = [
+  'Monday',
+  'Tuesday',
+  'Wednesday',
+  'Thursday',
+  'Friday',
+  'Saturday',
+  'Sunday',
+];
+
+const SHORT_DAY_NAMES = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+
+const MONTH_SHORT_NAMES = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+];
+
+const MONTH_LONG_NAMES = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+];
+
+export const CALENDAR_PALETTE = [
+  { dot: 'bg-sky-400', border: 'border-l-sky-400', chip: 'bg-sky-500/15 text-sky-200 ring-sky-500/30' },
+  { dot: 'bg-violet-400', border: 'border-l-violet-400', chip: 'bg-violet-500/15 text-violet-200 ring-violet-500/30' },
+  { dot: 'bg-teal-400', border: 'border-l-teal-400', chip: 'bg-teal-500/15 text-teal-200 ring-teal-500/30' },
+  { dot: 'bg-fuchsia-400', border: 'border-l-fuchsia-400', chip: 'bg-fuchsia-500/15 text-fuchsia-200 ring-fuchsia-500/30' },
+  { dot: 'bg-cyan-400', border: 'border-l-cyan-400', chip: 'bg-cyan-500/15 text-cyan-200 ring-cyan-500/30' },
+  { dot: 'bg-blue-400', border: 'border-l-blue-400', chip: 'bg-blue-500/15 text-blue-200 ring-blue-500/30' },
+  { dot: 'bg-orange-400', border: 'border-l-orange-400', chip: 'bg-orange-500/15 text-orange-200 ring-orange-500/30' },
+  { dot: 'bg-pink-400', border: 'border-l-pink-400', chip: 'bg-pink-500/15 text-pink-200 ring-pink-500/30' },
+] as const;
+
+export const GROUP_DOT_COLORS = [
+  'bg-indigo-400',
+  'bg-emerald-400',
+  'bg-amber-400',
+  'bg-rose-400',
+  'bg-cyan-400',
+  'bg-fuchsia-400',
+  'bg-lime-400',
+  'bg-orange-400',
+] as const;
+
+function hashString(input: string): number {
+  let hash = 0;
+  for (let i = 0; i < input.length; i++) {
+    hash = (hash * 31 + input.charCodeAt(i)) | 0;
+  }
+  return Math.abs(hash);
+}
+
+export function getCalendarAccent(calendarKey: string) {
+  return CALENDAR_PALETTE[hashString(calendarKey) % CALENDAR_PALETTE.length]!;
+}
+
+export function getGroupDotColor(groupId: string | null | undefined): string {
+  if (!groupId) return 'bg-slate-400';
+  return GROUP_DOT_COLORS[hashString(groupId) % GROUP_DOT_COLORS.length]!;
+}
+
+export function resolveSafeTimeZone(timeZoneId: string | null | undefined): string {
+  const fallback = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+  if (!timeZoneId) return fallback;
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: timeZoneId });
+    return timeZoneId;
+  } catch {
+    return fallback;
+  }
+}
+
+export function formatDateKey(year: number, month: number, day: number): string {
+  return `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+}
+
+export function parseDateKey(dateKey: string): { year: number; month: number; day: number } {
+  const [y, m, d] = dateKey.split('-').map(Number);
+  return { year: y || 2026, month: m || 1, day: d || 1 };
+}
+
+export function addDaysToDateKey(dateKey: string, deltaDays: number): string {
+  const { year, month, day } = parseDateKey(dateKey);
+  const utc = new Date(Date.UTC(year, month - 1, day + deltaDays));
+  return formatDateKey(utc.getUTCFullYear(), utc.getUTCMonth() + 1, utc.getUTCDate());
+}
+
+export function addMonthsToDateKey(dateKey: string, deltaMonths: number): string {
+  const { year, month } = parseDateKey(dateKey);
+  const utc = new Date(Date.UTC(year, month - 1 + deltaMonths, 1));
+  return formatDateKey(utc.getUTCFullYear(), utc.getUTCMonth() + 1, 1);
+}
+
+export function getIsoDayOfWeekForDateKey(dateKey: string): number {
+  const { year, month, day } = parseDateKey(dateKey);
+  const jsDay = new Date(Date.UTC(year, month - 1, day)).getUTCDay(); // 0=Sun..6=Sat
+  return jsDay === 0 ? 7 : jsDay;
+}
+
+export function getZonedParts(date: Date, timeZone: string): ZonedDateParts {
+  const formatter = new Intl.DateTimeFormat('en-GB', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  });
+  const parts = formatter.formatToParts(date);
+  const getNum = (type: string) => Number(parts.find((p) => p.type === type)?.value ?? '0');
+
+  const year = getNum('year');
+  const month = getNum('month');
+  const day = getNum('day');
+  const rawHour = getNum('hour');
+  const hour = rawHour === 24 ? 0 : rawHour;
+  const minute = getNum('minute');
+  const isoDayOfWeek = getIsoDayOfWeekForDateKey(formatDateKey(year, month, day));
+
+  return { year, month, day, hour, minute, isoDayOfWeek };
+}
+
+export function getTodayDateKey(timeZone: string, now: Date = new Date()): string {
+  const parts = getZonedParts(now, timeZone);
+  return formatDateKey(parts.year, parts.month, parts.day);
+}
+
+function makeDayInfo(
+  dateKey: string,
+  todayKey: string,
+  inCurrentMonth: boolean,
+): CalendarDayInfo {
+  const { year, month, day } = parseDateKey(dateKey);
+  const isoDayOfWeek = getIsoDayOfWeekForDateKey(dateKey);
+  const dayOfWeekName = ISO_DAY_NAMES[isoDayOfWeek - 1]!;
+  const prevDayOfWeekName = ISO_DAY_NAMES[(isoDayOfWeek + 5) % 7]!;
+  return {
+    dateKey,
+    year,
+    month,
+    day,
+    isoDayOfWeek,
+    dayOfWeekName,
+    prevDayOfWeekName,
+    shortLabel: SHORT_DAY_NAMES[isoDayOfWeek - 1]!,
+    inCurrentMonth,
+    isToday: dateKey === todayKey,
+  };
+}
+
+export function buildWeekDays(anchorDateKey: string, todayKey: string): CalendarDayInfo[] {
+  const isoDow = getIsoDayOfWeekForDateKey(anchorDateKey);
+  const mondayKey = addDaysToDateKey(anchorDateKey, -(isoDow - 1));
+  const days: CalendarDayInfo[] = [];
+  for (let i = 0; i < 7; i++) {
+    days.push(makeDayInfo(addDaysToDateKey(mondayKey, i), todayKey, true));
+  }
+  return days;
+}
+
+export function buildMonthDays(anchorDateKey: string, todayKey: string): CalendarDayInfo[] {
+  const { year, month } = parseDateKey(anchorDateKey);
+  const firstOfMonth = formatDateKey(year, month, 1);
+  const firstIsoDow = getIsoDayOfWeekForDateKey(firstOfMonth);
+  const gridStart = addDaysToDateKey(firstOfMonth, -(firstIsoDow - 1));
+
+  const lastOfMonthDate = new Date(Date.UTC(year, month, 0));
+  const lastOfMonthKey = formatDateKey(year, month, lastOfMonthDate.getUTCDate());
+  const lastIsoDow = getIsoDayOfWeekForDateKey(lastOfMonthKey);
+  const gridEnd = addDaysToDateKey(lastOfMonthKey, 7 - lastIsoDow);
+
+  const days: CalendarDayInfo[] = [];
+  let cursor = gridStart;
+  while (cursor <= gridEnd && days.length < 42) {
+    const parsed = parseDateKey(cursor);
+    days.push(makeDayInfo(cursor, todayKey, parsed.month === month && parsed.year === year));
+    cursor = addDaysToDateKey(cursor, 1);
+  }
+  return days;
+}
+
+export function computeQueryWindowIso(days: CalendarDayInfo[]): { start: string; end: string } {
+  const firstKey = days[0]?.dateKey ?? '2026-01-01';
+  const lastKey = days[days.length - 1]?.dateKey ?? firstKey;
+  const startKey = addDaysToDateKey(firstKey, -1);
+  const endKey = addDaysToDateKey(lastKey, 2);
+  return {
+    start: `${startKey}T00:00:00Z`,
+    end: `${endKey}T00:00:00Z`,
+  };
+}
+
+export function formatRangeHeading(
+  view: 'week' | 'month',
+  days: CalendarDayInfo[],
+  anchorDateKey: string,
+): string {
+  if (view === 'month') {
+    const { year, month } = parseDateKey(anchorDateKey);
+    return `${MONTH_LONG_NAMES[month - 1]} ${year}`;
+  }
+  const first = days[0];
+  const last = days[days.length - 1];
+  if (!first || !last) return '';
+  if (first.month === last.month && first.year === last.year) {
+    return `${MONTH_SHORT_NAMES[first.month - 1]} ${first.day} – ${last.day}, ${first.year}`;
+  }
+  if (first.year === last.year) {
+    return `${MONTH_SHORT_NAMES[first.month - 1]} ${first.day} – ${MONTH_SHORT_NAMES[last.month - 1]} ${last.day}, ${first.year}`;
+  }
+  return `${MONTH_SHORT_NAMES[first.month - 1]} ${first.day}, ${first.year} – ${MONTH_SHORT_NAMES[last.month - 1]} ${last.day}, ${last.year}`;
+}
+
+function parseHhMmToMinutes(raw: string): number | null {
+  const trimmed = raw.trim();
+  if (trimmed === '24:00') return 1440;
+  const match = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(trimmed);
+  if (!match) return null;
+  return Number(match[1]) * 60 + Number(match[2]);
+}
+
+export function getWorkingRangesForDay(
+  dayOfWeek: DayOfWeekName,
+  prevDayOfWeek: DayOfWeekName,
+  windows: DailyWorkingWindow[],
+): MinuteRange[] {
+  const raw: MinuteRange[] = [];
+
+  for (const w of windows) {
+    if (!w.enabled) continue;
+    const startMin = parseHhMmToMinutes(w.startTime);
+    const endMin = parseHhMmToMinutes(w.endTime);
+    if (startMin === null || endMin === null || startMin === endMin) continue;
+
+    const crossesMidnight = endMin === 1440 || endMin < startMin;
+    if (w.dayOfWeek === dayOfWeek) {
+      if (crossesMidnight) {
+        raw.push({ startMin, endMin: 1440 });
+      } else {
+        raw.push({ startMin, endMin });
+      }
+    }
+
+    if (w.dayOfWeek === prevDayOfWeek && crossesMidnight && endMin < startMin && endMin > 0) {
+      raw.push({ startMin: 0, endMin });
+    }
+  }
+
+  if (raw.length === 0) return [];
+  raw.sort((a, b) => a.startMin - b.startMin || a.endMin - b.endMin);
+  const merged: MinuteRange[] = [raw[0]!];
+  for (let i = 1; i < raw.length; i++) {
+    const cur = raw[i]!;
+    const last = merged[merged.length - 1]!;
+    if (cur.startMin <= last.endMin) {
+      last.endMin = Math.max(last.endMin, cur.endMin);
+    } else {
+      merged.push({ ...cur });
+    }
+  }
+  return merged;
+}
+
+export function getEarliestWorkingHour(windows: DailyWorkingWindow[]): number {
+  let earliest = 8 * 60;
+  let found = false;
+  for (const w of windows) {
+    if (!w.enabled) continue;
+    const startMin = parseHhMmToMinutes(w.startTime);
+    if (startMin !== null) {
+      if (!found || startMin < earliest) {
+        earliest = startMin;
+        found = true;
+      }
+    }
+  }
+  const hour = Math.floor(earliest / 60);
+  return Math.max(0, Math.min(18, hour - 1));
+}
+
+export function sliceIntervalToDayMinutes(
+  startIso: string,
+  endIso: string,
+  dayDateKey: string,
+  timeZone: string,
+): MinuteRange | null {
+  const startDate = new Date(startIso);
+  const endDate = new Date(endIso);
+  if (Number.isNaN(startDate.getTime()) || Number.isNaN(endDate.getTime()) || endDate <= startDate) {
+    return null;
+  }
+
+  const sp = getZonedParts(startDate, timeZone);
+  const ep = getZonedParts(endDate, timeZone);
+  const startKey = formatDateKey(sp.year, sp.month, sp.day);
+  const endKey = formatDateKey(ep.year, ep.month, ep.day);
+
+  // Exclusive end at exact midnight belongs to the previous day
+  const endAtMidnight = ep.hour === 0 && ep.minute === 0;
+  const effectiveLastKey = endAtMidnight ? addDaysToDateKey(endKey, -1) : endKey;
+
+  if (dayDateKey < startKey || dayDateKey > effectiveLastKey) {
+    return null;
+  }
+
+  const startMin = dayDateKey === startKey ? sp.hour * 60 + sp.minute : 0;
+  const endMin =
+    dayDateKey === endKey && !endAtMidnight ? ep.hour * 60 + ep.minute : 1440;
+
+  if (endMin <= startMin) return null;
+  return { startMin, endMin };
+}
+
+export function doesAllDayOverlapDate(
+  startIso: string,
+  endIso: string,
+  dayDateKey: string,
+  timeZone: string,
+): boolean {
+  return sliceIntervalToDayMinutes(startIso, endIso, dayDateKey, timeZone) !== null;
+}
+
+export function packOverlappingBlocks<T>(
+  items: Array<{ item: T; startMin: number; endMin: number }>,
+): PositionedBlock<T>[] {
+  if (items.length === 0) return [];
+  const sorted = [...items].sort(
+    (a, b) => a.startMin - b.startMin || b.endMin - a.endMin,
+  );
+
+  // Partition into overlap clusters so each cluster computes its own column count
+  const clusters: Array<Array<{ item: T; startMin: number; endMin: number }>> = [];
+  let currentCluster: Array<{ item: T; startMin: number; endMin: number }> = [];
+  let clusterMaxEnd = -1;
+
+  for (const entry of sorted) {
+    if (currentCluster.length === 0 || entry.startMin < clusterMaxEnd) {
+      currentCluster.push(entry);
+      clusterMaxEnd = Math.max(clusterMaxEnd, entry.endMin);
+    } else {
+      clusters.push(currentCluster);
+      currentCluster = [entry];
+      clusterMaxEnd = entry.endMin;
+    }
+  }
+  if (currentCluster.length > 0) {
+    clusters.push(currentCluster);
+  }
+
+  const result: PositionedBlock<T>[] = [];
+  for (const cluster of clusters) {
+    const colEnds: number[] = [];
+    const placed: Array<{ entry: (typeof cluster)[number]; col: number }> = [];
+
+    for (const entry of cluster) {
+      let col = colEnds.findIndex((end) => end <= entry.startMin);
+      if (col === -1) {
+        col = colEnds.length;
+        colEnds.push(entry.endMin);
+      } else {
+        colEnds[col] = entry.endMin;
+      }
+      placed.push({ entry, col });
+    }
+
+    const totalColumns = colEnds.length;
+    for (const { entry, col } of placed) {
+      result.push({
+        item: entry.item,
+        startMin: entry.startMin,
+        endMin: entry.endMin,
+        column: col,
+        totalColumns,
+      });
+    }
+  }
+
+  return result;
+}
+
+export function formatTimeRange(startIso: string, endIso: string, timeZone: string): string {
+  const fmt = new Intl.DateTimeFormat(undefined, {
+    timeZone,
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  });
+  return `${fmt.format(new Date(startIso))} – ${fmt.format(new Date(endIso))}`;
+}
+
+export function formatDateTimeRange(
+  startIso: string,
+  endIso: string,
+  isAllDay: boolean,
+  timeZone: string,
+): string {
+  const startDate = new Date(startIso);
+  if (isAllDay) {
+    return new Intl.DateTimeFormat(undefined, {
+      timeZone,
+      weekday: 'short',
+      month: 'short',
+      day: 'numeric',
+    }).format(startDate) + ' · All day';
+  }
+  const dayStr = new Intl.DateTimeFormat(undefined, {
+    timeZone,
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+  }).format(startDate);
+  return `${dayStr} · ${formatTimeRange(startIso, endIso, timeZone)}`;
+}
+
+export function formatExclusionReason(reason: CalendarEventExclusionReason): string {
+  switch (reason) {
+    case 'None':
+      return 'Blocks availability';
+    case 'CalendarDisabled':
+      return 'Calendar disabled globally';
+    case 'CalendarExcludedByGroup':
+      return 'Calendar excluded by group';
+    case 'FilteredOutByRule':
+      return 'Excluded by event filter';
+    case 'AllDayIgnored':
+      return 'All-day events ignored';
+  }
+}
+
+export function formatVoteLabel(vote: PollSlotVote): string {
+  switch (vote) {
+    case 'Available':
+      return 'Available';
+    case 'Maybe':
+      return 'If needed';
+    case 'Unavailable':
+      return 'Unavailable';
+  }
+}
+
+export function formatEvaluationStatus(status: SlotEvaluationStatus): string {
+  switch (status) {
+    case 'Available':
+      return 'Open & within working hours';
+    case 'BufferConflict':
+      return 'Overlaps meeting buffer';
+    case 'BusyConflict':
+      return 'Conflicts with calendar event';
+    case 'OutsideWorkingHours':
+      return 'Outside working hours';
+  }
+}

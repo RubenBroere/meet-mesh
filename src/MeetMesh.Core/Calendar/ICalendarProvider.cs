@@ -37,6 +37,22 @@ public sealed record MonitoredCalendarDto(
     bool HasActiveWebhook,
     Instant? WebhookExpiresAt);
 
+public sealed record CalendarEventSnapshot(
+    string EventId,
+    string? Summary,
+    string? Description,
+    string? Location,
+    Instant Start,
+    Instant End,
+    bool IsAllDay,
+    ScheduleEventSource Source,
+    string CalendarKey,
+    string CalendarName);
+
+public sealed record CalendarEventsFetchResult(
+    IReadOnlyList<CalendarEventSnapshot> Events,
+    IReadOnlyList<string> Warnings);
+
 public interface ICalendarProvider
 {
     Uri BuildAuthorizationUrl(string state, Uri redirectUri);
@@ -81,5 +97,12 @@ public interface ICalendarProvider
         Interval window,
         string fallbackTimeZoneId,
         IReadOnlyList<GoogleCalendarQuery>? calendarQueries,
+        CancellationToken ct = default);
+
+    Task<CalendarEventsFetchResult> GetCalendarEventsAsync(
+        Guid userId,
+        Interval window,
+        string fallbackTimeZoneId,
+        IReadOnlyList<MonitoredCalendar> calendars,
         CancellationToken ct = default);
 }

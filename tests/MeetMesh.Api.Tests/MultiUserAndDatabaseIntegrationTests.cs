@@ -1074,6 +1074,137 @@ public sealed class MultiUserAndDatabaseIntegrationTests(MeetMeshWebApplicationF
         Assert.Equal("ActionRequired", polls[0].GetProperty("syncStatus").GetString());
     }
 
+    [Fact]
+    public async Task CalendarScheduleEndpoint_ReturnsSyncedEventsAndGroupAwarePollOverlays()
+    {
+        var token = Guid.NewGuid().ToString("N")[..8];
+        using var userClient = factory.CreateAuthenticatedClient($"sched-{token}");
+        using var otherClient = factory.CreateAuthenticatedClient($"sched-other-{token}");
+
+        const string icsContent = """
+            BEGIN:VCALENDAR
+            VERSION:2.0
+            PRODID:-//MeetMesh Test//EN
+            BEGIN:VEVENT
+            UID:sched-ev-1
+            DTSTART:20261221T100000Z
+            DTEND:20261221T110000Z
+            SUMMARY:Client Review
+            END:VEVENT
+            BEGIN:VEVENT
+            UID:sched-ev-2
+            DTSTART:20261221T120000Z
+            DTEND:20261221T130000Z
+            SUMMARY:Optional Lunch
+            END:VEVENT
+            END:VCALENDAR
+            """;
+
+        await using var icsServer = new LocalIcsFeedServer(icsContent);
+
+        var subResp = await userClient.PostAsJsonAsync("/api/calendars/subscriptions", new
+        {
+            name = "Work ICS",
+            feedUrl = icsServer.FeedUrl
+        });
+        Assert.Equal(HttpStatusCode.Created, subResp.StatusCode);
+        var subId = (await subResp.Content.ReadFromJsonAsync<JsonElement>(JsonOpts)).GetProperty("id").GetGuid();
+
+        // Create a poll group that excludes "Optional" events on Work ICS and uses custom evening hours
+        var groupResp = await userClient.PostAsJsonAsync("/api/poll-groups", new
+        {
+            name = "Evening Lens",
+            description = (string?)null,
+            useCustomWorkingHours = true,
+            weeklyWindows = new[]
+            {
+                new { dayOfWeek = "Monday", enabled = true, startTime = "18:00", endTime = "22:00" }
+            },
+            bufferBeforeMinutes = 10,
+            bufferAfterMinutes = 10,
+            defaultRespectWorkingHours = true,
+            defaultMarkBufferOverlapAsMaybe = false,
+            participantNameOverride = (string?)null,
+            participantEmailOverride = (string?)null,
+            useCustomCalendarSelection = true,
+            calendarRules = new[]
+            {
+                new
+                {
+                    sourceKind = "Subscribed",
+                    calendarKey = subId.ToString("D"),
+                    isIncluded = true,
+                    inheritGlobalFilter = false,
+                    includeEventRegex = (string?)null,
+                    excludeEventRegex = "^Optional",
+                    eventFilterFields = "SummaryOnly",
+                    ignoreAllDayEvents = false
+                }
+            }
+        });
+        Assert.Equal(HttpStatusCode.Created, groupResp.StatusCode);
+        var groupId = (await groupResp.Content.ReadFromJsonAsync<JsonElement>(JsonOpts)).GetProperty("id").GetGuid();
+
+        // Seed a synced poll with persisted evaluated slots inside the group
+        var createPollResp = await userClient.PostAsJsonAsync("/api/polls", new
+        {
+            pollUrl = $"https://lettucemeet.com/l/sched-{token}",
+            pollGroupId = groupId
+        });
+        Assert.Equal(HttpStatusCode.Created, createPollResp.StatusCode);
+        var pollId = (await createPollResp.Content.ReadFromJsonAsync<JsonElement>(JsonOpts)).GetProperty("id").GetGuid();
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<MeetMeshDbContext>();
+            var poll = await db.SyncedPolls.FirstAsync(p => p.Id == pollId);
+            poll.Title = "Team Dinner";
+            poll.SyncStatus = PollSyncStatus.Synced;
+            poll.LastEvaluatedSlots =
+            [
+                new SyncedPollSlot(
+                    Instant.FromUtc(2026, 12, 21, 18, 0),
+                    Instant.FromUtc(2026, 12, 21, 20, 0),
+                    IsAllDay: false,
+                    SlotEvaluationStatus.Available,
+                    PollSlotVote.Available)
+            ];
+            await db.SaveChangesAsync();
+        }
+
+        // Validation: window > 62 days -> 400
+        var tooWide = await userClient.GetAsync("/api/calendars/schedule?start=2026-01-01T00:00:00Z&end=2026-06-01T00:00:00Z");
+        Assert.Equal(HttpStatusCode.BadRequest, tooWide.StatusCode);
+
+        // Multi-user isolation: another user requesting this groupId -> 404
+        var crossUser = await otherClient.GetAsync($"/api/calendars/schedule?start=2026-12-20T00:00:00Z&end=2026-12-27T00:00:00Z&pollGroupId={groupId}");
+        Assert.Equal(HttpStatusCode.NotFound, crossUser.StatusCode);
+
+        // Fetch schedule under Evening Lens group
+        var scheduleResp = await userClient.GetAsync(
+            $"/api/calendars/schedule?start=2026-12-20T00:00:00Z&end=2026-12-27T00:00:00Z&pollGroupId={groupId}");
+        Assert.Equal(HttpStatusCode.OK, scheduleResp.StatusCode);
+        var schedule = await scheduleResp.Content.ReadFromJsonAsync<JsonElement>(JsonOpts);
+
+        Assert.Equal("Evening Lens", schedule.GetProperty("activePollGroupName").GetString());
+        Assert.Equal(10, schedule.GetProperty("bufferBeforeMinutes").GetInt32());
+
+        var events = schedule.GetProperty("events").EnumerateArray().ToList();
+        var clientReview = Assert.Single(events, e => e.GetProperty("title").GetString() == "Client Review");
+        Assert.True(clientReview.GetProperty("countsAsBusy").GetBoolean());
+        Assert.Equal("None", clientReview.GetProperty("exclusionReason").GetString());
+
+        var optLunch = Assert.Single(events, e => e.GetProperty("title").GetString() == "Optional Lunch");
+        Assert.False(optLunch.GetProperty("countsAsBusy").GetBoolean());
+        Assert.Equal("FilteredOutByRule", optLunch.GetProperty("exclusionReason").GetString());
+
+        var polls = schedule.GetProperty("polls").EnumerateArray().ToList();
+        var overlay = Assert.Single(polls, p => p.GetProperty("pollId").GetGuid() == pollId);
+        Assert.True(overlay.GetProperty("hasSlotData").GetBoolean());
+        var slot = Assert.Single(overlay.GetProperty("slots").EnumerateArray());
+        Assert.Equal("Available", slot.GetProperty("submittedVote").GetString());
+    }
+
     private sealed class LocalIcsFeedServer : IAsyncDisposable
     {
         private readonly HttpListener _listener = new();

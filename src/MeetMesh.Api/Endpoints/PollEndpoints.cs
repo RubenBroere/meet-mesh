@@ -66,6 +66,7 @@ public static class PollEndpoints
         int ConsecutiveFailures,
         Instant? LatestCandidateEndAt,
         Instant? LastSyncedAt,
+        bool HasEvaluatedSlots,
         Instant CreatedAt,
         Instant UpdatedAt,
         PollAttemptSummaryDto? LatestAttempt);
@@ -562,6 +563,7 @@ public static class PollEndpoints
         poll.ConsecutiveFailures,
         poll.LatestCandidateEndAt,
         poll.LastSyncedAt,
+        poll.LastEvaluatedSlots is not null,
         poll.CreatedAt,
         poll.UpdatedAt,
         latestAttempt is null

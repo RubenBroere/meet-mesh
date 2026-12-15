@@ -514,6 +514,10 @@ namespace MeetMesh.Core.Migrations
                         .HasColumnType("character varying(2000)")
                         .HasColumnName("last_error_message");
 
+                    b.Property<string>("LastEvaluatedSlots")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("last_evaluated_slots");
+
                     b.Property<Instant?>("LastSyncedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("last_synced_at");
