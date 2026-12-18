@@ -53,6 +53,73 @@ public sealed record CalendarScheduleDto(
     List<SchedulePollOverlayDto> Polls,
     List<string> Warnings);
 
+public readonly record struct CalendarScheduleCacheKey(
+    Guid UserId,
+    ScheduleEventSource Source,
+    string CalendarKey,
+    string TimeZoneId,
+    int Year,
+    int Month)
+{
+    public static CalendarScheduleCacheKey Create(
+        Guid userId,
+        ScheduleEventSource source,
+        string calendarKey,
+        string fallbackTimeZoneId,
+        int year,
+        int month) =>
+        new(
+            userId,
+            source,
+            calendarKey.Trim().ToLowerInvariant(),
+            string.IsNullOrWhiteSpace(fallbackTimeZoneId) ? "UTC" : fallbackTimeZoneId.Trim(),
+            year,
+            month);
+}
+
+public sealed record CalendarScheduleCacheEntry(
+    Instant ExpiresAt,
+    IReadOnlyList<CalendarEventSnapshot> Events,
+    string? Warning,
+    bool HasLastKnownGoodEvents);
+
+public sealed record CalendarScheduleInFlightClaim(
+    bool IsOwner,
+    Task<CalendarBucketEventsResult> Task,
+    TaskCompletionSource<CalendarBucketEventsResult>? CompletionSource);
+
+public interface ICalendarScheduleCache
+{
+    ValueTask<CalendarScheduleCacheEntry?> GetFreshAsync(
+        CalendarScheduleCacheKey key,
+        CancellationToken ct = default);
+
+    ValueTask<IReadOnlyList<CalendarEventSnapshot>?> GetStaleEventsAsync(
+        CalendarScheduleCacheKey key,
+        CancellationToken ct = default);
+
+    ValueTask SetAsync(
+        CalendarScheduleCacheKey key,
+        IReadOnlyList<CalendarEventSnapshot> events,
+        string? warning,
+        bool hasLastKnownGoodEvents,
+        CancellationToken ct = default);
+
+    CalendarScheduleInFlightClaim TryClaimInFlight(CalendarScheduleCacheKey key, bool forceNew = false);
+
+    void ReleaseInFlight(CalendarScheduleCacheKey key, Task<CalendarBucketEventsResult> expectedTask);
+
+    ValueTask InvalidateUserAsync(Guid userId, CancellationToken ct = default);
+
+    ValueTask InvalidateCalendarAsync(
+        Guid userId,
+        ScheduleEventSource source,
+        string calendarKey,
+        CancellationToken ct = default);
+
+    ValueTask MarkUserStaleAsync(Guid userId, CancellationToken ct = default);
+}
+
 public interface ICalendarScheduleService
 {
     Task<CalendarScheduleDto> GetScheduleAsync(
@@ -64,70 +131,207 @@ public interface ICalendarScheduleService
         CancellationToken ct = default);
 }
 
-public sealed class CalendarScheduleCache(IClock clock)
+public sealed class CalendarScheduleCache(IClock clock) : ICalendarScheduleCache
 {
-    private const int MaxEntries = 512;
-    private static readonly Duration DefaultTtl = Duration.FromMinutes(2);
+    public const int DefaultMaxEntries = 2048;
+    public static readonly Duration HealthyTtl = Duration.FromMinutes(5);
+    public static readonly Duration WarningTtl = Duration.FromSeconds(45);
 
-    private readonly record struct CacheKey(Guid UserId, long StartUnix, long EndUnix);
-    private sealed record CacheEntry(
-        Instant ExpiresAt,
-        IReadOnlyList<CalendarEventSnapshot> Events,
-        IReadOnlyList<string> Warnings);
+    private readonly Lock _sync = new();
+    private readonly Dictionary<CalendarScheduleCacheKey, CalendarScheduleCacheEntry> _entries = [];
+    private readonly ConcurrentDictionary<CalendarScheduleCacheKey, Task<CalendarBucketEventsResult>> _inFlight = new();
 
-    private readonly ConcurrentDictionary<CacheKey, CacheEntry> _entries = new();
+    public int MaxEntries { get; init; } = DefaultMaxEntries;
 
-    public bool TryGet(Guid userId, Interval window, out IReadOnlyList<CalendarEventSnapshot> events, out IReadOnlyList<string> warnings)
-    {
-        var key = new CacheKey(userId, window.Start.ToUnixTimeSeconds(), window.End.ToUnixTimeSeconds());
-        if (_entries.TryGetValue(key, out var entry))
-        {
-            if (entry.ExpiresAt > clock.GetCurrentInstant())
-            {
-                events = entry.Events;
-                warnings = entry.Warnings;
-                return true;
-            }
-
-            _entries.TryRemove(key, out _);
-        }
-
-        events = [];
-        warnings = [];
-        return false;
-    }
-
-    public void Set(Guid userId, Interval window, IReadOnlyList<CalendarEventSnapshot> events, IReadOnlyList<string> warnings)
+    public ValueTask<CalendarScheduleCacheEntry?> GetFreshAsync(
+        CalendarScheduleCacheKey key,
+        CancellationToken ct = default)
     {
         var now = clock.GetCurrentInstant();
-        if (_entries.Count >= MaxEntries)
+        lock (_sync)
         {
-            foreach (var kv in _entries)
+            if (_entries.TryGetValue(key, out var entry))
             {
-                if (kv.Value.ExpiresAt <= now)
+                if (entry.ExpiresAt > now)
                 {
-                    _entries.TryRemove(kv.Key, out _);
+                    return ValueTask.FromResult<CalendarScheduleCacheEntry?>(entry);
                 }
-            }
 
-            if (_entries.Count >= MaxEntries)
-            {
-                _entries.Clear();
+                // Pure error entries without last-known-good events can be pruned on expiry
+                if (!entry.HasLastKnownGoodEvents)
+                {
+                    _entries.Remove(key);
+                }
             }
         }
 
-        var key = new CacheKey(userId, window.Start.ToUnixTimeSeconds(), window.End.ToUnixTimeSeconds());
-        _entries[key] = new CacheEntry(now + DefaultTtl, events, warnings);
+        return ValueTask.FromResult<CalendarScheduleCacheEntry?>(null);
     }
 
-    public void InvalidateUser(Guid userId)
+    public ValueTask<IReadOnlyList<CalendarEventSnapshot>?> GetStaleEventsAsync(
+        CalendarScheduleCacheKey key,
+        CancellationToken ct = default)
     {
-        foreach (var kv in _entries)
+        lock (_sync)
         {
-            if (kv.Key.UserId == userId)
+            if (_entries.TryGetValue(key, out var entry) && entry.HasLastKnownGoodEvents)
             {
-                _entries.TryRemove(kv.Key, out _);
+                return ValueTask.FromResult<IReadOnlyList<CalendarEventSnapshot>?>(entry.Events);
             }
+        }
+
+        return ValueTask.FromResult<IReadOnlyList<CalendarEventSnapshot>?>(null);
+    }
+
+    public ValueTask SetAsync(
+        CalendarScheduleCacheKey key,
+        IReadOnlyList<CalendarEventSnapshot> events,
+        string? warning,
+        bool hasLastKnownGoodEvents,
+        CancellationToken ct = default)
+    {
+        var now = clock.GetCurrentInstant();
+        var ttl = string.IsNullOrEmpty(warning) ? HealthyTtl : WarningTtl;
+        var entry = new CalendarScheduleCacheEntry(now + ttl, events, warning, hasLastKnownGoodEvents);
+
+        lock (_sync)
+        {
+            _entries[key] = entry;
+            EvictIfNeededLocked(now, protectKey: key);
+        }
+
+        return ValueTask.CompletedTask;
+    }
+
+    public CalendarScheduleInFlightClaim TryClaimInFlight(CalendarScheduleCacheKey key, bool forceNew = false)
+    {
+        if (!forceNew && _inFlight.TryGetValue(key, out var existing))
+        {
+            return new CalendarScheduleInFlightClaim(IsOwner: false, existing, CompletionSource: null);
+        }
+
+        var tcs = new TaskCompletionSource<CalendarBucketEventsResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        if (!forceNew)
+        {
+            var winner = _inFlight.GetOrAdd(key, tcs.Task);
+            if (!ReferenceEquals(winner, tcs.Task))
+            {
+                return new CalendarScheduleInFlightClaim(IsOwner: false, winner, CompletionSource: null);
+            }
+        }
+        else
+        {
+            _inFlight[key] = tcs.Task;
+        }
+
+        return new CalendarScheduleInFlightClaim(IsOwner: true, tcs.Task, tcs);
+    }
+
+    public void ReleaseInFlight(CalendarScheduleCacheKey key, Task<CalendarBucketEventsResult> expectedTask)
+    {
+        _inFlight.TryRemove(new KeyValuePair<CalendarScheduleCacheKey, Task<CalendarBucketEventsResult>>(key, expectedTask));
+    }
+
+    public ValueTask InvalidateUserAsync(Guid userId, CancellationToken ct = default)
+    {
+        lock (_sync)
+        {
+            var keys = _entries.Keys.Where(k => k.UserId == userId).ToList();
+            foreach (var key in keys)
+            {
+                _entries.Remove(key);
+            }
+        }
+
+        return ValueTask.CompletedTask;
+    }
+
+    public ValueTask InvalidateCalendarAsync(
+        Guid userId,
+        ScheduleEventSource source,
+        string calendarKey,
+        CancellationToken ct = default)
+    {
+        var normalizedKey = calendarKey.Trim().ToLowerInvariant();
+        lock (_sync)
+        {
+            var keys = _entries.Keys
+                .Where(k => k.UserId == userId &&
+                            k.Source == source &&
+                            string.Equals(k.CalendarKey, normalizedKey, StringComparison.Ordinal))
+                .ToList();
+            foreach (var key in keys)
+            {
+                _entries.Remove(key);
+            }
+        }
+
+        return ValueTask.CompletedTask;
+    }
+
+    public ValueTask MarkUserStaleAsync(Guid userId, CancellationToken ct = default)
+    {
+        lock (_sync)
+        {
+            var userEntries = _entries.Where(kv => kv.Key.UserId == userId).ToList();
+            foreach (var (key, entry) in userEntries)
+            {
+                if (entry.HasLastKnownGoodEvents)
+                {
+                    _entries[key] = entry with { ExpiresAt = Instant.MinValue };
+                }
+                else
+                {
+                    _entries.Remove(key);
+                }
+            }
+        }
+
+        return ValueTask.CompletedTask;
+    }
+
+    private void EvictIfNeededLocked(Instant now, CalendarScheduleCacheKey protectKey)
+    {
+        if (_entries.Count <= MaxEntries)
+        {
+            return;
+        }
+
+        var expired = _entries
+            .Where(kv => kv.Key != protectKey && kv.Value.ExpiresAt <= now)
+            .OrderBy(kv => kv.Value.ExpiresAt)
+            .Select(kv => kv.Key)
+            .ToList();
+
+        foreach (var k in expired)
+        {
+            if (_entries.Count <= MaxEntries)
+            {
+                return;
+            }
+
+            _entries.Remove(k);
+        }
+
+        if (_entries.Count <= MaxEntries)
+        {
+            return;
+        }
+
+        var oldest = _entries
+            .Where(kv => kv.Key != protectKey)
+            .OrderBy(kv => kv.Value.ExpiresAt)
+            .Select(kv => kv.Key)
+            .ToList();
+
+        foreach (var k in oldest)
+        {
+            if (_entries.Count <= MaxEntries)
+            {
+                return;
+            }
+
+            _entries.Remove(k);
         }
     }
 }
@@ -136,9 +340,28 @@ public sealed class CalendarScheduleService(
     MeetMeshDbContext db,
     ICalendarProvider googleCalendarProvider,
     ISubscribedCalendarService subscribedCalendarService,
-    CalendarScheduleCache cache) : ICalendarScheduleService
+    ICalendarScheduleCache cache) : ICalendarScheduleService
 {
     public const int MaxWindowDays = 62;
+
+    internal readonly record struct UtcMonthBucket(int Year, int Month, Interval Interval);
+
+    private readonly record struct EventDedupKey(
+        ScheduleEventSource Source,
+        string NormalizedCalendarKey,
+        string EventId,
+        Instant Start,
+        Instant End);
+
+    private sealed record RequiredBucketTarget(
+        CalendarScheduleCacheKey CacheKey,
+        Interval Bucket,
+        MonitoredCalendar? GoogleCalendar,
+        SubscribedCalendar? SubscribedCalendar);
+
+    private sealed record OwnedTarget(
+        RequiredBucketTarget Target,
+        TaskCompletionSource<CalendarBucketEventsResult> CompletionSource);
 
     public async Task<CalendarScheduleDto> GetScheduleAsync(
         Guid userId,
@@ -311,7 +534,32 @@ public sealed class CalendarScheduleService(
             warnings.ToList());
     }
 
-    private async Task<(IReadOnlyList<CalendarEventSnapshot> Events, IReadOnlyList<string> Warnings)> FetchOrReadCachedEventsAsync(
+    internal static List<UtcMonthBucket> EnumerateUtcMonthBuckets(Interval window)
+    {
+        var startDate = window.Start.InUtc().Date;
+        var lastIncludedDate = (window.End - Duration.FromNanoseconds(1)).InUtc().Date;
+
+        var buckets = new List<UtcMonthBucket>();
+        var year = startDate.Year;
+        var month = startDate.Month;
+
+        while (year < lastIncludedDate.Year || (year == lastIncludedDate.Year && month <= lastIncludedDate.Month))
+        {
+            var nextYear = month == 12 ? year + 1 : year;
+            var nextMonth = month == 12 ? 1 : month + 1;
+
+            var bucketStart = Instant.FromUtc(year, month, 1, 0, 0);
+            var bucketEnd = Instant.FromUtc(nextYear, nextMonth, 1, 0, 0);
+            buckets.Add(new UtcMonthBucket(year, month, new Interval(bucketStart, bucketEnd)));
+
+            year = nextYear;
+            month = nextMonth;
+        }
+
+        return buckets;
+    }
+
+    internal async Task<(IReadOnlyList<CalendarEventSnapshot> Events, IReadOnlyList<string> Warnings)> FetchOrReadCachedEventsAsync(
         Guid userId,
         Interval window,
         string fallbackTimeZoneId,
@@ -321,11 +569,6 @@ public sealed class CalendarScheduleService(
         bool bypassCache,
         CancellationToken ct)
     {
-        if (!bypassCache && cache.TryGet(userId, window, out var cachedEvents, out var cachedWarnings))
-        {
-            return (cachedEvents, cachedWarnings);
-        }
-
         var referencedGoogleIds = new HashSet<string>(
             monitoredCalendars.Where(c => c.IsEnabled).Select(c => c.GoogleCalendarId),
             StringComparer.OrdinalIgnoreCase);
@@ -366,32 +609,309 @@ public sealed class CalendarScheduleService(
             .Where(s => referencedSubIds.Contains(s.Id))
             .ToList();
 
-        var allEvents = new List<CalendarEventSnapshot>();
-        var allWarnings = new List<string>();
-
-        if (googleTargets.Count > 0)
+        if (googleTargets.Count == 0 && subTargets.Count == 0)
         {
-            var googleResult = await googleCalendarProvider.GetCalendarEventsAsync(
-                userId, window, fallbackTimeZoneId, googleTargets, ct);
-            allEvents.AddRange(googleResult.Events);
-            allWarnings.AddRange(googleResult.Warnings);
+            return ([], []);
         }
 
-        if (subTargets.Count > 0)
+        if (bypassCache)
         {
-            var subResult = await subscribedCalendarService.GetCalendarEventsAsync(
-                userId, window, fallbackTimeZoneId, subTargets, ct);
-            allEvents.AddRange(subResult.Events);
-            allWarnings.AddRange(subResult.Warnings);
+            await cache.MarkUserStaleAsync(userId, ct);
         }
 
-        // Only cache clean results (or cache anyway if there were no warnings so retries recover immediately)
-        if (allWarnings.Count == 0)
+        var buckets = EnumerateUtcMonthBuckets(window);
+        var pendingTargets = new List<RequiredBucketTarget>(
+            (googleTargets.Count + subTargets.Count) * buckets.Count);
+
+        foreach (var bucket in buckets)
         {
-            cache.Set(userId, window, allEvents, allWarnings);
+            foreach (var gCal in googleTargets)
+            {
+                var key = CalendarScheduleCacheKey.Create(
+                    userId,
+                    ScheduleEventSource.Google,
+                    gCal.GoogleCalendarId,
+                    fallbackTimeZoneId,
+                    bucket.Year,
+                    bucket.Month);
+                pendingTargets.Add(new RequiredBucketTarget(key, bucket.Interval, gCal, null));
+            }
+
+            foreach (var sub in subTargets)
+            {
+                var key = CalendarScheduleCacheKey.Create(
+                    userId,
+                    ScheduleEventSource.Subscribed,
+                    sub.Id.ToString("D"),
+                    fallbackTimeZoneId,
+                    bucket.Year,
+                    bucket.Month);
+                pendingTargets.Add(new RequiredBucketTarget(key, bucket.Interval, null, sub));
+            }
         }
 
-        return (allEvents, allWarnings);
+        var resolved = new ConcurrentDictionary<CalendarScheduleCacheKey, CalendarBucketEventsResult>();
+
+        for (var attempt = 0; pendingTargets.Count > 0; attempt++)
+        {
+            ct.ThrowIfCancellationRequested();
+
+            var forceNew = bypassCache && attempt == 0;
+            var ownedGoogle = new List<OwnedTarget>();
+            var ownedSubscribed = new List<OwnedTarget>();
+            var joinedWaiters = new List<(RequiredBucketTarget Target, Task<CalendarBucketEventsResult> Task)>();
+
+            foreach (var target in pendingTargets)
+            {
+                if (!forceNew)
+                {
+                    var cached = await cache.GetFreshAsync(target.CacheKey, ct);
+                    if (cached is not null)
+                    {
+                        resolved[target.CacheKey] = new CalendarBucketEventsResult(cached.Events, cached.Warning);
+                        continue;
+                    }
+                }
+
+                var claim = cache.TryClaimInFlight(target.CacheKey, forceNew);
+                if (!claim.IsOwner)
+                {
+                    joinedWaiters.Add((target, claim.Task));
+                }
+                else if (target.GoogleCalendar is not null)
+                {
+                    ownedGoogle.Add(new OwnedTarget(target, claim.CompletionSource!));
+                }
+                else if (target.SubscribedCalendar is not null)
+                {
+                    ownedSubscribed.Add(new OwnedTarget(target, claim.CompletionSource!));
+                }
+            }
+
+            // Run owned Google and Subscribed fetches in parallel (SubscribedCalendarService does not touch DbContext)
+            var fetchTasks = new List<Task>(2);
+            if (ownedGoogle.Count > 0)
+            {
+                fetchTasks.Add(FetchAndStoreOwnedGoogleAsync(
+                    userId, fallbackTimeZoneId, ownedGoogle, resolved, ct));
+            }
+
+            if (ownedSubscribed.Count > 0)
+            {
+                fetchTasks.Add(FetchAndStoreOwnedSubscribedAsync(
+                    userId, fallbackTimeZoneId, ownedSubscribed, bypassFeedCache: forceNew, resolved, ct));
+            }
+
+            if (fetchTasks.Count > 0)
+            {
+                await Task.WhenAll(fetchTasks);
+            }
+
+            var retryTargets = new List<RequiredBucketTarget>();
+            foreach (var (target, waiterTask) in joinedWaiters)
+            {
+                try
+                {
+                    var result = await waiterTask.WaitAsync(ct);
+                    resolved[target.CacheKey] = result;
+                }
+                catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+                {
+                    // Owning sibling request was aborted; retry claiming/fetching this key
+                    retryTargets.Add(target);
+                }
+            }
+
+            pendingTargets = retryTargets;
+        }
+
+        var mergedEvents = new List<CalendarEventSnapshot>();
+        var seenEvents = new HashSet<EventDedupKey>();
+        var warnings = new List<string>();
+        var seenWarnings = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var bucketResult in resolved.Values)
+        {
+            if (!string.IsNullOrWhiteSpace(bucketResult.Warning) && seenWarnings.Add(bucketResult.Warning))
+            {
+                warnings.Add(bucketResult.Warning);
+            }
+
+            foreach (var ev in bucketResult.Events)
+            {
+                if (ev.Start >= window.End || window.Start >= ev.End)
+                {
+                    continue;
+                }
+
+                var dedupKey = new EventDedupKey(
+                    ev.Source,
+                    ev.CalendarKey.ToLowerInvariant(),
+                    ev.EventId,
+                    ev.Start,
+                    ev.End);
+                if (seenEvents.Add(dedupKey))
+                {
+                    mergedEvents.Add(ev);
+                }
+            }
+        }
+
+        return (mergedEvents, warnings);
+    }
+
+    private async Task FetchAndStoreOwnedGoogleAsync(
+        Guid userId,
+        string fallbackTimeZoneId,
+        List<OwnedTarget> owned,
+        ConcurrentDictionary<CalendarScheduleCacheKey, CalendarBucketEventsResult> resolved,
+        CancellationToken ct)
+    {
+        try
+        {
+            var requests = owned
+                .Select(o => new GoogleCalendarBucketRequest(o.Target.GoogleCalendar!, o.Target.Bucket))
+                .ToList();
+
+            var fetched = await googleCalendarProvider.GetCalendarEventsAsync(
+                userId, fallbackTimeZoneId, requests, ct);
+
+            await FinalizeOwnedResultsAsync(
+                owned,
+                target => new CalendarBucketFetchKey(target.GoogleCalendar!.GoogleCalendarId, target.Bucket),
+                fetched,
+                resolved);
+        }
+        catch (OperationCanceledException oce)
+        {
+            foreach (var item in owned)
+            {
+                item.CompletionSource.TrySetCanceled(oce.CancellationToken);
+            }
+
+            throw;
+        }
+        catch (Exception ex)
+        {
+            foreach (var item in owned)
+            {
+                item.CompletionSource.TrySetException(ex);
+            }
+
+            throw;
+        }
+        finally
+        {
+            foreach (var item in owned)
+            {
+                cache.ReleaseInFlight(item.Target.CacheKey, item.CompletionSource.Task);
+            }
+        }
+    }
+
+    private async Task FetchAndStoreOwnedSubscribedAsync(
+        Guid userId,
+        string fallbackTimeZoneId,
+        List<OwnedTarget> owned,
+        bool bypassFeedCache,
+        ConcurrentDictionary<CalendarScheduleCacheKey, CalendarBucketEventsResult> resolved,
+        CancellationToken ct)
+    {
+        try
+        {
+            var requests = owned
+                .Select(o => new SubscribedCalendarBucketRequest(o.Target.SubscribedCalendar!, o.Target.Bucket))
+                .ToList();
+
+            var fetched = await subscribedCalendarService.GetCalendarEventsAsync(
+                userId, fallbackTimeZoneId, requests, bypassFeedCache, ct);
+
+            await FinalizeOwnedResultsAsync(
+                owned,
+                target => new CalendarBucketFetchKey(target.SubscribedCalendar!.Id.ToString("D"), target.Bucket),
+                fetched,
+                resolved);
+        }
+        catch (OperationCanceledException oce)
+        {
+            foreach (var item in owned)
+            {
+                item.CompletionSource.TrySetCanceled(oce.CancellationToken);
+            }
+
+            throw;
+        }
+        catch (Exception ex)
+        {
+            foreach (var item in owned)
+            {
+                item.CompletionSource.TrySetException(ex);
+            }
+
+            throw;
+        }
+        finally
+        {
+            foreach (var item in owned)
+            {
+                cache.ReleaseInFlight(item.Target.CacheKey, item.CompletionSource.Task);
+            }
+        }
+    }
+
+    private async Task FinalizeOwnedResultsAsync(
+        List<OwnedTarget> owned,
+        Func<RequiredBucketTarget, CalendarBucketFetchKey> fetchKeySelector,
+        IReadOnlyDictionary<CalendarBucketFetchKey, CalendarBucketEventsResult> fetched,
+        ConcurrentDictionary<CalendarScheduleCacheKey, CalendarBucketEventsResult> resolved)
+    {
+        foreach (var item in owned)
+        {
+            var fetchKey = fetchKeySelector(item.Target);
+            var rawResult = fetched.TryGetValue(fetchKey, out var value)
+                ? value
+                : new CalendarBucketEventsResult([], null);
+
+            CalendarBucketEventsResult finalResult;
+            if (string.IsNullOrEmpty(rawResult.Warning))
+            {
+                await cache.SetAsync(
+                    item.Target.CacheKey,
+                    rawResult.Events,
+                    warning: null,
+                    hasLastKnownGoodEvents: true,
+                    CancellationToken.None);
+                finalResult = rawResult;
+            }
+            else
+            {
+                var staleEvents = await cache.GetStaleEventsAsync(item.Target.CacheKey, CancellationToken.None);
+                if (staleEvents is not null)
+                {
+                    finalResult = new CalendarBucketEventsResult(staleEvents, rawResult.Warning);
+                    await cache.SetAsync(
+                        item.Target.CacheKey,
+                        staleEvents,
+                        rawResult.Warning,
+                        hasLastKnownGoodEvents: true,
+                        CancellationToken.None);
+                }
+                else
+                {
+                    finalResult = rawResult;
+                    await cache.SetAsync(
+                        item.Target.CacheKey,
+                        rawResult.Events,
+                        rawResult.Warning,
+                        hasLastKnownGoodEvents: false,
+                        CancellationToken.None);
+                }
+            }
+
+            resolved[item.Target.CacheKey] = finalResult;
+
+            item.CompletionSource.TrySetResult(finalResult);
+        }
     }
 
     internal static List<ScheduleCalendarEventDto> EvaluateEventsForLens(
@@ -413,7 +933,7 @@ public sealed class CalendarScheduleService(
             .GroupBy(r => r.CalendarKey, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
 
-        var filterCache = new Dictionary<string, (bool Included, CalendarEventExclusionReason CalendarExclusion, CalendarEventFilter Filter)>(
+        var filterCache = new Dictionary<string, (bool Included, CalendarEventExclusionReason CalendarExclusion, CalendarEventFilter Filter, string? LiveCalendarName)>(
             StringComparer.OrdinalIgnoreCase);
 
         var results = new List<ScheduleCalendarEventDto>(rawEvents.Count);
@@ -445,7 +965,7 @@ public sealed class CalendarScheduleService(
                 ev.IsAllDay,
                 ev.Source,
                 ev.CalendarKey,
-                ev.CalendarName,
+                evalSpec.LiveCalendarName ?? ev.CalendarName,
                 CountsAsBusy: exclusionReason == CalendarEventExclusionReason.None,
                 ExclusionReason: exclusionReason));
         }
@@ -453,7 +973,7 @@ public sealed class CalendarScheduleService(
         return results;
     }
 
-    private static (bool Included, CalendarEventExclusionReason CalendarExclusion, CalendarEventFilter Filter) ResolveCalendarEvaluationSpec(
+    private static (bool Included, CalendarEventExclusionReason CalendarExclusion, CalendarEventFilter Filter, string? LiveCalendarName) ResolveCalendarEvaluationSpec(
         ScheduleEventSource source,
         string calendarKey,
         Dictionary<string, MonitoredCalendar> googleByKey,
@@ -477,7 +997,7 @@ public sealed class CalendarScheduleService(
                 ? CalendarEventFilter.FromRule(rule)
                 : CalendarEventFilter.FromCalendar(gCal);
 
-            return (isIncluded, calExclusion, filter);
+            return (isIncluded, calExclusion, filter, gCal.Summary);
         }
 
         if (source == ScheduleEventSource.Subscribed && subByKey.TryGetValue(calendarKey, out var sub))
@@ -495,9 +1015,9 @@ public sealed class CalendarScheduleService(
                 ? CalendarEventFilter.FromRule(rule)
                 : CalendarEventFilter.FromCalendar(sub);
 
-            return (isIncluded, calExclusion, filter);
+            return (isIncluded, calExclusion, filter, sub.Name);
         }
 
-        return (false, CalendarEventExclusionReason.CalendarDisabled, CalendarEventFilter.None);
+        return (false, CalendarEventExclusionReason.CalendarDisabled, CalendarEventFilter.None, null);
     }
 }

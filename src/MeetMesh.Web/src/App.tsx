@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   Activity,
@@ -31,7 +31,10 @@ import {
   useGetMe,
   useLogout,
 } from './generated/endpoints/auth/auth';
-import { useGetCalendars } from './generated/endpoints/calendars/calendars';
+import {
+  getGetCalendarScheduleQueryKey,
+  useGetCalendars,
+} from './generated/endpoints/calendars/calendars';
 import { useGetPollGroups } from './generated/endpoints/poll-groups/poll-groups';
 import { useGetPolls, useRetrySyncPoll } from './generated/endpoints/polls/polls';
 import { useGetSettings } from './generated/endpoints/settings/settings';
@@ -112,6 +115,37 @@ export function App() {
 
   const retrySyncMutation = useRetrySyncPoll();
   const logoutMutation = useLogout();
+  const prevPollStatesRef = useRef<Map<string, { status: string; lastSyncedAt: string | null }> | null>(
+    null,
+  );
+
+  // Invalidate cached calendar schedules when a background poll finishes syncing
+  useEffect(() => {
+    const currentPolls = pollsQuery.data;
+    if (!currentPolls) return;
+
+    const nextMap = new Map<string, { status: string; lastSyncedAt: string | null }>();
+    let anyCompletedSync = false;
+    const prevMap = prevPollStatesRef.current;
+
+    for (const poll of currentPolls) {
+      const nextState = { status: poll.syncStatus, lastSyncedAt: poll.lastSyncedAt ?? null };
+      nextMap.set(poll.id, nextState);
+      if (prevMap) {
+        const prev = prevMap.get(poll.id);
+        const wasInFlight = prev?.status === 'Pending' || prev?.status === 'Syncing';
+        const isDone = poll.syncStatus !== 'Pending' && poll.syncStatus !== 'Syncing';
+        if ((wasInFlight && isDone) || (prev && prev.lastSyncedAt !== nextState.lastSyncedAt)) {
+          anyCompletedSync = true;
+        }
+      }
+    }
+
+    prevPollStatesRef.current = nextMap;
+    if (anyCompletedSync) {
+      void queryClient.invalidateQueries({ queryKey: getGetCalendarScheduleQueryKey() });
+    }
+  }, [pollsQuery.data, queryClient]);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);

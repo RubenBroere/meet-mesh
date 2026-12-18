@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using Google.Apis.Auth.OAuth2;
 using Google.Apis.Auth.OAuth2.Flows;
@@ -27,6 +28,7 @@ public sealed class GoogleCalendarProvider(
     private const int FreeBusyBatchSize = 50;
     private const int MaxPaginationPages = 20;
     private const int MaxCalendarSummaryLength = 320;
+    private const int MaxConcurrentCalendarFetches = 4;
 
     private static readonly string[] Scopes =
     [
@@ -550,16 +552,16 @@ public sealed class GoogleCalendarProvider(
         return results;
     }
 
-    public async Task<CalendarEventsFetchResult> GetCalendarEventsAsync(
+    public async Task<IReadOnlyDictionary<CalendarBucketFetchKey, CalendarBucketEventsResult>> GetCalendarEventsAsync(
         Guid userId,
-        Interval window,
         string fallbackTimeZoneId,
-        IReadOnlyList<MonitoredCalendar> calendars,
+        IReadOnlyList<GoogleCalendarBucketRequest> requests,
         CancellationToken ct = default)
     {
-        if (calendars.Count == 0)
+        var results = new ConcurrentDictionary<CalendarBucketFetchKey, CalendarBucketEventsResult>();
+        if (requests.Count == 0)
         {
-            return new CalendarEventsFetchResult([], []);
+            return results;
         }
 
         var connection = await db.UserConnections
@@ -567,26 +569,58 @@ public sealed class GoogleCalendarProvider(
             .FirstOrDefaultAsync(c => c.UserId == userId, ct);
         if (connection is null)
         {
-            return new CalendarEventsFetchResult([], []);
+            foreach (var req in requests)
+            {
+                results[new CalendarBucketFetchKey(req.Calendar.GoogleCalendarId, req.Bucket)] =
+                    new CalendarBucketEventsResult([], null);
+            }
+
+            return results;
         }
 
         var fallbackZone = string.IsNullOrWhiteSpace(fallbackTimeZoneId)
             ? DateTimeZone.Utc
             : DateTimeZoneProviders.Tzdb.GetZoneOrNull(fallbackTimeZoneId) ?? DateTimeZone.Utc;
 
-        var snapshots = new List<CalendarEventSnapshot>();
-        var warnings = new List<string>();
-
+        AuthorizedCalendarLease lease;
         try
         {
-            using var lease = await CreateAuthorizedServiceAsync(connection, ct);
-            foreach (var cal in calendars)
+            lease = await CreateAuthorizedServiceAsync(connection, ct);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Failed to authorize Google Calendar client for schedule view ({UserId})", userId);
+            const string authWarning = "Could not reach Google Calendar right now. Try reconnecting or refreshing.";
+            foreach (var req in requests)
             {
-                ct.ThrowIfCancellationRequested();
+                results[new CalendarBucketFetchKey(req.Calendar.GoogleCalendarId, req.Bucket)] =
+                    new CalendarBucketEventsResult([], authWarning);
+            }
+
+            return results;
+        }
+
+        using (lease)
+        {
+            var parallelOptions = new ParallelOptions
+            {
+                MaxDegreeOfParallelism = MaxConcurrentCalendarFetches,
+                CancellationToken = ct
+            };
+
+            await Parallel.ForEachAsync(requests, parallelOptions, async (req, itemCt) =>
+            {
+                var cal = req.Calendar;
+                var key = new CalendarBucketFetchKey(cal.GoogleCalendarId, req.Bucket);
                 try
                 {
-                    var events = await ListEventsInWindowAsync(lease.Service, cal.GoogleCalendarId, window, ct);
-                    var extracted = ExtractRawEventsFromGoogleEvents(events, window, fallbackZone);
+                    var events = await ListEventsInWindowAsync(lease.Service, cal.GoogleCalendarId, req.Bucket, itemCt);
+                    var extracted = ExtractRawEventsFromGoogleEvents(events, req.Bucket, fallbackZone);
+                    var snapshots = new List<CalendarEventSnapshot>(extracted.Count);
                     foreach (var raw in extracted)
                     {
                         snapshots.Add(new CalendarEventSnapshot(
@@ -601,29 +635,22 @@ public sealed class GoogleCalendarProvider(
                             cal.GoogleCalendarId,
                             cal.Summary));
                     }
+
+                    results[key] = new CalendarBucketEventsResult(snapshots, Warning: null);
                 }
-                catch (OperationCanceledException) when (ct.IsCancellationRequested)
+                catch (OperationCanceledException) when (itemCt.IsCancellationRequested)
                 {
                     throw;
                 }
                 catch (Exception ex)
                 {
                     logger.LogWarning(ex, "Failed to load Google Calendar events for {CalendarSummary} ({UserId})", cal.Summary, userId);
-                    warnings.Add($"Could not load Google calendar \"{cal.Summary}\".");
+                    results[key] = new CalendarBucketEventsResult([], $"Could not load Google calendar \"{cal.Summary}\".");
                 }
-            }
-        }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (Exception ex)
-        {
-            logger.LogWarning(ex, "Failed to authorize Google Calendar client for schedule view ({UserId})", userId);
-            warnings.Add("Could not reach Google Calendar right now. Try reconnecting or refreshing.");
+            });
         }
 
-        return new CalendarEventsFetchResult(snapshots, warnings);
+        return results;
     }
 
     private static async Task<List<CalendarListEntry>> ListAllCalendarsAsync(
@@ -712,10 +739,8 @@ public sealed class GoogleCalendarProvider(
         DateTimeZone fallbackZone)
     {
         var results = new List<RawCalendarEvent>();
-        var idx = 0;
         foreach (var ev in events)
         {
-            idx++;
             if (string.Equals(ev.Status, "cancelled", StringComparison.OrdinalIgnoreCase))
             {
                 continue;
@@ -780,7 +805,7 @@ public sealed class GoogleCalendarProvider(
             {
                 var eventId = !string.IsNullOrWhiteSpace(ev.Id)
                     ? ev.Id
-                    : $"gcal-{idx}:{start.ToUnixTimeSeconds()}";
+                    : $"gcal:{start.ToUnixTimeSeconds()}:{end.ToUnixTimeSeconds()}:{ev.Summary?.Trim()}";
                 results.Add(new RawCalendarEvent(
                     eventId,
                     ev.Summary,

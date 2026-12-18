@@ -17,7 +17,7 @@ public static class WebhookEndpoints
         app.MapPost("/api/webhooks/google", async (
             HttpContext httpContext,
             MeetMeshDbContext db,
-            CalendarScheduleCache scheduleCache,
+            ICalendarScheduleCache scheduleCache,
             IBackgroundJobClient backgroundJobs,
             IClock clock,
             ILoggerFactory loggerFactory,
@@ -85,7 +85,7 @@ public static class WebhookEndpoints
             }
 
             var userId = calendar.UserConnection.UserId;
-            scheduleCache.InvalidateUser(userId);
+            await scheduleCache.InvalidateCalendarAsync(userId, ScheduleEventSource.Google, calendar.GoogleCalendarId, ct);
             var candidatePolls = await db.SyncedPolls
                 .Include(p => p.PollGroup)
                 .Where(p => p.UserId == userId &&

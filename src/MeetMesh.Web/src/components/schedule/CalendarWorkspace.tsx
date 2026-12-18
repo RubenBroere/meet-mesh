@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { keepPreviousData, useQueryClient } from '@tanstack/react-query';
 import {
   AlertTriangle,
   ArrowUpRight,
@@ -11,7 +12,13 @@ import {
   RefreshCw,
   X,
 } from 'lucide-react';
-import { useGetCalendarSchedule } from '../../generated/endpoints/calendars/calendars';
+import {
+  getCalendarSchedule,
+  getGetCalendarScheduleQueryKey,
+  getGetCalendarScheduleQueryOptions,
+  useGetCalendarSchedule,
+} from '../../generated/endpoints/calendars/calendars';
+import type { GetCalendarScheduleParams } from '../../generated/models';
 import type {
   CalendarConnectionSummary,
   PollGroupDto,
@@ -26,6 +33,7 @@ import {
   addMonthsToDateKey,
   buildMonthDays,
   buildWeekDays,
+  type CalendarDayInfo,
   computeQueryWindowIso,
   formatCompactDateRange,
   formatRangeHeading,
@@ -37,6 +45,23 @@ import {
 import { WeekTimeGrid } from './WeekTimeGrid';
 
 export type GroupLens = 'all' | 'global' | string; // 'all' | 'global' | pollGroupId
+
+const SCHEDULE_STALE_TIME_MS = 120_000;
+const SCHEDULE_GC_TIME_MS = 900_000;
+
+function buildScheduleParams(
+  days: CalendarDayInfo[],
+  effectiveLens: GroupLens,
+): GetCalendarScheduleParams {
+  const queryWindow = computeQueryWindowIso(days);
+  return {
+    start: queryWindow.start,
+    end: queryWindow.end,
+    pollGroupId:
+      effectiveLens !== 'all' && effectiveLens !== 'global' ? effectiveLens : undefined,
+    ungroupedOnly: effectiveLens === 'global' ? true : undefined,
+  };
+}
 
 interface Props {
   pollGroups: PollGroupDto[];
@@ -73,6 +98,7 @@ export function CalendarWorkspace({
   onEditPoll,
   onOpenSources,
 }: Props) {
+  const queryClient = useQueryClient();
   const [view, setView] = useState<'week' | 'month'>('week');
   const [showIgnoredEvents, setShowIgnoredEvents] = useState(false);
   const [showUnavailablePollSlots, setShowUnavailablePollSlots] = useState(false);
@@ -81,8 +107,15 @@ export function CalendarWorkspace({
   const [addPollOpen, setAddPollOpen] = useState(false);
   const [selectedItem, setSelectedItem] = useState<SelectedScheduleItem | null>(null);
   const [dismissedWarnings, setDismissedWarnings] = useState(false);
-  const [forceRefresh, setForceRefresh] = useState(false);
+  const [isManualRefreshing, setIsManualRefreshing] = useState(false);
+  const manualRefreshAbortRef = useRef<AbortController | null>(null);
   const filtersContainerRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    return () => {
+      manualRefreshAbortRef.current?.abort();
+    };
+  }, []);
 
   useEffect(() => {
     if (!filtersOpen) return;
@@ -118,25 +151,55 @@ export function CalendarWorkspace({
     [view, anchorDateKey, todayKey],
   );
 
-  const queryWindow = useMemo(() => computeQueryWindowIso(days), [days]);
-
   const scheduleParams = useMemo(
-    () => ({
-      start: queryWindow.start,
-      end: queryWindow.end,
-      pollGroupId:
-        effectiveLens !== 'all' && effectiveLens !== 'global' ? effectiveLens : undefined,
-      ungroupedOnly: effectiveLens === 'global' ? true : undefined,
-      refresh: forceRefresh ? true : undefined,
-    }),
-    [queryWindow.start, queryWindow.end, effectiveLens, forceRefresh],
+    () => buildScheduleParams(days, effectiveLens),
+    [days, effectiveLens],
   );
 
   const scheduleQuery = useGetCalendarSchedule(scheduleParams, {
     query: {
-      staleTime: 15_000,
+      staleTime: SCHEDULE_STALE_TIME_MS,
+      gcTime: SCHEDULE_GC_TIME_MS,
+      placeholderData: keepPreviousData,
     },
   });
+
+  // Proactively prefetch previous and next week/month once the active window loads
+  useEffect(() => {
+    if (!scheduleQuery.isSuccess || scheduleQuery.isPlaceholderData) return;
+
+    const prevAnchor =
+      view === 'week'
+        ? addDaysToDateKey(anchorDateKey, -7)
+        : addMonthsToDateKey(anchorDateKey, -1);
+    const nextAnchor =
+      view === 'week'
+        ? addDaysToDateKey(anchorDateKey, 7)
+        : addMonthsToDateKey(anchorDateKey, 1);
+
+    const buildDays = (anchor: string) =>
+      view === 'week' ? buildWeekDays(anchor, todayKey) : buildMonthDays(anchor, todayKey);
+
+    for (const adjacentAnchor of [nextAnchor, prevAnchor]) {
+      const adjacentParams = buildScheduleParams(buildDays(adjacentAnchor), effectiveLens);
+      void queryClient.prefetchQuery(
+        getGetCalendarScheduleQueryOptions(adjacentParams, {
+          query: {
+            staleTime: SCHEDULE_STALE_TIME_MS,
+            gcTime: SCHEDULE_GC_TIME_MS,
+          },
+        }),
+      );
+    }
+  }, [
+    scheduleQuery.isSuccess,
+    scheduleQuery.isPlaceholderData,
+    view,
+    anchorDateKey,
+    todayKey,
+    effectiveLens,
+    queryClient,
+  ]);
 
   const schedule = scheduleQuery.data ?? null;
   const effectiveTimeZone = resolveSafeTimeZone(schedule?.timeZoneId ?? settings?.timeZoneId);
@@ -188,7 +251,6 @@ export function CalendarWorkspace({
   const rangeHeading = formatRangeHeading(view, days, anchorDateKey);
 
   const handleStep = (direction: -1 | 1) => {
-    setForceRefresh(false);
     if (view === 'week') {
       onChangeAnchorDateKey(addDaysToDateKey(anchorDateKey, direction * 7));
     } else {
@@ -197,16 +259,36 @@ export function CalendarWorkspace({
   };
 
   const handleToday = () => {
-    setForceRefresh(false);
     onChangeAnchorDateKey(todayKey);
   };
 
-  const handleManualRefresh = () => {
+  const handleManualRefresh = async () => {
     setDismissedWarnings(false);
-    if (forceRefresh) {
-      void scheduleQuery.refetch();
-    } else {
-      setForceRefresh(true);
+    manualRefreshAbortRef.current?.abort();
+    const controller = new AbortController();
+    manualRefreshAbortRef.current = controller;
+    const targetParams = scheduleParams;
+    setIsManualRefreshing(true);
+    try {
+      const fresh = await getCalendarSchedule(
+        { ...targetParams, refresh: true },
+        { signal: controller.signal },
+      );
+      if (controller.signal.aborted) return;
+      await queryClient.invalidateQueries({
+        queryKey: getGetCalendarScheduleQueryKey(),
+        refetchType: 'none',
+      });
+      queryClient.setQueryData(getGetCalendarScheduleQueryKey(targetParams), fresh);
+    } catch (err) {
+      if (!(err instanceof DOMException && err.name === 'AbortError')) {
+        void scheduleQuery.refetch();
+      }
+    } finally {
+      if (manualRefreshAbortRef.current === controller) {
+        manualRefreshAbortRef.current = null;
+        setIsManualRefreshing(false);
+      }
     }
   };
 
@@ -225,7 +307,6 @@ export function CalendarWorkspace({
       effectiveTimeZone,
     );
     if (targetDateKey) {
-      setForceRefresh(false);
       onChangeAnchorDateKey(targetDateKey);
     }
     setHiddenPollIds((prev) => {
@@ -547,14 +628,14 @@ export function CalendarWorkspace({
 
           <button
             type="button"
-            onClick={handleManualRefresh}
-            disabled={scheduleQuery.isFetching}
+            onClick={() => void handleManualRefresh()}
+            disabled={scheduleQuery.isFetching || isManualRefreshing}
             aria-label="Refresh schedule"
             title="Refresh events"
             className="rounded-lg border border-slate-700 bg-slate-800/80 p-1.5 text-slate-300 hover:bg-slate-700 hover:text-white disabled:opacity-50"
           >
             <RefreshCw
-              className={`h-4 w-4 ${scheduleQuery.isFetching ? 'animate-spin' : ''}`}
+              className={`h-4 w-4 ${scheduleQuery.isFetching || isManualRefreshing ? 'animate-spin' : ''}`}
               aria-hidden="true"
             />
           </button>
@@ -666,7 +747,7 @@ export function CalendarWorkspace({
       )}
 
       {/* Non-fatal Feed Warnings */}
-      {!dismissedWarnings && schedule && schedule.warnings.length > 0 && (
+      {!dismissedWarnings && !scheduleQuery.isPlaceholderData && schedule && schedule.warnings.length > 0 && (
         <div
           role="status"
           className="flex items-center justify-between gap-3 rounded-lg border border-amber-500/30 bg-amber-950/25 px-3.5 py-2 text-xs text-amber-200"
@@ -730,34 +811,55 @@ export function CalendarWorkspace({
           <CalendarIcon className="h-4 w-4 animate-pulse text-indigo-400" aria-hidden="true" />
           Loading schedule…
         </div>
-      ) : view === 'week' ? (
-        <WeekTimeGrid
-          days={days}
-          timeZone={effectiveTimeZone}
-          workingWindows={effectiveWindows}
-          events={schedule?.events ?? []}
-          polls={visiblePolls}
-          showIgnoredEvents={showIgnoredEvents}
-          showUnavailablePollSlots={showUnavailablePollSlots}
-          highlightedPollId={highlightedPollId}
-          onSelectItem={setSelectedItem}
-        />
       ) : (
-        <MonthCalendarGrid
-          days={days}
-          timeZone={effectiveTimeZone}
-          workingWindows={effectiveWindows}
-          events={schedule?.events ?? []}
-          polls={visiblePolls}
-          showIgnoredEvents={showIgnoredEvents}
-          showUnavailablePollSlots={showUnavailablePollSlots}
-          highlightedPollId={highlightedPollId}
-          onSelectItem={setSelectedItem}
-          onFocusDayWeek={(dateKey) => {
-            onChangeAnchorDateKey(dateKey);
-            setView('week');
-          }}
-        />
+        <div className="relative">
+          {(scheduleQuery.isPlaceholderData || isManualRefreshing) && (
+            <div
+              role="progressbar"
+              aria-label="Updating schedule"
+              className="pointer-events-none absolute inset-x-0 top-0 z-30 h-0.5 overflow-hidden rounded-t-xl bg-indigo-500/20"
+            >
+              <div className="h-full w-1/3 animate-pulse bg-indigo-400" />
+            </div>
+          )}
+          <div
+            className={
+              scheduleQuery.isPlaceholderData
+                ? 'opacity-70 transition-opacity duration-150'
+                : 'transition-opacity duration-150'
+            }
+          >
+            {view === 'week' ? (
+              <WeekTimeGrid
+                days={days}
+                timeZone={effectiveTimeZone}
+                workingWindows={effectiveWindows}
+                events={schedule?.events ?? []}
+                polls={visiblePolls}
+                showIgnoredEvents={showIgnoredEvents}
+                showUnavailablePollSlots={showUnavailablePollSlots}
+                highlightedPollId={highlightedPollId}
+                onSelectItem={setSelectedItem}
+              />
+            ) : (
+              <MonthCalendarGrid
+                days={days}
+                timeZone={effectiveTimeZone}
+                workingWindows={effectiveWindows}
+                events={schedule?.events ?? []}
+                polls={visiblePolls}
+                showIgnoredEvents={showIgnoredEvents}
+                showUnavailablePollSlots={showUnavailablePollSlots}
+                highlightedPollId={highlightedPollId}
+                onSelectItem={setSelectedItem}
+                onFocusDayWeek={(dateKey) => {
+                  onChangeAnchorDateKey(dateKey);
+                  setView('week');
+                }}
+              />
+            )}
+          </div>
+        </div>
       )}
 
       {/* Minimal Legend */}

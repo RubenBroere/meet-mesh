@@ -99,7 +99,7 @@ public static class PollGroupEndpoints
             HttpContext httpContext,
             MeetMeshDbContext db,
             ICalendarProvider calendarProvider,
-            CalendarScheduleCache scheduleCache,
+            ICalendarScheduleCache scheduleCache,
             IOptions<MeetMeshOptions> options,
             ILoggerFactory loggerFactory,
             IClock clock,
@@ -158,7 +158,7 @@ public static class PollGroupEndpoints
                 return Results.Conflict(new ApiErrorResponse($"A poll group named '{normalized.Name}' already exists."));
             }
 
-            scheduleCache.InvalidateUser(user.Id);
+            await scheduleCache.InvalidateUserAsync(user.Id, ct);
             await TrySyncWatchChannelsAsync(calendarProvider, user.Id, httpContext, options.Value, loggerFactory, ct);
 
             return Results.Created($"/api/poll-groups/{entity.Id}", ToDto(entity, 0));
@@ -176,7 +176,7 @@ public static class PollGroupEndpoints
             HttpContext httpContext,
             MeetMeshDbContext db,
             ICalendarProvider calendarProvider,
-            CalendarScheduleCache scheduleCache,
+            ICalendarScheduleCache scheduleCache,
             IBackgroundJobClient backgroundJobs,
             IOptions<MeetMeshOptions> options,
             ILoggerFactory loggerFactory,
@@ -230,7 +230,7 @@ public static class PollGroupEndpoints
                 return Results.Conflict(new ApiErrorResponse($"A poll group named '{normalized.Name}' already exists."));
             }
 
-            scheduleCache.InvalidateUser(user.Id);
+            await scheduleCache.InvalidateUserAsync(user.Id, ct);
             await TrySyncWatchChannelsAsync(calendarProvider, user.Id, httpContext, options.Value, loggerFactory, ct);
 
             var resyncedCount = await EndpointHelpers.EnqueueActivePollsAsync(
@@ -255,7 +255,7 @@ public static class PollGroupEndpoints
             HttpContext httpContext,
             MeetMeshDbContext db,
             ICalendarProvider calendarProvider,
-            CalendarScheduleCache scheduleCache,
+            ICalendarScheduleCache scheduleCache,
             IBackgroundJobClient backgroundJobs,
             IOptions<MeetMeshOptions> options,
             ILoggerFactory loggerFactory,
@@ -299,7 +299,7 @@ public static class PollGroupEndpoints
 
             db.PollGroups.Remove(entity);
             await db.SaveChangesAsync(ct);
-            scheduleCache.InvalidateUser(user.Id);
+            await scheduleCache.InvalidateUserAsync(user.Id, ct);
 
             await TrySyncWatchChannelsAsync(calendarProvider, user.Id, httpContext, options.Value, loggerFactory, ct);
 

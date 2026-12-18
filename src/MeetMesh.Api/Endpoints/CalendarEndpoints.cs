@@ -192,7 +192,7 @@ public static class CalendarEndpoints
             HttpContext httpContext,
             MeetMeshDbContext db,
             ICalendarProvider calendarProvider,
-            CalendarScheduleCache scheduleCache,
+            ICalendarScheduleCache scheduleCache,
             IDataProtectionProvider dataProtection,
             IOptions<MeetMeshOptions> options,
             ILoggerFactory loggerFactory,
@@ -251,7 +251,7 @@ public static class CalendarEndpoints
             try
             {
                 await calendarProvider.CompleteAuthorizationAsync(user.Id, code, redirectUri, webhookUri, ct);
-                scheduleCache.InvalidateUser(user.Id);
+                await scheduleCache.InvalidateUserAsync(user.Id, ct);
                 return Results.Redirect("/?calendar=connected");
             }
             catch (Exception ex)
@@ -268,7 +268,7 @@ public static class CalendarEndpoints
             ClaimsPrincipal principal,
             MeetMeshDbContext db,
             ICalendarProvider calendarProvider,
-            CalendarScheduleCache scheduleCache,
+            ICalendarScheduleCache scheduleCache,
             ILoggerFactory loggerFactory,
             IClock clock,
             CancellationToken ct) =>
@@ -277,7 +277,7 @@ public static class CalendarEndpoints
             try
             {
                 var calendars = await calendarProvider.RefreshCalendarListAsync(user.Id, ct);
-                scheduleCache.InvalidateUser(user.Id);
+                await scheduleCache.InvalidateUserAsync(user.Id, ct);
                 return Results.Ok(calendars.Select(ToMonitoredDto).ToList());
             }
             catch (InvalidOperationException ex)
@@ -307,7 +307,7 @@ public static class CalendarEndpoints
             HttpContext httpContext,
             MeetMeshDbContext db,
             ICalendarProvider calendarProvider,
-            CalendarScheduleCache scheduleCache,
+            ICalendarScheduleCache scheduleCache,
             IBackgroundJobClient backgroundJobs,
             IOptions<MeetMeshOptions> options,
             ILoggerFactory loggerFactory,
@@ -325,7 +325,7 @@ public static class CalendarEndpoints
             try
             {
                 var updated = await calendarProvider.UpdateCalendarSelectionAsync(user.Id, ids, webhookUri, ct);
-                scheduleCache.InvalidateUser(user.Id);
+                await scheduleCache.InvalidateUserAsync(user.Id, ct);
                 await EndpointHelpers.EnqueueActivePollsAsync(db, backgroundJobs, clock, user.Id, ct: ct);
                 return Results.Ok(updated.Select(ToMonitoredDto).ToList());
             }
@@ -354,7 +354,7 @@ public static class CalendarEndpoints
             UpdateCalendarFilterRequest request,
             ClaimsPrincipal principal,
             MeetMeshDbContext db,
-            CalendarScheduleCache scheduleCache,
+            ICalendarScheduleCache scheduleCache,
             IBackgroundJobClient backgroundJobs,
             IClock clock,
             CancellationToken ct) =>
@@ -388,7 +388,7 @@ public static class CalendarEndpoints
             cal.IgnoreAllDayEvents = request.IgnoreAllDayEvents;
 
             await db.SaveChangesAsync(ct);
-            scheduleCache.InvalidateUser(user.Id);
+            await scheduleCache.InvalidateCalendarAsync(user.Id, ScheduleEventSource.Google, cal.GoogleCalendarId, ct);
             await EndpointHelpers.EnqueueActivePollsAsync(db, backgroundJobs, clock, user.Id, ct: ct);
 
             return Results.Ok(ToMonitoredDto(cal));
@@ -440,14 +440,14 @@ public static class CalendarEndpoints
             ClaimsPrincipal principal,
             MeetMeshDbContext db,
             ICalendarProvider calendarProvider,
-            CalendarScheduleCache scheduleCache,
+            ICalendarScheduleCache scheduleCache,
             IBackgroundJobClient backgroundJobs,
             IClock clock,
             CancellationToken ct) =>
         {
             var user = await principal.GetRequiredCurrentUserAsync(db, clock, ct);
             await calendarProvider.DisconnectAsync(user.Id, ct);
-            scheduleCache.InvalidateUser(user.Id);
+            await scheduleCache.InvalidateUserAsync(user.Id, ct);
             await EndpointHelpers.EnqueueActivePollsAsync(db, backgroundJobs, clock, user.Id, ct: ct);
             return Results.NoContent();
         })
@@ -483,7 +483,7 @@ public static class CalendarEndpoints
             ClaimsPrincipal principal,
             MeetMeshDbContext db,
             ISubscribedCalendarService subscribedCalendarService,
-            CalendarScheduleCache scheduleCache,
+            ICalendarScheduleCache scheduleCache,
             IBackgroundJobClient backgroundJobs,
             ILoggerFactory loggerFactory,
             IClock clock,
@@ -508,7 +508,7 @@ public static class CalendarEndpoints
                     request.FeedUrl,
                     ct);
 
-                scheduleCache.InvalidateUser(user.Id);
+                await scheduleCache.InvalidateCalendarAsync(user.Id, ScheduleEventSource.Subscribed, created.Id.ToString("D"), ct);
                 await EndpointHelpers.EnqueueActivePollsAsync(db, backgroundJobs, clock, user.Id, ct: ct);
                 return Results.Created($"/api/calendars/subscriptions/{created.Id}", ToDto(created));
             }
@@ -547,7 +547,8 @@ public static class CalendarEndpoints
             UpdateSubscriptionRequest request,
             ClaimsPrincipal principal,
             MeetMeshDbContext db,
-            CalendarScheduleCache scheduleCache,
+            ICalendarScheduleCache scheduleCache,
+            ISubscribedFeedCache feedCache,
             IBackgroundJobClient backgroundJobs,
             IClock clock,
             CancellationToken ct) =>
@@ -622,7 +623,8 @@ public static class CalendarEndpoints
 
             sub.UpdatedAt = clock.GetCurrentInstant();
             await db.SaveChangesAsync(ct);
-            scheduleCache.InvalidateUser(user.Id);
+            await feedCache.InvalidateAsync(sub.Id, ct);
+            await scheduleCache.InvalidateCalendarAsync(user.Id, ScheduleEventSource.Subscribed, sub.Id.ToString("D"), ct);
 
             if (resyncNeeded)
             {
@@ -642,7 +644,8 @@ public static class CalendarEndpoints
             ClaimsPrincipal principal,
             MeetMeshDbContext db,
             ISubscribedCalendarService subscribedCalendarService,
-            CalendarScheduleCache scheduleCache,
+            ICalendarScheduleCache scheduleCache,
+            ISubscribedFeedCache feedCache,
             IBackgroundJobClient backgroundJobs,
             IClock clock,
             CancellationToken ct) =>
@@ -651,7 +654,12 @@ public static class CalendarEndpoints
             try
             {
                 var updated = await subscribedCalendarService.RefreshAsync(user.Id, id, ct);
-                scheduleCache.InvalidateUser(user.Id);
+                if (updated.LastError is not null)
+                {
+                    await feedCache.InvalidateAsync(id, ct);
+                }
+
+                await scheduleCache.InvalidateCalendarAsync(user.Id, ScheduleEventSource.Subscribed, id.ToString("D"), ct);
                 if (updated.IsEnabled && updated.LastError is null)
                 {
                     await EndpointHelpers.EnqueueActivePollsAsync(db, backgroundJobs, clock, user.Id, ct: ct);
@@ -674,7 +682,8 @@ public static class CalendarEndpoints
             Guid id,
             ClaimsPrincipal principal,
             MeetMeshDbContext db,
-            CalendarScheduleCache scheduleCache,
+            ICalendarScheduleCache scheduleCache,
+            ISubscribedFeedCache feedCache,
             IBackgroundJobClient backgroundJobs,
             IClock clock,
             CancellationToken ct) =>
@@ -688,7 +697,8 @@ public static class CalendarEndpoints
 
             db.SubscribedCalendars.Remove(sub);
             await db.SaveChangesAsync(ct);
-            scheduleCache.InvalidateUser(user.Id);
+            await feedCache.InvalidateAsync(sub.Id, ct);
+            await scheduleCache.InvalidateCalendarAsync(user.Id, ScheduleEventSource.Subscribed, sub.Id.ToString("D"), ct);
 
             await EndpointHelpers.EnqueueActivePollsAsync(db, backgroundJobs, clock, user.Id, ct: ct);
             return Results.NoContent();

@@ -122,13 +122,69 @@ export function getGroupDotColor(groupId: string | null | undefined): string {
   return GROUP_DOT_COLORS[hashString(groupId) % GROUP_DOT_COLORS.length]!;
 }
 
+const validTimeZoneCache = new Map<string, boolean>();
+const zonedPartsFormatterCache = new Map<string, Intl.DateTimeFormat>();
+const timeRangeFormatterCache = new Map<string, Intl.DateTimeFormat>();
+const dayDateFormatterCache = new Map<string, Intl.DateTimeFormat>();
+
+function getZonedPartsFormatter(timeZone: string): Intl.DateTimeFormat {
+  let formatter = zonedPartsFormatterCache.get(timeZone);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat('en-GB', {
+      timeZone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23',
+    });
+    zonedPartsFormatterCache.set(timeZone, formatter);
+  }
+  return formatter;
+}
+
+function getTimeRangeFormatter(timeZone: string): Intl.DateTimeFormat {
+  let formatter = timeRangeFormatterCache.get(timeZone);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat(undefined, {
+      timeZone,
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    });
+    timeRangeFormatterCache.set(timeZone, formatter);
+  }
+  return formatter;
+}
+
+function getDayDateFormatter(timeZone: string): Intl.DateTimeFormat {
+  let formatter = dayDateFormatterCache.get(timeZone);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat(undefined, {
+      timeZone,
+      weekday: 'short',
+      month: 'short',
+      day: 'numeric',
+    });
+    dayDateFormatterCache.set(timeZone, formatter);
+  }
+  return formatter;
+}
+
 export function resolveSafeTimeZone(timeZoneId: string | null | undefined): string {
   const fallback = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
   if (!timeZoneId) return fallback;
+  const cached = validTimeZoneCache.get(timeZoneId);
+  if (cached !== undefined) {
+    return cached ? timeZoneId : fallback;
+  }
   try {
     new Intl.DateTimeFormat('en-US', { timeZone: timeZoneId });
+    validTimeZoneCache.set(timeZoneId, true);
     return timeZoneId;
   } catch {
+    validTimeZoneCache.set(timeZoneId, false);
     return fallback;
   }
 }
@@ -161,15 +217,7 @@ export function getIsoDayOfWeekForDateKey(dateKey: string): number {
 }
 
 export function getZonedParts(date: Date, timeZone: string): ZonedDateParts {
-  const formatter = new Intl.DateTimeFormat('en-GB', {
-    timeZone,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    hourCycle: 'h23',
-  });
+  const formatter = getZonedPartsFormatter(timeZone);
   const parts = formatter.formatToParts(date);
   const getNum = (type: string) => Number(parts.find((p) => p.type === type)?.value ?? '0');
 
@@ -495,12 +543,7 @@ export function packOverlappingBlocks<T>(
 }
 
 export function formatTimeRange(startIso: string, endIso: string, timeZone: string): string {
-  const fmt = new Intl.DateTimeFormat(undefined, {
-    timeZone,
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: false,
-  });
+  const fmt = getTimeRangeFormatter(timeZone);
   return `${fmt.format(new Date(startIso))} – ${fmt.format(new Date(endIso))}`;
 }
 
@@ -511,20 +554,10 @@ export function formatDateTimeRange(
   timeZone: string,
 ): string {
   const startDate = new Date(startIso);
+  const dayStr = getDayDateFormatter(timeZone).format(startDate);
   if (isAllDay) {
-    return new Intl.DateTimeFormat(undefined, {
-      timeZone,
-      weekday: 'short',
-      month: 'short',
-      day: 'numeric',
-    }).format(startDate) + ' · All day';
+    return `${dayStr} · All day`;
   }
-  const dayStr = new Intl.DateTimeFormat(undefined, {
-    timeZone,
-    weekday: 'short',
-    month: 'short',
-    day: 'numeric',
-  }).format(startDate);
   return `${dayStr} · ${formatTimeRange(startIso, endIso, timeZone)}`;
 }
 

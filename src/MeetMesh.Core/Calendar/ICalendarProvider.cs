@@ -53,6 +53,20 @@ public sealed record CalendarEventsFetchResult(
     IReadOnlyList<CalendarEventSnapshot> Events,
     IReadOnlyList<string> Warnings);
 
+public readonly record struct CalendarBucketFetchKey(string CalendarKey, Interval Bucket);
+
+public sealed record CalendarBucketEventsResult(
+    IReadOnlyList<CalendarEventSnapshot> Events,
+    string? Warning);
+
+public sealed record GoogleCalendarBucketRequest(
+    MonitoredCalendar Calendar,
+    Interval Bucket);
+
+public sealed record SubscribedCalendarBucketRequest(
+    SubscribedCalendar Subscription,
+    Interval Bucket);
+
 public interface ICalendarProvider
 {
     Uri BuildAuthorizationUrl(string state, Uri redirectUri);
@@ -99,10 +113,9 @@ public interface ICalendarProvider
         IReadOnlyList<GoogleCalendarQuery>? calendarQueries,
         CancellationToken ct = default);
 
-    Task<CalendarEventsFetchResult> GetCalendarEventsAsync(
+    Task<IReadOnlyDictionary<CalendarBucketFetchKey, CalendarBucketEventsResult>> GetCalendarEventsAsync(
         Guid userId,
-        Interval window,
         string fallbackTimeZoneId,
-        IReadOnlyList<MonitoredCalendar> calendars,
+        IReadOnlyList<GoogleCalendarBucketRequest> requests,
         CancellationToken ct = default);
 }

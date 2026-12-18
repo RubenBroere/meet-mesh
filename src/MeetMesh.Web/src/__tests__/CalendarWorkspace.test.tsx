@@ -1,8 +1,9 @@
+import { useState } from 'react';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createQueryClient } from '../api/queryClient';
-import { CalendarWorkspace } from '../components/schedule/CalendarWorkspace';
+import { CalendarWorkspace, type GroupLens } from '../components/schedule/CalendarWorkspace';
 import type { CalendarScheduleDto, PollGroupDto, UserSettingsDto } from '../types';
 
 const sampleSettings: UserSettingsDto = {
@@ -211,5 +212,254 @@ describe('CalendarWorkspace', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Month' }));
     expect(screen.getByText('December 2026')).toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalled();
+  });
+
+  it('prefetches adjacent weeks and reuses cached data when navigating back and forth', async () => {
+    const requestedUrls: string[] = [];
+    vi.spyOn(globalThis, 'fetch').mockImplementation((input) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      requestedUrls.push(url);
+      const parsed = new URL(url, 'http://localhost');
+      const start = parsed.searchParams.get('start') ?? '';
+      const events = start.startsWith('2026-12-20')
+        ? [
+            {
+              id: 'ev-next-week',
+              title: 'Next Week Sync',
+              start: '2026-12-21T10:00:00Z',
+              end: '2026-12-21T11:00:00Z',
+              isAllDay: false,
+              source: 'Google' as const,
+              calendarKey: 'primary',
+              calendarName: 'Work',
+              countsAsBusy: true,
+              exclusionReason: 'None' as const,
+            },
+          ]
+        : sampleSchedule.events;
+      return Promise.resolve(
+        new Response(JSON.stringify({ ...sampleSchedule, events }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      );
+    });
+
+    const client = createQueryClient();
+
+    function ControlledHarness() {
+      const [anchor, setAnchor] = useState('2026-12-14');
+      const [lens, setLens] = useState<GroupLens>('all');
+      return (
+        <CalendarWorkspace
+          pollGroups={sampleGroups}
+          calendars={null}
+          settings={sampleSettings}
+          defaultName="Ruben"
+          defaultEmail="ruben@example.com"
+          retryingIds={new Set()}
+          lens={lens}
+          anchorDateKey={anchor}
+          highlightedPollId={null}
+          onChangeLens={setLens}
+          onChangeAnchorDateKey={setAnchor}
+          onHighlightPoll={vi.fn()}
+          onRetryPoll={vi.fn()}
+          onEditPoll={vi.fn()}
+          onOpenSources={vi.fn()}
+        />
+      );
+    }
+
+    render(
+      <QueryClientProvider client={client}>
+        <ControlledHarness />
+      </QueryClientProvider>,
+    );
+
+    // Wait for initial week + adjacent prefetches (prev week 2026-12-06 and next week 2026-12-20)
+    await waitFor(() => expect(screen.getByText('Team Standup')).toBeInTheDocument());
+    await waitFor(() => {
+      expect(requestedUrls.some((u) => u.includes('start=2026-12-20T00%3A00%3A00Z'))).toBe(true);
+      expect(requestedUrls.some((u) => u.includes('start=2026-12-06T00%3A00%3A00Z'))).toBe(true);
+    });
+
+    const nextWeekFetchesBefore = requestedUrls.filter((u) =>
+      u.includes('start=2026-12-20T00%3A00%3A00Z'),
+    ).length;
+    const currentWeekFetchesBefore = requestedUrls.filter((u) =>
+      u.includes('start=2026-12-13T00%3A00%3A00Z'),
+    ).length;
+
+    // Clicking Next Week renders prefetched data immediately without refetching next week
+    fireEvent.click(screen.getByRole('button', { name: 'Next week' }));
+    await waitFor(() => expect(screen.getByText('Next Week Sync')).toBeInTheDocument());
+    expect(
+      requestedUrls.filter((u) => u.includes('start=2026-12-20T00%3A00%3A00Z')).length,
+    ).toBe(nextWeekFetchesBefore);
+
+    // Clicking Previous Week returns to cached Dec 14 week without refetching it
+    fireEvent.click(screen.getByRole('button', { name: 'Previous week' }));
+    await waitFor(() => expect(screen.getByText('Team Standup')).toBeInTheDocument());
+    expect(
+      requestedUrls.filter((u) => u.includes('start=2026-12-13T00%3A00%3A00Z')).length,
+    ).toBe(currentWeekFetchesBefore);
+  });
+
+  it('manual refresh sends refresh=true once, updates normal cache, and does not stick across lens or view changes', async () => {
+    const requestedUrls: string[] = [];
+    vi.spyOn(globalThis, 'fetch').mockImplementation((input) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      requestedUrls.push(url);
+      const isRefresh = url.includes('refresh=true');
+      const events = isRefresh
+        ? [
+            {
+              ...sampleSchedule.events[0]!,
+              id: 'ev-refreshed',
+              title: 'Freshly Synced Meeting',
+            },
+          ]
+        : sampleSchedule.events;
+      return Promise.resolve(
+        new Response(JSON.stringify({ ...sampleSchedule, events }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      );
+    });
+
+    const client = createQueryClient();
+
+    function ControlledHarness() {
+      const [anchor, setAnchor] = useState('2026-12-14');
+      const [lens, setLens] = useState<GroupLens>('all');
+      return (
+        <CalendarWorkspace
+          pollGroups={sampleGroups}
+          calendars={null}
+          settings={sampleSettings}
+          defaultName="Ruben"
+          defaultEmail="ruben@example.com"
+          retryingIds={new Set()}
+          lens={lens}
+          anchorDateKey={anchor}
+          highlightedPollId={null}
+          onChangeLens={setLens}
+          onChangeAnchorDateKey={setAnchor}
+          onHighlightPoll={vi.fn()}
+          onRetryPoll={vi.fn()}
+          onEditPoll={vi.fn()}
+          onOpenSources={vi.fn()}
+        />
+      );
+    }
+
+    render(
+      <QueryClientProvider client={client}>
+        <ControlledHarness />
+      </QueryClientProvider>,
+    );
+
+    await waitFor(() => expect(screen.getByText('Team Standup')).toBeInTheDocument());
+
+    // Trigger manual refresh
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh schedule' }));
+    await waitFor(() => expect(screen.getByText('Freshly Synced Meeting')).toBeInTheDocument());
+
+    const refreshCallsAfterClick = requestedUrls.filter((u) => u.includes('refresh=true'));
+    expect(refreshCallsAfterClick).toHaveLength(1);
+
+    // Switching to Month view must NOT send refresh=true
+    fireEvent.click(screen.getByRole('button', { name: 'Month' }));
+    await waitFor(() => expect(screen.getByText('December 2026')).toBeInTheDocument());
+    expect(requestedUrls.filter((u) => u.includes('refresh=true'))).toHaveLength(1);
+  });
+
+  it('keeps the week grid mounted with keepPreviousData while loading an uncached future week', async () => {
+    let resolveFutureFetch!: (resp: Response) => void;
+    vi.spyOn(globalThis, 'fetch').mockImplementation((input) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes('start=2027-01-10')) {
+        return new Promise<Response>((resolve) => {
+          resolveFutureFetch = resolve;
+        });
+      }
+      return Promise.resolve(
+        new Response(JSON.stringify(sampleSchedule), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      );
+    });
+
+    const client = createQueryClient();
+
+    function ControlledHarness() {
+      const [anchor, setAnchor] = useState('2026-12-14');
+      return (
+        <CalendarWorkspace
+          pollGroups={sampleGroups}
+          calendars={null}
+          settings={sampleSettings}
+          defaultName="Ruben"
+          defaultEmail="ruben@example.com"
+          retryingIds={new Set()}
+          lens="all"
+          anchorDateKey={anchor}
+          highlightedPollId={null}
+          onChangeLens={vi.fn()}
+          onChangeAnchorDateKey={setAnchor}
+          onHighlightPoll={vi.fn()}
+          onRetryPoll={vi.fn()}
+          onEditPoll={vi.fn()}
+          onOpenSources={vi.fn()}
+        />
+      );
+    }
+
+    render(
+      <QueryClientProvider client={client}>
+        <ControlledHarness />
+      </QueryClientProvider>,
+    );
+
+    await waitFor(() => expect(screen.getByText('Team Standup')).toBeInTheDocument());
+
+    // Jump to an uncached future poll week (Jan 12, 2027 -> week starts Jan 11, query starts Jan 10)
+    fireEvent.click(screen.getByRole('button', { name: /filters/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Jump to January Offsite' }));
+
+    // Grid stays mounted (no "Loading schedule…" replacement), heading updates immediately, and progressbar appears
+    await waitFor(() => expect(screen.getByRole('progressbar', { name: 'Updating schedule' })).toBeInTheDocument());
+    expect(screen.queryByText(/loading schedule/i)).not.toBeInTheDocument();
+    expect(screen.getByText('Jan 11 – 17, 2027')).toBeInTheDocument();
+
+    // Resolve the future week fetch
+    resolveFutureFetch(
+      new Response(
+        JSON.stringify({
+          ...sampleSchedule,
+          events: [
+            {
+              id: 'ev-jan',
+              title: 'January Kickoff',
+              start: '2027-01-12T09:00:00Z',
+              end: '2027-01-12T10:00:00Z',
+              isAllDay: false,
+              source: 'Google',
+              calendarKey: 'primary',
+              calendarName: 'Work',
+              countsAsBusy: true,
+              exclusionReason: 'None',
+            },
+          ],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      ),
+    );
+
+    await waitFor(() => expect(screen.getByText('January Kickoff')).toBeInTheDocument());
+    expect(screen.queryByRole('progressbar', { name: 'Updating schedule' })).not.toBeInTheDocument();
   });
 });

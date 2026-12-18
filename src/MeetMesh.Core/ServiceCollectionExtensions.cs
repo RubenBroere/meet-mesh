@@ -79,7 +79,8 @@ public static class ServiceCollectionExtensions
         });
 
         services.AddScoped<IBusyIntervalService, BusyIntervalService>();
-        services.AddSingleton<CalendarScheduleCache>();
+        services.AddSingleton<ISubscribedFeedCache, SubscribedFeedCache>();
+        services.AddSingleton<ICalendarScheduleCache, CalendarScheduleCache>();
         services.AddScoped<ICalendarScheduleService, CalendarScheduleService>();
 
         return services;

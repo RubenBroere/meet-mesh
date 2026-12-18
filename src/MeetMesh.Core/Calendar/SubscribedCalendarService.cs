@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Net;
 using System.Text;
 using MeetMesh.Core.Data;
@@ -31,23 +32,25 @@ public interface ISubscribedCalendarService
         IReadOnlyList<SubscribedCalendarQuery>? calendarQueries = null,
         CancellationToken ct = default);
 
-    Task<CalendarEventsFetchResult> GetCalendarEventsAsync(
+    Task<IReadOnlyDictionary<CalendarBucketFetchKey, CalendarBucketEventsResult>> GetCalendarEventsAsync(
         Guid userId,
-        Interval window,
         string fallbackTimeZoneId,
-        IReadOnlyList<SubscribedCalendar> subscriptions,
+        IReadOnlyList<SubscribedCalendarBucketRequest> requests,
+        bool bypassFeedCache = false,
         CancellationToken ct = default);
 }
 
 public sealed class SubscribedCalendarService(
     MeetMeshDbContext db,
     HttpClient httpClient,
+    ISubscribedFeedCache feedCache,
     IOptions<MeetMeshOptions> options,
     IClock clock,
     ILogger<SubscribedCalendarService> logger) : ISubscribedCalendarService
 {
     private const int MaxFeedBytes = 5 * 1024 * 1024; // 5 MB safety limit
     private const int MaxRedirects = 3;
+    private const int MaxConcurrentFeedFetches = 4;
     private const int MaxNameLength = 200;
     private const int MaxFeedUrlLength = 2048;
     private const int MaxETagLength = 256;
@@ -115,6 +118,7 @@ public sealed class SubscribedCalendarService(
 
         db.SubscribedCalendars.Add(subscription);
         await db.SaveChangesAsync(ct);
+        await feedCache.SetAsync(subscription.Id, subscription.FeedUrl, icsContent, etag, lastModified, ct);
         return subscription;
     }
 
@@ -137,7 +141,8 @@ public sealed class SubscribedCalendarService(
 
         try
         {
-            var (parsed, etag, lastModified) = await FetchAndParseAsync(
+            await feedCache.InvalidateAsync(subscription.Id, ct);
+            var (parsed, icsContent, etag, lastModified) = await FetchAndParseAsync(
                 subscription,
                 probeWindow,
                 userTz,
@@ -150,6 +155,7 @@ public sealed class SubscribedCalendarService(
             subscription.LastEventCount = parsed.TotalEventsInFeed;
             subscription.LastError = null;
             subscription.UpdatedAt = now;
+            await feedCache.SetAsync(subscription.Id, subscription.FeedUrl, icsContent, etag, lastModified, ct);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -225,12 +231,14 @@ public sealed class SubscribedCalendarService(
 
             try
             {
-                var (parsed, etag, lastModified) = await FetchAndParseAsync(
+                var (parsed, icsContent, etag, lastModified) = await FetchAndParseAsync(
                     sub,
                     window,
                     fallbackTimeZoneId,
                     filter,
                     ct);
+
+                await feedCache.SetAsync(sub.Id, sub.FeedUrl, icsContent, etag, lastModified, ct);
 
                 var safeEtag = TruncateOrNull(etag, MaxETagLength);
                 var safeLastModified = TruncateOrNull(lastModified, MaxLastModifiedLength);
@@ -277,58 +285,108 @@ public sealed class SubscribedCalendarService(
         return busyIntervals;
     }
 
-    public async Task<CalendarEventsFetchResult> GetCalendarEventsAsync(
+    public async Task<IReadOnlyDictionary<CalendarBucketFetchKey, CalendarBucketEventsResult>> GetCalendarEventsAsync(
         Guid userId,
-        Interval window,
         string fallbackTimeZoneId,
-        IReadOnlyList<SubscribedCalendar> subscriptions,
+        IReadOnlyList<SubscribedCalendarBucketRequest> requests,
+        bool bypassFeedCache = false,
         CancellationToken ct = default)
     {
-        if (subscriptions.Count == 0)
+        var results = new ConcurrentDictionary<CalendarBucketFetchKey, CalendarBucketEventsResult>();
+        if (requests.Count == 0)
         {
-            return new CalendarEventsFetchResult([], []);
+            return results;
         }
 
-        var snapshots = new List<CalendarEventSnapshot>();
-        var warnings = new List<string>();
+        // Group requests by subscription so each .ics feed is fetched at most once across all buckets
+        var groups = requests
+            .GroupBy(r => r.Subscription.Id)
+            .Select(g => (Subscription: g.First().Subscription, Requests: g.ToList()))
+            .ToList();
 
-        foreach (var sub in subscriptions)
+        var parallelOptions = new ParallelOptions
         {
-            ct.ThrowIfCancellationRequested();
+            MaxDegreeOfParallelism = MaxConcurrentFeedFetches,
+            CancellationToken = ct
+        };
+
+        await Parallel.ForEachAsync(groups, parallelOptions, async (group, itemCt) =>
+        {
+            var sub = group.Subscription;
+            var calKey = sub.Id.ToString("D");
+
             try
             {
                 var (isValid, uri, error) = await OutboundUrlValidator.ValidateOutboundUrlAsync(
                     sub.FeedUrl,
                     allowPrivateAndHttp: options.Value.AllowPrivateCalendarFeeds,
                     normalizeWebcal: true,
-                    ct);
+                    itemCt);
 
                 if (!isValid || uri is null)
                 {
-                    warnings.Add($"Feed \"{sub.Name}\" could not be loaded: {error ?? "invalid URL"}.");
-                    continue;
+                    var invalidWarning = $"Feed \"{sub.Name}\" could not be loaded: {error ?? "invalid URL"}.";
+                    foreach (var req in group.Requests)
+                    {
+                        results[new CalendarBucketFetchKey(calKey, req.Bucket)] =
+                            new CalendarBucketEventsResult([], invalidWarning);
+                    }
+
+                    return;
                 }
 
-                var (icsContent, _, _) = await FetchIcsContentAsync(uri, ct);
-                var parsed = IcsCalendarParser.ParseEvents(icsContent, window, fallbackTimeZoneId, ct);
-                var calKey = sub.Id.ToString("D");
+                var outcome = await feedCache.GetOrFetchAsync(
+                    sub.Id,
+                    uri.ToString(),
+                    bypassFeedCache,
+                    async (staleEntry, fetchCt) =>
+                    {
+                        var (content, etag, lastModified, notModified) = await FetchIcsContentConditionalAsync(
+                            uri,
+                            ifNoneMatch: staleEntry?.ETag,
+                            ifModifiedSince: staleEntry?.LastModified,
+                            fetchCt);
+                        return new SubscribedFeedFetchOutcome(content, etag, lastModified, notModified, ErrorMessage: null);
+                    },
+                    itemCt);
 
-                foreach (var raw in parsed.Events)
+                if (outcome.ErrorMessage is not null || string.IsNullOrEmpty(outcome.Content))
                 {
-                    snapshots.Add(new CalendarEventSnapshot(
-                        raw.EventId,
-                        raw.Summary,
-                        raw.Description,
-                        raw.Location,
-                        raw.Start,
-                        raw.End,
-                        raw.IsAllDay,
-                        ScheduleEventSource.Subscribed,
-                        calKey,
-                        sub.Name));
+                    var warning = outcome.ErrorMessage ?? $"Could not load feed \"{sub.Name}\".";
+                    foreach (var req in group.Requests)
+                    {
+                        results[new CalendarBucketFetchKey(calKey, req.Bucket)] =
+                            new CalendarBucketEventsResult([], warning);
+                    }
+
+                    return;
+                }
+
+                foreach (var req in group.Requests)
+                {
+                    itemCt.ThrowIfCancellationRequested();
+                    var parsed = IcsCalendarParser.ParseEvents(outcome.Content, req.Bucket, fallbackTimeZoneId, itemCt);
+                    var snapshots = new List<CalendarEventSnapshot>(parsed.Events.Count);
+                    foreach (var raw in parsed.Events)
+                    {
+                        snapshots.Add(new CalendarEventSnapshot(
+                            raw.EventId,
+                            raw.Summary,
+                            raw.Description,
+                            raw.Location,
+                            raw.Start,
+                            raw.End,
+                            raw.IsAllDay,
+                            ScheduleEventSource.Subscribed,
+                            calKey,
+                            sub.Name));
+                    }
+
+                    results[new CalendarBucketFetchKey(calKey, req.Bucket)] =
+                        new CalendarBucketEventsResult(snapshots, Warning: null);
                 }
             }
-            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            catch (OperationCanceledException) when (itemCt.IsCancellationRequested)
             {
                 throw;
             }
@@ -339,14 +397,19 @@ public sealed class SubscribedCalendarService(
                     "Failed to load subscribed calendar {SubscriptionId} ({Host}) for schedule view",
                     sub.Id,
                     GetSafeHost(sub.FeedUrl));
-                warnings.Add($"Could not load feed \"{sub.Name}\".");
+                var warning = $"Could not load feed \"{sub.Name}\".";
+                foreach (var req in group.Requests)
+                {
+                    results[new CalendarBucketFetchKey(calKey, req.Bucket)] =
+                        new CalendarBucketEventsResult([], warning);
+                }
             }
-        }
+        });
 
-        return new CalendarEventsFetchResult(snapshots, warnings);
+        return results;
     }
 
-    private async Task<(ParsedIcsFeed Parsed, string? ETag, string? LastModified)> FetchAndParseAsync(
+    private async Task<(ParsedIcsFeed Parsed, string Content, string? ETag, string? LastModified)> FetchAndParseAsync(
         SubscribedCalendar subscription,
         Interval window,
         string fallbackTimeZoneId,
@@ -366,19 +429,45 @@ public sealed class SubscribedCalendarService(
 
         var (icsContent, etag, lastModified) = await FetchIcsContentAsync(uri, ct);
         var parsed = IcsCalendarParser.ParseBusyIntervals(icsContent, window, fallbackTimeZoneId, eventFilter, ct);
-        return (parsed, etag, lastModified);
+        return (parsed, icsContent, etag, lastModified);
     }
 
     private async Task<(string Content, string? ETag, string? LastModified)> FetchIcsContentAsync(
         Uri initialUri,
         CancellationToken ct)
     {
+        var (content, etag, lastModified, _) = await FetchIcsContentConditionalAsync(
+            initialUri,
+            ifNoneMatch: null,
+            ifModifiedSince: null,
+            ct);
+        return (content ?? throw new InvalidOperationException("Calendar feed returned an empty body."), etag, lastModified);
+    }
+
+    private async Task<(string? Content, string? ETag, string? LastModified, bool NotModified)> FetchIcsContentConditionalAsync(
+        Uri initialUri,
+        string? ifNoneMatch,
+        string? ifModifiedSince,
+        CancellationToken ct)
+    {
         var currentUri = initialUri;
+        var hasConditionalHeaders = !string.IsNullOrWhiteSpace(ifNoneMatch) || !string.IsNullOrWhiteSpace(ifModifiedSince);
+
         for (var redirectCount = 0; redirectCount <= MaxRedirects; redirectCount++)
         {
             using var request = new HttpRequestMessage(HttpMethod.Get, currentUri);
             request.Headers.UserAgent.ParseAdd("MeetMesh/1.0 (+https://meet-mesh.local)");
             request.Headers.Accept.ParseAdd("text/calendar, text/plain;q=0.9, */*;q=0.1");
+
+            if (!string.IsNullOrWhiteSpace(ifNoneMatch))
+            {
+                request.Headers.TryAddWithoutValidation("If-None-Match", ifNoneMatch);
+            }
+
+            if (!string.IsNullOrWhiteSpace(ifModifiedSince))
+            {
+                request.Headers.TryAddWithoutValidation("If-Modified-Since", ifModifiedSince);
+            }
 
             using var response = await httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
 
@@ -407,6 +496,13 @@ public sealed class SubscribedCalendarService(
 
                 currentUri = validatedHop;
                 continue;
+            }
+
+            if (hasConditionalHeaders && response.StatusCode == HttpStatusCode.NotModified)
+            {
+                var notModifiedEtag = response.Headers.ETag?.Tag;
+                var notModifiedLastMod = response.Content.Headers.LastModified?.ToString("R");
+                return (null, notModifiedEtag, notModifiedLastMod, NotModified: true);
             }
 
             if (!response.IsSuccessStatusCode)
@@ -441,7 +537,7 @@ public sealed class SubscribedCalendarService(
 
             var etag = response.Headers.ETag?.Tag;
             var lastModified = response.Content.Headers.LastModified?.ToString("R");
-            return (content, etag, lastModified);
+            return (content, etag, lastModified, NotModified: false);
         }
 
         throw new HttpRequestException($"Calendar feed exceeded maximum redirect limit ({MaxRedirects}).");

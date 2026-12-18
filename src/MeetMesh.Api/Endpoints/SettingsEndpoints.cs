@@ -2,6 +2,7 @@ using System.Security.Claims;
 using Hangfire;
 using MeetMesh.Api.Auth;
 using MeetMesh.Core.Availability;
+using MeetMesh.Core.Calendar;
 using MeetMesh.Core.Data;
 using MeetMesh.Core.Entities;
 using MeetMesh.SyncWorker.Notifications;
@@ -55,6 +56,7 @@ public static class SettingsEndpoints
             UpdateSettingsRequest request,
             ClaimsPrincipal principal,
             MeetMeshDbContext db,
+            ICalendarScheduleCache scheduleCache,
             IFailureWebhookNotifier webhookNotifier,
             IBackgroundJobClient backgroundJobs,
             IClock clock,
@@ -101,6 +103,7 @@ public static class SettingsEndpoints
             var settings = await db.UserSettings.FirstOrDefaultAsync(s => s.UserId == user.Id, ct);
             var now = clock.GetCurrentInstant();
 
+            var previousTimeZoneId = settings?.TimeZoneId;
             if (settings is null)
             {
                 settings = new UserSettings { UserId = user.Id };
@@ -132,6 +135,11 @@ public static class SettingsEndpoints
                 await db.SaveChangesAsync(ct);
             }
 
+            if (!string.Equals(previousTimeZoneId, settings.TimeZoneId, StringComparison.Ordinal))
+            {
+                await scheduleCache.InvalidateUserAsync(user.Id, ct);
+            }
+
             var resyncedCount = await EndpointHelpers.EnqueueActivePollsAsync(
                 db, backgroundJobs, clock, user.Id, ct: ct);
 
@@ -153,6 +161,7 @@ public static class SettingsEndpoints
             TestWebhookRequest? request,
             ClaimsPrincipal principal,
             MeetMeshDbContext db,
+            ICalendarScheduleCache scheduleCache,
             IFailureWebhookNotifier webhookNotifier,
             IClock clock,
             CancellationToken ct) =>
