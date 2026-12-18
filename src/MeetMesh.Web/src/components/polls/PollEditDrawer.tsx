@@ -185,7 +185,7 @@ export function PollEditDrawer({
   };
 
   return (
-    <div className="mt-3 space-y-3 border-t border-slate-800 pt-3">
+    <div className="space-y-3 border-t border-slate-800 pt-3">
       <div className="grid gap-3 sm:grid-cols-2">
         <div>
           <label htmlFor={groupSelectId} className="mb-1 block text-xs font-medium text-slate-300">

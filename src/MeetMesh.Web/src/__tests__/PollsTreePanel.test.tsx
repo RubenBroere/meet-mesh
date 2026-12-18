@@ -252,4 +252,85 @@ describe('Combined Polls & Groups tree panel', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(onCancel).toHaveBeenCalledTimes(1);
   });
+
+  it('centers poll card drag handles and terminates sharp 90° tree connectors on the last poll', () => {
+    const workPoll2: SyncedPollDto = {
+      ...workPoll,
+      id: 'poll-work-2',
+      externalPollId: 'work2',
+      title: 'Q2 Planning',
+      sortOrder: 1,
+    };
+    const workPoll3: SyncedPollDto = {
+      ...workPoll,
+      id: 'poll-work-3',
+      externalPollId: 'work3',
+      title: 'Q3 Planning',
+      sortOrder: 2,
+    };
+
+    const client = createQueryClient();
+    render(
+      <QueryClientProvider client={client}>
+        <PollsPanel
+          polls={[workPoll, workPoll2, workPoll3, alertPoll, ungroupedPoll]}
+          pollGroups={[groupWork, groupSocial]}
+          calendars={sampleCalendars}
+          settings={sampleSettings}
+          defaultName="Ruben"
+          defaultEmail="ruben@example.com"
+          retryingIds={new Set()}
+          onRetry={vi.fn()}
+        />
+      </QueryClientProvider>,
+    );
+
+    // Multi-poll group: non-last items have a continuous vertical trunk + centered horizontal branch;
+    // first item extends flush to header divider (-top-3), middle bridges gap (-top-2).
+    const firstTrunk = screen.getByTestId('tree-trunk-poll-work-1');
+    const middleTrunk = screen.getByTestId('tree-trunk-poll-work-2');
+    expect(firstTrunk).toHaveClass('-top-3', 'bottom-0', 'w-px', 'bg-slate-700/80');
+    expect(middleTrunk).toHaveClass('-top-2', 'bottom-0', 'w-px', 'bg-slate-700/80');
+    expect(screen.queryByTestId('tree-trunk-poll-work-3')).not.toBeInTheDocument();
+
+    const firstBranch = screen.getByTestId('tree-branch-connector-poll-work-1');
+    const middleBranch = screen.getByTestId('tree-branch-connector-poll-work-2');
+    const lastBranch = screen.getByTestId('tree-branch-connector-poll-work-3');
+    expect(firstBranch).toHaveClass('bottom-1/2', 'h-px', 'bg-slate-700/80');
+    expect(middleBranch).toHaveClass('bottom-1/2', 'h-px', 'bg-slate-700/80');
+    expect(lastBranch).toHaveClass(
+      'bottom-1/2',
+      '-top-[calc(0.5rem+1px)]',
+      'border-b',
+      'border-l',
+      'border-slate-700/80',
+    );
+
+    // Single-poll group and single ungrouped poll: no full-height trunk, L-elbow starts flush with divider
+    expect(screen.queryByTestId('tree-trunk-poll-social-alert')).not.toBeInTheDocument();
+    expect(screen.getByTestId('tree-branch-connector-poll-social-alert')).toHaveClass(
+      'bottom-1/2',
+      '-top-[calc(0.75rem+1px)]',
+      'border-b',
+      'border-l',
+    );
+    expect(screen.queryByTestId('tree-trunk-poll-ungrouped-1')).not.toBeInTheDocument();
+    expect(screen.getByTestId('tree-branch-connector-poll-ungrouped-1')).toHaveClass(
+      'bottom-1/2',
+      '-top-[calc(0.75rem+1px)]',
+      'border-b',
+      'border-l',
+    );
+
+    // Poll card drag handle is vertically centered (flex button + items-center wrapper, no mt-0.5)
+    const dragBtn = screen.getByRole('button', { name: 'Drag poll Q1 Planning' });
+    expect(dragBtn).toHaveClass('inline-flex', 'items-center', 'justify-center');
+    expect(dragBtn.parentElement).not.toHaveClass('mt-0.5');
+    expect(dragBtn.parentElement?.parentElement).toHaveClass('items-center');
+
+    // Group header itself is the draggable handle (no separate grip icon button)
+    const groupDragHeader = screen.getByRole('button', { name: 'Drag group Work Meetings' });
+    expect(groupDragHeader.tagName).toBe('DIV');
+    expect(groupDragHeader).toHaveClass('cursor-grab', 'touch-none', 'sm:items-center');
+  });
 });

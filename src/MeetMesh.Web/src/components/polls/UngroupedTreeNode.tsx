@@ -132,12 +132,14 @@ export function UngroupedTreeNode({
                     : 'No polls here yet. Paste a poll link above to start syncing.'}
               </div>
             ) : (
-              <div className="ml-4 space-y-2 border-l-2 border-slate-800 pl-4">
-                {polls.map((poll) => (
+              <div className="ml-4 flex flex-col gap-2 pl-4">
+                {polls.map((poll, index) => (
                   <SortablePollTreeItem
                     key={poll.id}
                     poll={poll}
                     containerKey={UNGROUPED_KEY}
+                    isFirst={index === 0}
+                    isLast={index === polls.length - 1}
                     pollGroups={allGroups}
                     defaultName={defaultName}
                     defaultEmail={defaultEmail}

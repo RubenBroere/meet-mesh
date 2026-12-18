@@ -954,7 +954,6 @@ export function PollsPanel({
 
               {activeDraggedGroup && (
                 <div className="flex items-center gap-2.5 rounded-xl border border-indigo-500/80 bg-slate-900/95 px-4 py-3 text-sm shadow-2xl ring-2 ring-indigo-500/30">
-                  <GripVertical className="h-4 w-4 text-indigo-400" aria-hidden="true" />
                   <span
                     className={`h-2.5 w-2.5 rounded-full ${getGroupDotColor(activeDraggedGroup.id)}`}
                     aria-hidden="true"

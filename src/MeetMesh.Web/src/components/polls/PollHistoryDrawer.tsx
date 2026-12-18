@@ -26,7 +26,7 @@ export function PollHistoryDrawer({ pollId, pollUpdatedAt }: Props) {
         : null;
 
   return (
-    <div className="mt-3 border-t border-slate-800 pt-3">
+    <div className="border-t border-slate-800 pt-3">
       <h4 className="mb-2 text-xs font-semibold tracking-wide text-slate-400 uppercase">
         Recent Sync Attempts
       </h4>

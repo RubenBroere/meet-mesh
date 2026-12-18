@@ -9,7 +9,6 @@ import {
   ChevronDown,
   ChevronRight,
   Clock,
-  GripVertical,
   Pencil,
   Plus,
   Trash2,
@@ -94,6 +93,7 @@ export function PollGroupTreeNode({
     attributes: groupDragAttrs,
     listeners: groupDragListeners,
     setNodeRef: setSortableRef,
+    setActivatorNodeRef: setGroupDragActivatorRef,
     transform,
     transition,
     isDragging: isDraggingGroup,
@@ -159,6 +159,30 @@ export function PollGroupTreeNode({
     }
   };
 
+  const headerDragListeners = groupDragListeners
+    ? {
+        ...groupDragListeners,
+        onPointerDown: (e: React.PointerEvent<HTMLDivElement>) => {
+          if (
+            e.target instanceof HTMLElement &&
+            e.target.closest('[data-group-header-actions]') !== null
+          ) {
+            return;
+          }
+          groupDragListeners.onPointerDown?.(e);
+        },
+        onKeyDown: (e: React.KeyboardEvent<HTMLDivElement>) => {
+          if (
+            e.target instanceof HTMLElement &&
+            e.target.closest('button, a, input, select, textarea') !== null
+          ) {
+            return;
+          }
+          groupDragListeners.onKeyDown?.(e);
+        },
+      }
+    : undefined;
+
   return (
     <div
       ref={setCombinedRef}
@@ -172,94 +196,91 @@ export function PollGroupTreeNode({
             : 'border-slate-800 bg-slate-900/70'
       }`}
     >
-      {/* Branch Header */}
-      <div className="flex flex-col gap-2.5 p-3.5 sm:flex-row sm:items-start sm:justify-between">
-        <div className="flex min-w-0 items-start gap-2">
-          <button
-            type="button"
-            {...groupDragAttrs}
-            {...groupDragListeners}
-            aria-label={`Drag group ${group.name}`}
-            title="Drag to reorder group"
-            className="mt-0.5 shrink-0 cursor-grab touch-none rounded p-1 text-slate-500 transition hover:bg-slate-800 hover:text-slate-200 active:cursor-grabbing"
-          >
-            <GripVertical className="h-4 w-4" aria-hidden="true" />
-          </button>
+      {/* Branch Header (grab anywhere except action buttons to reorder group) */}
+      <div
+        ref={setGroupDragActivatorRef}
+        {...groupDragAttrs}
+        {...headerDragListeners}
+        aria-label={`Drag group ${group.name}`}
+        title="Drag to reorder group"
+        className="flex cursor-grab touch-none flex-col gap-2.5 p-3.5 select-none active:cursor-grabbing sm:flex-row sm:items-center sm:justify-between"
+      >
+        <div className="min-w-0 flex-1 space-y-1.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              aria-expanded={!isCollapsed}
+              aria-label={`${isCollapsed ? 'Expand' : 'Collapse'} group ${group.name}`}
+              onClick={onToggleCollapse}
+              className="inline-flex cursor-pointer items-center gap-2 rounded-md py-0.5 pr-1.5 text-left transition hover:text-indigo-300"
+            >
+              {isCollapsed ? (
+                <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" aria-hidden="true" />
+              ) : (
+                <ChevronDown className="h-4 w-4 shrink-0 text-slate-400" aria-hidden="true" />
+              )}
+              <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${dotColor}`} aria-hidden="true" />
+              <span className="text-sm font-semibold text-white">{group.name}</span>
+            </button>
 
-          <div className="min-w-0 flex-1 space-y-1.5">
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                aria-expanded={!isCollapsed}
-                aria-label={`${isCollapsed ? 'Expand' : 'Collapse'} group ${group.name}`}
-                onClick={onToggleCollapse}
-                className="inline-flex items-center gap-2 rounded-md py-0.5 pr-1.5 text-left transition hover:text-indigo-300"
-              >
-                {isCollapsed ? (
-                  <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" aria-hidden="true" />
-                ) : (
-                  <ChevronDown className="h-4 w-4 shrink-0 text-slate-400" aria-hidden="true" />
-                )}
-                <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${dotColor}`} aria-hidden="true" />
-                <span className="text-sm font-semibold text-white">{group.name}</span>
-              </button>
+            <span className="rounded-full bg-indigo-500/15 px-2 py-0.5 text-[11px] font-medium text-indigo-300 ring-1 ring-indigo-500/30">
+              {polls.length} poll{polls.length === 1 ? '' : 's'}
+            </span>
 
-              <span className="rounded-full bg-indigo-500/15 px-2 py-0.5 text-[11px] font-medium text-indigo-300 ring-1 ring-indigo-500/30">
-                {polls.length} poll{polls.length === 1 ? '' : 's'}
+            {isCollapsed && alertCount > 0 && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-rose-500/15 px-2 py-0.5 text-[11px] font-medium text-rose-300 ring-1 ring-rose-500/30">
+                <AlertTriangle className="h-3 w-3" aria-hidden="true" />
+                {alertCount} alert{alertCount === 1 ? '' : 's'}
               </span>
-
-              {isCollapsed && alertCount > 0 && (
-                <span className="inline-flex items-center gap-1 rounded-full bg-rose-500/15 px-2 py-0.5 text-[11px] font-medium text-rose-300 ring-1 ring-rose-500/30">
-                  <AlertTriangle className="h-3 w-3" aria-hidden="true" />
-                  {alertCount} alert{alertCount === 1 ? '' : 's'}
-                </span>
-              )}
-
-              {isPollDropTarget && isCollapsed && (
-                <span className="rounded-full bg-indigo-600/30 px-2 py-0.5 text-[11px] font-medium text-indigo-200">
-                  Drop to assign here
-                </span>
-              )}
-            </div>
-
-            {group.description && (
-              <p className="pl-6 text-xs text-slate-400">{group.description}</p>
             )}
 
-            <div className="flex flex-wrap gap-1.5 pl-6 text-[11px]">
-              <span className="inline-flex items-center gap-1 rounded-md bg-slate-800/90 px-2 py-0.5 text-slate-300">
-                <Clock className="h-3 w-3 text-indigo-400" aria-hidden="true" />
-                {group.useCustomWorkingHours ? 'Custom hours' : 'Global hours'}
-                {!group.defaultRespectWorkingHours && ' (off)'}
+            {isPollDropTarget && isCollapsed && (
+              <span className="rounded-full bg-indigo-600/30 px-2 py-0.5 text-[11px] font-medium text-indigo-200">
+                Drop to assign here
               </span>
+            )}
+          </div>
 
-              {(group.bufferBeforeMinutes !== null || group.bufferAfterMinutes !== null) && (
-                <span className="rounded-md bg-slate-800/90 px-2 py-0.5 text-slate-300">
-                  Buffers {group.bufferBeforeMinutes ?? '–'}m / {group.bufferAfterMinutes ?? '–'}m
-                </span>
-              )}
+          {group.description && (
+            <p className="pl-6 text-xs text-slate-400">{group.description}</p>
+          )}
 
-              {group.participantNameOverride && (
-                <span className="inline-flex items-center gap-1 rounded-md bg-slate-800/90 px-2 py-0.5 text-slate-300">
-                  <UserCheck className="h-3 w-3 text-emerald-400" aria-hidden="true" />
-                  {group.participantNameOverride}
-                </span>
-              )}
+          <div className="flex flex-wrap gap-1.5 pl-6 text-[11px]">
+            <span className="inline-flex items-center gap-1 rounded-md bg-slate-800/90 px-2 py-0.5 text-slate-300">
+              <Clock className="h-3 w-3 text-indigo-400" aria-hidden="true" />
+              {group.useCustomWorkingHours ? 'Custom hours' : 'Global hours'}
+              {!group.defaultRespectWorkingHours && ' (off)'}
+            </span>
 
-              <span className="inline-flex items-center gap-1 rounded-md bg-slate-800/90 px-2 py-0.5 text-slate-300">
-                <Calendar className="h-3 w-3 text-sky-400" aria-hidden="true" />
-                {group.useCustomCalendarSelection
-                  ? `${group.calendarRules.filter((r) => r.isIncluded).length} calendars`
-                  : 'Global calendars'}
-                {customFilterCount > 0
-                  ? ` · ${customFilterCount} filter${customFilterCount === 1 ? '' : 's'}`
-                  : ''}
+            {(group.bufferBeforeMinutes !== null || group.bufferAfterMinutes !== null) && (
+              <span className="rounded-md bg-slate-800/90 px-2 py-0.5 text-slate-300">
+                Buffers {group.bufferBeforeMinutes ?? '–'}m / {group.bufferAfterMinutes ?? '–'}m
               </span>
-            </div>
+            )}
+
+            {group.participantNameOverride && (
+              <span className="inline-flex items-center gap-1 rounded-md bg-slate-800/90 px-2 py-0.5 text-slate-300">
+                <UserCheck className="h-3 w-3 text-emerald-400" aria-hidden="true" />
+                {group.participantNameOverride}
+              </span>
+            )}
+
+            <span className="inline-flex items-center gap-1 rounded-md bg-slate-800/90 px-2 py-0.5 text-slate-300">
+              <Calendar className="h-3 w-3 text-sky-400" aria-hidden="true" />
+              {group.useCustomCalendarSelection
+                ? `${group.calendarRules.filter((r) => r.isIncluded).length} calendars`
+                : 'Global calendars'}
+              {customFilterCount > 0
+                ? ` · ${customFilterCount} filter${customFilterCount === 1 ? '' : 's'}`
+                : ''}
+            </span>
           </div>
         </div>
 
-        <div className="flex shrink-0 flex-wrap items-center gap-1.5 pl-7 sm:pl-0">
+        <div
+          data-group-header-actions
+          className="flex shrink-0 cursor-default flex-wrap items-center gap-1.5 pl-6 sm:pl-0"
+        >
           <button
             type="button"
             aria-expanded={quickAddOpen}
@@ -397,12 +418,14 @@ export function PollGroupTreeNode({
                   : `No polls in "${group.name}" yet — drag a poll here or click Add Poll.`}
               </div>
             ) : (
-              <div className="ml-4 space-y-2 border-l-2 border-slate-800 pl-4">
-                {polls.map((poll) => (
+              <div className="ml-4 flex flex-col gap-2 pl-4">
+                {polls.map((poll, index) => (
                   <SortablePollTreeItem
                     key={poll.id}
                     poll={poll}
                     containerKey={group.id}
+                    isFirst={index === 0}
+                    isLast={index === polls.length - 1}
                     pollGroups={allGroups}
                     defaultName={defaultName}
                     defaultEmail={defaultEmail}

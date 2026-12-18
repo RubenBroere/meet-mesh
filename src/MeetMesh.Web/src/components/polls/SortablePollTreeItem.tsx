@@ -8,6 +8,8 @@ import { toPollDndId } from './pollTreeUtils';
 interface Props {
   poll: SyncedPollDto;
   containerKey: string;
+  isFirst: boolean;
+  isLast: boolean;
   pollGroups: PollGroupDto[];
   defaultName: string;
   defaultEmail: string;
@@ -27,6 +29,8 @@ interface Props {
 export function SortablePollTreeItem({
   poll,
   containerKey,
+  isFirst,
+  isLast,
   pollGroups,
   defaultName,
   defaultEmail,
@@ -49,6 +53,8 @@ export function SortablePollTreeItem({
     transform,
     transition,
     isDragging,
+    items,
+    newIndex,
   } = useSortable({
     id: toPollDndId(poll.id),
     data: {
@@ -57,6 +63,10 @@ export function SortablePollTreeItem({
       containerKey,
     },
   });
+
+  const visualIsFirst = items.length > 0 && newIndex >= 0 ? newIndex === 0 : isFirst;
+  const visualIsLast =
+    items.length > 0 && newIndex >= 0 ? newIndex === items.length - 1 : isLast;
 
   const style = {
     transform: CSS.Transform.toString(transform),
@@ -72,19 +82,39 @@ export function SortablePollTreeItem({
       {...listeners}
       aria-label={`Drag poll ${pollLabel}`}
       title="Drag to reorder or move to another group"
-      className="cursor-grab touch-none rounded p-1 text-slate-500 transition hover:bg-slate-800 hover:text-slate-200 active:cursor-grabbing"
+      className="inline-flex cursor-grab touch-none items-center justify-center rounded p-1 text-slate-500 transition hover:bg-slate-800 hover:text-slate-200 active:cursor-grabbing"
     >
       <GripVertical className="h-4 w-4" aria-hidden="true" />
     </button>
   );
 
+  const treeConnector = visualIsLast ? (
+    <span
+      aria-hidden="true"
+      data-testid={`tree-branch-connector-${poll.id}`}
+      className={`pointer-events-none absolute bottom-1/2 -left-[calc(1rem+1px)] w-4 border-b border-l border-slate-700/80 ${
+        visualIsFirst ? '-top-[calc(0.75rem+1px)]' : '-top-[calc(0.5rem+1px)]'
+      }`}
+    />
+  ) : (
+    <span
+      aria-hidden="true"
+      data-testid={`tree-branch-connector-${poll.id}`}
+      className="pointer-events-none absolute bottom-1/2 -left-4 h-px w-[calc(1rem-1px)] bg-slate-700/80"
+    />
+  );
+
   return (
     <div ref={setNodeRef} style={style} className="relative">
-      {/* Horizontal tree connector tick joining parent's vertical trunk */}
-      <span
-        aria-hidden="true"
-        className="pointer-events-none absolute top-5 -left-4 h-px w-4 bg-slate-700/80"
-      />
+      {!visualIsLast && (
+        <span
+          aria-hidden="true"
+          data-testid={`tree-trunk-${poll.id}`}
+          className={`pointer-events-none absolute bottom-0 -left-4 w-px bg-slate-700/80 ${
+            visualIsFirst ? '-top-3' : '-top-2'
+          }`}
+        />
+      )}
       <PollCard
         poll={poll}
         pollGroups={pollGroups}
@@ -102,6 +132,7 @@ export function SortablePollTreeItem({
         onViewInCalendar={onViewInCalendar}
         onEditSaved={onEditSaved}
         dragHandle={dragHandle}
+        treeConnector={treeConnector}
         hideGroupBadge
         isDragging={isDragging}
       />
