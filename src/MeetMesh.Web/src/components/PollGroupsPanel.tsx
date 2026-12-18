@@ -24,7 +24,7 @@ interface Props {
   polls: SyncedPollDto[];
   calendars: CalendarConnectionSummary | null;
   settings: UserSettingsDto | null;
-  onPreviewInCalendar?: (groupId: string) => void;
+  onViewPollInCalendar?: (poll: SyncedPollDto) => void;
 }
 
 export function PollGroupsPanel({
@@ -32,7 +32,7 @@ export function PollGroupsPanel({
   polls,
   calendars,
   settings,
-  onPreviewInCalendar,
+  onViewPollInCalendar,
 }: Props) {
   const queryClient = useQueryClient();
   const deletePollGroupMutation = useDeletePollGroup();
@@ -170,9 +170,7 @@ export function PollGroupsPanel({
                 onTogglePolls={() =>
                   setExpandedPollsGroupId((prev) => (prev === group.id ? null : group.id))
                 }
-                onPreviewInCalendar={
-                  onPreviewInCalendar ? () => onPreviewInCalendar(group.id) : undefined
-                }
+                onViewPollInCalendar={onViewPollInCalendar}
                 onEdit={() => openEditForm(group)}
                 onRequestDelete={() => setPendingDelete(group)}
                 onBanner={setBannerMessage}

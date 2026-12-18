@@ -36,6 +36,8 @@ public sealed record SchedulePollOverlayDto(
     bool IsEnabled,
     Instant? LastSyncedAt,
     bool HasSlotData,
+    Instant? EarliestSlotStart,
+    Instant? LatestSlotEnd,
     List<SchedulePollSlotDto> Slots);
 
 public sealed record CalendarScheduleDto(
@@ -283,6 +285,8 @@ public sealed class CalendarScheduleService(
                 poll.IsEnabled,
                 poll.LastSyncedAt,
                 hasSlotData,
+                poll.ResolveEarliestSlotStart(),
+                poll.ResolveLatestSlotEnd(),
                 slotsInWindow));
         }
 

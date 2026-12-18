@@ -21,7 +21,11 @@ import { PollGroupsPanel } from './components/PollGroupsPanel';
 import { PollsPanel } from './components/PollsPanel';
 import { CalendarSourcesDrawer } from './components/schedule/CalendarSourcesDrawer';
 import { CalendarWorkspace, type GroupLens } from './components/schedule/CalendarWorkspace';
-import { getTodayDateKey, resolveSafeTimeZone } from './components/schedule/scheduleUtils';
+import {
+  getDateKeyForInstant,
+  getTodayDateKey,
+  resolveSafeTimeZone,
+} from './components/schedule/scheduleUtils';
 import { SettingsPanel } from './components/SettingsPanel';
 import {
   getAntiforgeryToken,
@@ -186,13 +190,15 @@ export function App() {
     }
   };
 
-  const handlePreviewGroupInCalendar = (groupId: string) => {
-    setCalendarLens(groupId);
-    setHighlightedPollId(null);
-    setActiveTab('calendar');
-  };
-
   const handleViewPollInCalendar = (poll: SyncedPollDto) => {
+    const timeZone = resolveSafeTimeZone(settings?.timeZoneId);
+    const targetDateKey = getDateKeyForInstant(
+      poll.earliestCandidateStartAt ?? poll.latestCandidateEndAt,
+      timeZone,
+    );
+    if (targetDateKey) {
+      setCalendarAnchorDate(targetDateKey);
+    }
     setCalendarLens(poll.pollGroupId ?? 'all');
     setHighlightedPollId(poll.id);
     setActiveTab('calendar');
@@ -519,7 +525,7 @@ export function App() {
               highlightedPollId={highlightedPollId}
               onChangeLens={setCalendarLens}
               onChangeAnchorDateKey={setCalendarAnchorDate}
-              onClearHighlightedPoll={() => setHighlightedPollId(null)}
+              onHighlightPoll={setHighlightedPollId}
               onRetryPoll={handleRetrySync}
               onEditPoll={handleEditPollFromCalendar}
               onOpenSources={() => setSourcesDrawerOpen(true)}
@@ -546,7 +552,7 @@ export function App() {
               polls={polls}
               calendars={calendars}
               settings={settings}
-              onPreviewInCalendar={handlePreviewGroupInCalendar}
+              onViewPollInCalendar={handleViewPollInCalendar}
             />
           )}
 

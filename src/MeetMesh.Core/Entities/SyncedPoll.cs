@@ -77,6 +77,16 @@ public sealed class SyncedPoll
     public bool ResolveEffectiveMarkBufferOverlapAsMaybe() =>
         SupportsBufferOverlapAsMaybe(Provider) &&
         (MarkBufferOverlapAsMaybe ?? PollGroup?.DefaultMarkBufferOverlapAsMaybe ?? false);
+
+    public Instant? ResolveEarliestSlotStart() =>
+        LastEvaluatedSlots is { Count: > 0 }
+            ? LastEvaluatedSlots.Min(s => s.Start)
+            : null;
+
+    public Instant? ResolveLatestSlotEnd() =>
+        LastEvaluatedSlots is { Count: > 0 }
+            ? LastEvaluatedSlots.Max(s => s.End)
+            : LatestCandidateEndAt;
 }
 
 public sealed class PollSyncAttempt

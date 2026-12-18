@@ -19,7 +19,7 @@ interface Props {
   isPollsOpen: boolean;
   isDeleting: boolean;
   onTogglePolls: () => void;
-  onPreviewInCalendar?: () => void;
+  onViewPollInCalendar?: (poll: SyncedPollDto) => void;
   onEdit: () => void;
   onRequestDelete: () => void;
   onBanner: (message: string) => void;
@@ -32,7 +32,7 @@ export function PollGroupCard({
   isPollsOpen,
   isDeleting,
   onTogglePolls,
-  onPreviewInCalendar,
+  onViewPollInCalendar,
   onEdit,
   onRequestDelete,
   onBanner,
@@ -85,16 +85,6 @@ export function PollGroupCard({
         </div>
 
         <div className="flex shrink-0 flex-wrap items-center gap-1.5">
-          {onPreviewInCalendar && (
-            <button
-              type="button"
-              onClick={onPreviewInCalendar}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-500/30 bg-indigo-500/10 px-2.5 py-1.5 text-xs font-medium text-indigo-300 hover:bg-indigo-500/20"
-            >
-              <Calendar className="h-3.5 w-3.5" aria-hidden="true" />
-              Calendar
-            </button>
-          )}
           <button
             type="button"
             aria-expanded={isPollsOpen}
@@ -137,6 +127,7 @@ export function PollGroupCard({
           group={group}
           groupPolls={groupPolls}
           assignablePolls={assignablePolls}
+          onViewInCalendar={onViewPollInCalendar}
           onBanner={onBanner}
         />
       )}

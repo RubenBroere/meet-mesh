@@ -1262,8 +1262,27 @@ public sealed class MultiUserAndDatabaseIntegrationTests(MeetMeshWebApplicationF
         var polls = schedule.GetProperty("polls").EnumerateArray().ToList();
         var overlay = Assert.Single(polls, p => p.GetProperty("pollId").GetGuid() == pollId);
         Assert.True(overlay.GetProperty("hasSlotData").GetBoolean());
+        Assert.Equal("2026-12-21T18:00:00Z", overlay.GetProperty("earliestSlotStart").GetString());
+        Assert.Equal("2026-12-21T20:00:00Z", overlay.GetProperty("latestSlotEnd").GetString());
         var slot = Assert.Single(overlay.GetProperty("slots").EnumerateArray());
         Assert.Equal("Available", slot.GetProperty("submittedVote").GetString());
+
+        // Schedule window outside the poll's dates still exposes earliestSlotStart / latestSlotEnd for jumping
+        var outsideResp = await userClient.GetAsync(
+            $"/api/calendars/schedule?start=2026-12-01T00:00:00Z&end=2026-12-08T00:00:00Z&pollGroupId={groupId}");
+        Assert.Equal(HttpStatusCode.OK, outsideResp.StatusCode);
+        var outsideSchedule = await outsideResp.Content.ReadFromJsonAsync<JsonElement>(JsonOpts);
+        var outsideOverlay = Assert.Single(
+            outsideSchedule.GetProperty("polls").EnumerateArray(),
+            p => p.GetProperty("pollId").GetGuid() == pollId);
+        Assert.Empty(outsideOverlay.GetProperty("slots").EnumerateArray());
+        Assert.Equal("2026-12-21T18:00:00Z", outsideOverlay.GetProperty("earliestSlotStart").GetString());
+        Assert.Equal("2026-12-21T20:00:00Z", outsideOverlay.GetProperty("latestSlotEnd").GetString());
+
+        // /api/polls exposes earliestCandidateStartAt for jumping to the poll's range start
+        var pollList = await userClient.GetFromJsonAsync<JsonElement>("/api/polls", JsonOpts);
+        var pollDto = Assert.Single(pollList.EnumerateArray(), p => p.GetProperty("id").GetGuid() == pollId);
+        Assert.Equal("2026-12-21T18:00:00Z", pollDto.GetProperty("earliestCandidateStartAt").GetString());
     }
 
     [Fact]

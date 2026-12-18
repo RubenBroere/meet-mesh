@@ -189,6 +189,58 @@ export function getTodayDateKey(timeZone: string, now: Date = new Date()): strin
   return formatDateKey(parts.year, parts.month, parts.day);
 }
 
+export function getDateKeyForInstant(
+  iso: string | null | undefined,
+  timeZone: string,
+): string | null {
+  if (!iso) return null;
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return null;
+  const parts = getZonedParts(date, timeZone);
+  return formatDateKey(parts.year, parts.month, parts.day);
+}
+
+export function formatCompactDateRange(
+  startIso: string | null | undefined,
+  endIso: string | null | undefined,
+  timeZone: string,
+): string | null {
+  const startKey = getDateKeyForInstant(startIso, timeZone);
+  if (!startKey) {
+    const fallbackEndKey = getDateKeyForInstant(endIso, timeZone);
+    if (!fallbackEndKey) return null;
+    const { month, day } = parseDateKey(fallbackEndKey);
+    return `${MONTH_SHORT_NAMES[month - 1]} ${day}`;
+  }
+
+  const startParsed = parseDateKey(startKey);
+  if (!endIso) {
+    return `${MONTH_SHORT_NAMES[startParsed.month - 1]} ${startParsed.day}`;
+  }
+
+  const endDate = new Date(endIso);
+  if (Number.isNaN(endDate.getTime())) {
+    return `${MONTH_SHORT_NAMES[startParsed.month - 1]} ${startParsed.day}`;
+  }
+
+  const ep = getZonedParts(endDate, timeZone);
+  const rawEndKey = formatDateKey(ep.year, ep.month, ep.day);
+  const endAtMidnight = ep.hour === 0 && ep.minute === 0;
+  const adjustedEndKey =
+    endAtMidnight && rawEndKey > startKey ? addDaysToDateKey(rawEndKey, -1) : rawEndKey;
+
+  if (adjustedEndKey <= startKey) {
+    return `${MONTH_SHORT_NAMES[startParsed.month - 1]} ${startParsed.day}`;
+  }
+
+  const endParsed = parseDateKey(adjustedEndKey);
+  if (startParsed.year === endParsed.year && startParsed.month === endParsed.month) {
+    return `${MONTH_SHORT_NAMES[startParsed.month - 1]} ${startParsed.day} – ${endParsed.day}`;
+  }
+
+  return `${MONTH_SHORT_NAMES[startParsed.month - 1]} ${startParsed.day} – ${MONTH_SHORT_NAMES[endParsed.month - 1]} ${endParsed.day}`;
+}
+
 function makeDayInfo(
   dateKey: string,
   todayKey: string,

@@ -53,17 +53,55 @@ export function WeekTimeGrid({
 }: Props) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const hasScrolledRef = useRef(false);
+  const lastScrolledHighlightRef = useRef<string | null>(null);
 
   const earliestWorkingHour = useMemo(
     () => getEarliestWorkingHour(workingWindows),
     [workingWindows],
   );
 
+  const highlightedPollEarliestHour = useMemo(() => {
+    if (!highlightedPollId) return null;
+    const targetPoll = polls.find((p) => p.pollId === highlightedPollId);
+    if (!targetPoll) return null;
+
+    let earliestMin: number | null = null;
+    for (const day of days) {
+      for (const slot of targetPoll.slots) {
+        if (slot.isAllDay) continue;
+        if (!showUnavailablePollSlots && slot.submittedVote === 'Unavailable') continue;
+        const slice = sliceIntervalToDayMinutes(slot.start, slot.end, day.dateKey, timeZone);
+        if (slice && (earliestMin === null || slice.startMin < earliestMin)) {
+          earliestMin = slice.startMin;
+        }
+      }
+    }
+
+    if (earliestMin === null) return null;
+    return Math.max(0, Math.min(18, Math.floor(earliestMin / 60) - 1));
+  }, [highlightedPollId, polls, days, showUnavailablePollSlots, timeZone]);
+
   useEffect(() => {
-    if (!scrollRef.current || hasScrolledRef.current) return;
-    scrollRef.current.scrollTop = earliestWorkingHour * HOUR_HEIGHT_PX;
-    hasScrolledRef.current = true;
-  }, [earliestWorkingHour]);
+    if (!scrollRef.current) return;
+
+    if (highlightedPollId && highlightedPollEarliestHour !== null) {
+      if (lastScrolledHighlightRef.current !== highlightedPollId) {
+        scrollRef.current.scrollTop = highlightedPollEarliestHour * HOUR_HEIGHT_PX;
+        lastScrolledHighlightRef.current = highlightedPollId;
+        hasScrolledRef.current = true;
+      }
+      return;
+    }
+
+    if (!highlightedPollId) {
+      lastScrolledHighlightRef.current = null;
+    }
+
+    if (!hasScrolledRef.current) {
+      scrollRef.current.scrollTop = earliestWorkingHour * HOUR_HEIGHT_PX;
+      hasScrolledRef.current = true;
+    }
+  }, [earliestWorkingHour, highlightedPollId, highlightedPollEarliestHour]);
 
   const visibleEvents = useMemo(
     () => (showIgnoredEvents ? events : events.filter((e) => e.countsAsBusy)),

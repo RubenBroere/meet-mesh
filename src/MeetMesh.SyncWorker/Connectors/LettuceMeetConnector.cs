@@ -133,12 +133,21 @@ public sealed class LettuceMeetConnector(
 
             var mergedAvailableBlocks = availabilityEngine.MergeIntervals(availableSlots);
 
-            var existingResponseId = context.Poll.ExternalResponseId
-                ?? FindMatchingResponseId(eventData, context.ParticipantName, context.ParticipantEmail);
+            var storedResponseId = string.IsNullOrWhiteSpace(context.Poll.ExternalResponseId)
+                ? null
+                : context.Poll.ExternalResponseId.Trim();
+            var matchingResponseId = FindMatchingResponseId(eventData, context.ParticipantName, context.ParticipantEmail);
+            var existingResponseId = storedResponseId ?? matchingResponseId;
+            var storedResponseMissingFromEvent = storedResponseId is not null
+                && eventData.PollResponses is not null
+                && !eventData.PollResponses.Any(r =>
+                    string.Equals(r.Id?.Trim(), storedResponseId, StringComparison.Ordinal));
 
             var responseId = await SubmitAvailabilityWithFallbackAsync(
                 context.Poll.ExternalPollId,
                 existingResponseId,
+                matchingResponseId,
+                storedResponseMissingFromEvent,
                 context.ParticipantName,
                 context.ParticipantEmail,
                 mergedAvailableBlocks,
@@ -160,7 +169,7 @@ public sealed class LettuceMeetConnector(
                 available: availableSlots.Count,
                 maybe: 0,
                 title: eventData.Title,
-                responseId: responseId ?? existingResponseId,
+                responseId: responseId,
                 latestEnd: latestEnd,
                 evaluatedSlots: evaluatedSlots);
         }
@@ -334,6 +343,7 @@ public sealed class LettuceMeetConnector(
 
         using var doc = await SendGraphQlAsync(payload, bearerToken, ct);
         if (!doc.RootElement.TryGetProperty("data", out var data) ||
+            data.ValueKind != JsonValueKind.Object ||
             !data.TryGetProperty("event", out var eventEl) ||
             eventEl.ValueKind == JsonValueKind.Null)
         {
@@ -346,6 +356,8 @@ public sealed class LettuceMeetConnector(
     private async Task<string?> SubmitAvailabilityWithFallbackAsync(
         string eventId,
         string? existingResponseId,
+        string? fallbackMatchingResponseId,
+        bool allowFallbackOnAnyUnexpectedError,
         string participantName,
         string? participantEmail,
         IReadOnlyList<Interval> availabilities,
@@ -365,14 +377,75 @@ public sealed class LettuceMeetConnector(
         }
         catch (LettuceMeetApiException ex) when (
             ex.ErrorCode == PollSyncErrorCode.UnexpectedError &&
-            ex.Message.Contains("not found", StringComparison.OrdinalIgnoreCase))
+            (allowFallbackOnAnyUnexpectedError || IsMissingResponseError(ex.Message)))
         {
-            logger.LogInformation(
-                "Stored LettuceMeet response {ResponseId} was deleted upstream; recreating response.",
-                existingResponseId);
+            if (!string.IsNullOrWhiteSpace(fallbackMatchingResponseId) &&
+                !string.Equals(fallbackMatchingResponseId, existingResponseId, StringComparison.Ordinal))
+            {
+                logger.LogInformation(
+                    "Stored LettuceMeet response {ResponseId} is no longer valid upstream; retrying with matching response {FallbackResponseId}.",
+                    existingResponseId,
+                    fallbackMatchingResponseId);
+                try
+                {
+                    return await SubmitAvailabilityAsync(
+                        eventId,
+                        fallbackMatchingResponseId,
+                        participantName,
+                        participantEmail,
+                        availabilities,
+                        bearerToken,
+                        ct);
+                }
+                catch (LettuceMeetApiException fallbackEx) when (
+                    fallbackEx.ErrorCode == PollSyncErrorCode.UnexpectedError &&
+                    IsMissingResponseError(fallbackEx.Message))
+                {
+                    logger.LogInformation(
+                        "Matching LettuceMeet response {FallbackResponseId} was also deleted upstream; recreating response.",
+                        fallbackMatchingResponseId);
+                }
+            }
+            else
+            {
+                logger.LogInformation(
+                    "Stored LettuceMeet response {ResponseId} was deleted upstream; recreating response.",
+                    existingResponseId);
+            }
+
             return await SubmitAvailabilityAsync(
                 eventId, null, participantName, participantEmail, availabilities, bearerToken, ct);
         }
+    }
+
+    internal static bool IsMissingResponseError(string message)
+    {
+        if (string.IsNullOrWhiteSpace(message))
+        {
+            return false;
+        }
+
+        if (message.Contains("not found", StringComparison.OrdinalIgnoreCase) ||
+            message.Contains("does not exist", StringComparison.OrdinalIgnoreCase) ||
+            message.Contains("no longer exists", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        var referencesNullishTarget =
+            message.Contains("of null", StringComparison.OrdinalIgnoreCase) ||
+            message.Contains("of undefined", StringComparison.OrdinalIgnoreCase) ||
+            message.Contains("null is not an object", StringComparison.OrdinalIgnoreCase) ||
+            message.Contains("undefined is not an object", StringComparison.OrdinalIgnoreCase);
+
+        if (!referencesNullishTarget)
+        {
+            return false;
+        }
+
+        return message.Contains("availabilities", StringComparison.OrdinalIgnoreCase) ||
+               message.Contains("Cannot set propert", StringComparison.OrdinalIgnoreCase) ||
+               message.Contains("Cannot read propert", StringComparison.OrdinalIgnoreCase);
     }
 
     private async Task<string?> SubmitAvailabilityAsync(
@@ -421,7 +494,7 @@ public sealed class LettuceMeetConnector(
             };
 
         using var doc = await SendGraphQlAsync(payload, bearerToken, ct);
-        if (doc.RootElement.TryGetProperty("data", out var data))
+        if (doc.RootElement.TryGetProperty("data", out var data) && data.ValueKind == JsonValueKind.Object)
         {
             if (TryReadPollResponseId(data, "createPollResponse", out var createdId))
             {
@@ -432,9 +505,35 @@ public sealed class LettuceMeetConnector(
             {
                 return updatedId;
             }
+
+            if (!string.IsNullOrWhiteSpace(existingResponseId) &&
+                IsNullMutationPollResponse(data, "updatePollResponse"))
+            {
+                throw new LettuceMeetApiException(
+                    PollSyncErrorCode.UnexpectedError,
+                    "LettuceMeet GraphQL error: updatePollResponse returned null (poll response not found).",
+                    isTransient: false);
+            }
         }
 
         return existingResponseId;
+    }
+
+    private static bool IsNullMutationPollResponse(JsonElement data, string mutationField)
+    {
+        if (!data.TryGetProperty(mutationField, out var payload))
+        {
+            return false;
+        }
+
+        if (payload.ValueKind == JsonValueKind.Null)
+        {
+            return true;
+        }
+
+        return payload.ValueKind == JsonValueKind.Object &&
+               payload.TryGetProperty("pollResponse", out var pollResponse) &&
+               pollResponse.ValueKind == JsonValueKind.Null;
     }
 
     private static bool TryReadPollResponseId(JsonElement data, string mutationField, out string? responseId)

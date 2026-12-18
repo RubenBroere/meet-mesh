@@ -1,6 +1,6 @@
 import { useId, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { ExternalLink, Plus } from 'lucide-react';
+import { Calendar, ExternalLink, Plus } from 'lucide-react';
 import { invalidatePollsAndGroups } from '../../api/queryClient';
 import { useAssignPollsToGroup } from '../../generated/endpoints/poll-groups/poll-groups';
 import { useCreatePoll, useUpdatePoll } from '../../generated/endpoints/polls/polls';
@@ -11,6 +11,7 @@ interface Props {
   group: PollGroupDto;
   groupPolls: SyncedPollDto[];
   assignablePolls: SyncedPollDto[];
+  onViewInCalendar?: (poll: SyncedPollDto) => void;
   onBanner: (message: string) => void;
 }
 
@@ -18,6 +19,7 @@ export function PollGroupPollsDrawer({
   group,
   groupPolls,
   assignablePolls,
+  onViewInCalendar,
   onBanner,
 }: Props) {
   const queryClient = useQueryClient();
@@ -144,14 +146,31 @@ export function PollGroupPollsDrawer({
                     <span className="text-slate-500">· {poll.syncStatus}</span>
                   </div>
 
-                  <button
-                    type="button"
-                    disabled={isRemoving}
-                    onClick={() => void handleRemovePoll(poll.id)}
-                    className="rounded-md border border-slate-700 bg-slate-900 px-2 py-1 text-slate-300 hover:bg-slate-800 hover:text-white disabled:opacity-50"
-                  >
-                    {isRemoving ? 'Removing…' : 'Remove from group'}
-                  </button>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    {onViewInCalendar && poll.syncStatus !== 'Archived' && (
+                      <button
+                        type="button"
+                        onClick={() => onViewInCalendar(poll)}
+                        aria-label={`View ${poll.title ?? poll.externalPollId} on calendar`}
+                        title={
+                          poll.earliestCandidateStartAt || poll.latestCandidateEndAt
+                            ? 'Jump to poll on calendar'
+                            : 'View on calendar'
+                        }
+                        className="rounded-md border border-slate-700 bg-slate-900 p-1 text-slate-300 hover:border-indigo-500/40 hover:bg-indigo-500/15 hover:text-indigo-300"
+                      >
+                        <Calendar className="h-3.5 w-3.5" aria-hidden="true" />
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      disabled={isRemoving}
+                      onClick={() => void handleRemovePoll(poll.id)}
+                      className="rounded-md border border-slate-700 bg-slate-900 px-2 py-1 text-slate-300 hover:bg-slate-800 hover:text-white disabled:opacity-50"
+                    >
+                      {isRemoving ? 'Removing…' : 'Remove from group'}
+                    </button>
+                  </div>
                 </div>
               );
             })}

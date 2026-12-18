@@ -172,7 +172,11 @@ export function PollCard({
               type="button"
               onClick={() => onViewInCalendar(poll)}
               aria-label={`View ${pollLabel} on calendar`}
-              title="View on calendar"
+              title={
+                poll.earliestCandidateStartAt || poll.latestCandidateEndAt
+                  ? 'Jump to poll on calendar'
+                  : 'View on calendar'
+              }
               className="rounded-lg border border-slate-700 bg-slate-800 p-1.5 text-slate-300 hover:border-indigo-500/40 hover:bg-indigo-500/15 hover:text-indigo-300"
             >
               <Calendar className="h-3.5 w-3.5" aria-hidden="true" />

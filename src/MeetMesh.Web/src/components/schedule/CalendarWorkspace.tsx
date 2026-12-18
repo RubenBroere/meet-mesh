@@ -1,14 +1,12 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowUpRight,
   Calendar as CalendarIcon,
   ChevronLeft,
   ChevronRight,
   Database,
-  Eye,
-  EyeOff,
   Filter,
-  Layers,
   Plus,
   RefreshCw,
   X,
@@ -17,6 +15,7 @@ import { useGetCalendarSchedule } from '../../generated/endpoints/calendars/cale
 import type {
   CalendarConnectionSummary,
   PollGroupDto,
+  SchedulePollOverlayDto,
   UserSettingsDto,
 } from '../../types';
 import { AddPollForm } from '../polls/AddPollForm';
@@ -28,7 +27,9 @@ import {
   buildMonthDays,
   buildWeekDays,
   computeQueryWindowIso,
+  formatCompactDateRange,
   formatRangeHeading,
+  getDateKeyForInstant,
   getGroupDotColor,
   getTodayDateKey,
   resolveSafeTimeZone,
@@ -49,7 +50,7 @@ interface Props {
   highlightedPollId: string | null;
   onChangeLens: (next: GroupLens) => void;
   onChangeAnchorDateKey: (next: string) => void;
-  onClearHighlightedPoll: () => void;
+  onHighlightPoll: (pollId: string | null) => void;
   onRetryPoll: (pollId: string) => void;
   onEditPoll: (pollId: string) => void;
   onOpenSources: () => void;
@@ -67,7 +68,7 @@ export function CalendarWorkspace({
   highlightedPollId,
   onChangeLens,
   onChangeAnchorDateKey,
-  onClearHighlightedPoll,
+  onHighlightPoll,
   onRetryPoll,
   onEditPoll,
   onOpenSources,
@@ -76,11 +77,32 @@ export function CalendarWorkspace({
   const [showIgnoredEvents, setShowIgnoredEvents] = useState(false);
   const [showUnavailablePollSlots, setShowUnavailablePollSlots] = useState(false);
   const [hiddenPollIds, setHiddenPollIds] = useState<Set<string>>(new Set());
-  const [pollsMenuOpen, setPollsMenuOpen] = useState(false);
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [addPollOpen, setAddPollOpen] = useState(false);
   const [selectedItem, setSelectedItem] = useState<SelectedScheduleItem | null>(null);
   const [dismissedWarnings, setDismissedWarnings] = useState(false);
   const [forceRefresh, setForceRefresh] = useState(false);
+  const filtersContainerRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!filtersOpen) return;
+    const handleMouseDown = (e: MouseEvent) => {
+      if (filtersContainerRef.current && !filtersContainerRef.current.contains(e.target as Node)) {
+        setFiltersOpen(false);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setFiltersOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleMouseDown);
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handleMouseDown);
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [filtersOpen]);
 
   const timeZone = resolveSafeTimeZone(settings?.timeZoneId);
   const todayKey = useMemo(() => getTodayDateKey(timeZone), [timeZone]);
@@ -135,6 +157,25 @@ export function CalendarWorkspace({
     [schedule?.events],
   );
 
+  const activeGroup = useMemo(
+    () =>
+      effectiveLens !== 'all' && effectiveLens !== 'global'
+        ? (pollGroups.find((g) => g.id === effectiveLens) ?? null)
+        : null,
+    [effectiveLens, pollGroups],
+  );
+
+  const hiddenInLensCount = useMemo(
+    () => allPollsInLens.filter((p) => hiddenPollIds.has(p.pollId)).length,
+    [allPollsInLens, hiddenPollIds],
+  );
+
+  const activeFilterCount =
+    (effectiveLens !== 'all' ? 1 : 0) +
+    (showIgnoredEvents ? 1 : 0) +
+    (showUnavailablePollSlots ? 1 : 0) +
+    (hiddenInLensCount > 0 ? 1 : 0);
+
   const connectedSourceCount = useMemo(() => {
     if (!calendars) return 0;
     const googleCount = calendars.isConnected
@@ -176,6 +217,33 @@ export function CalendarWorkspace({
       else next.add(pollId);
       return next;
     });
+  };
+
+  const handleJumpToPoll = (poll: SchedulePollOverlayDto) => {
+    const targetDateKey = getDateKeyForInstant(
+      poll.earliestSlotStart ?? poll.latestSlotEnd,
+      effectiveTimeZone,
+    );
+    if (targetDateKey) {
+      setForceRefresh(false);
+      onChangeAnchorDateKey(targetDateKey);
+    }
+    setHiddenPollIds((prev) => {
+      if (!prev.has(poll.pollId)) return prev;
+      const next = new Set(prev);
+      next.delete(poll.pollId);
+      return next;
+    });
+    onHighlightPoll(poll.pollId);
+    setFiltersOpen(false);
+  };
+
+  const handleResetFilters = () => {
+    onHighlightPoll(null);
+    onChangeLens('all');
+    setShowIgnoredEvents(false);
+    setShowUnavailablePollSlots(false);
+    setHiddenPollIds(new Set());
   };
 
   const handleSyncMissingPolls = () => {
@@ -250,6 +318,233 @@ export function CalendarWorkspace({
             </button>
           </div>
 
+          <div ref={filtersContainerRef} className="relative">
+            <button
+              type="button"
+              aria-expanded={filtersOpen}
+              aria-haspopup="dialog"
+              onClick={() => setFiltersOpen((v) => !v)}
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition ${
+                filtersOpen || activeFilterCount > 0
+                  ? 'border-indigo-500/40 bg-indigo-500/15 text-indigo-200'
+                  : 'border-slate-700 bg-slate-800/80 text-slate-200 hover:bg-slate-700'
+              }`}
+            >
+              <Filter className="h-3.5 w-3.5" aria-hidden="true" />
+              Filters
+              {activeFilterCount > 0 && (
+                <span className="rounded bg-indigo-500/30 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-100">
+                  {activeFilterCount}
+                </span>
+              )}
+            </button>
+
+            {filtersOpen && (
+              <div
+                role="dialog"
+                aria-label="Calendar filters"
+                className="absolute top-full right-0 z-40 mt-1.5 w-80 max-w-[calc(100vw-2rem)] rounded-xl border border-slate-700 bg-slate-900 p-3.5 shadow-2xl"
+              >
+                <div className="mb-3 flex items-center justify-between">
+                  <span className="text-xs font-semibold text-white">Filters</span>
+                  <div className="flex items-center gap-2">
+                    {activeFilterCount > 0 && (
+                      <button
+                        type="button"
+                        onClick={handleResetFilters}
+                        className="text-[11px] font-medium text-indigo-300 hover:text-indigo-200"
+                      >
+                        Reset
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setFiltersOpen(false)}
+                      aria-label="Close filters"
+                      className="rounded p-0.5 text-slate-400 hover:bg-slate-800 hover:text-white"
+                    >
+                      <X className="h-3.5 w-3.5" aria-hidden="true" />
+                    </button>
+                  </div>
+                </div>
+
+                {pollGroups.length > 0 && (
+                  <div className="mb-3 border-b border-slate-800 pb-3">
+                    <div className="mb-2 text-[11px] font-medium tracking-wide text-slate-400 uppercase">
+                      Group
+                    </div>
+                    <div
+                      role="group"
+                      aria-label="Group lens"
+                      className="flex flex-wrap items-center gap-1.5"
+                    >
+                      <button
+                        type="button"
+                        aria-pressed={effectiveLens === 'all'}
+                        onClick={() => {
+                          onHighlightPoll(null);
+                          onChangeLens('all');
+                        }}
+                        className={`rounded-full px-2.5 py-1 text-xs font-medium transition ${
+                          effectiveLens === 'all'
+                            ? 'bg-indigo-600 text-white'
+                            : 'border border-slate-700 bg-slate-950/70 text-slate-300 hover:border-slate-600 hover:text-white'
+                        }`}
+                      >
+                        All
+                      </button>
+                      <button
+                        type="button"
+                        aria-pressed={effectiveLens === 'global'}
+                        onClick={() => {
+                          onHighlightPoll(null);
+                          onChangeLens('global');
+                        }}
+                        className={`rounded-full px-2.5 py-1 text-xs font-medium transition ${
+                          effectiveLens === 'global'
+                            ? 'bg-indigo-600 text-white'
+                            : 'border border-slate-700 bg-slate-950/70 text-slate-300 hover:border-slate-600 hover:text-white'
+                        }`}
+                      >
+                        Ungrouped
+                      </button>
+                      {pollGroups.map((group) => {
+                        const active = effectiveLens === group.id;
+                        return (
+                          <button
+                            key={group.id}
+                            type="button"
+                            aria-pressed={active}
+                            onClick={() => {
+                              onHighlightPoll(null);
+                              onChangeLens(group.id);
+                            }}
+                            className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium transition ${
+                              active
+                                ? 'bg-indigo-600 text-white'
+                                : 'border border-slate-700 bg-slate-950/70 text-slate-300 hover:border-slate-600 hover:text-white'
+                            }`}
+                          >
+                            <span
+                              className={`h-2 w-2 rounded-full ${active ? 'bg-white' : getGroupDotColor(group.id)}`}
+                              aria-hidden="true"
+                            />
+                            {group.name}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                <div className="mb-3 space-y-2 border-b border-slate-800 pb-3">
+                  <div className="text-[11px] font-medium tracking-wide text-slate-400 uppercase">
+                    Display
+                  </div>
+                  <label className="flex cursor-pointer items-center justify-between gap-2 text-xs text-slate-200">
+                    <span className="flex items-center gap-2">
+                      <input
+                        type="checkbox"
+                        checked={showIgnoredEvents}
+                        onChange={(e) => setShowIgnoredEvents(e.target.checked)}
+                        className="h-3.5 w-3.5 rounded border-slate-600 bg-slate-800 text-indigo-500"
+                      />
+                      Show ignored calendar events
+                    </span>
+                    {ignoredEventsCount > 0 && (
+                      <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-slate-400">
+                        {ignoredEventsCount}
+                      </span>
+                    )}
+                  </label>
+
+                  <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-200">
+                    <input
+                      type="checkbox"
+                      checked={showUnavailablePollSlots}
+                      onChange={(e) => setShowUnavailablePollSlots(e.target.checked)}
+                      className="h-3.5 w-3.5 rounded border-slate-600 bg-slate-800 text-indigo-500"
+                    />
+                    Show unavailable poll slots
+                  </label>
+                </div>
+
+                <div>
+                  <div className="mb-2 flex items-center justify-between">
+                    <span className="text-[11px] font-medium tracking-wide text-slate-400 uppercase">
+                      Polls ({visiblePolls.length}/{allPollsInLens.length})
+                    </span>
+                    {allPollsInLens.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (hiddenInLensCount > 0) {
+                            setHiddenPollIds(new Set());
+                          } else {
+                            setHiddenPollIds(new Set(allPollsInLens.map((p) => p.pollId)));
+                          }
+                        }}
+                        className="text-[11px] font-medium text-indigo-300 hover:text-indigo-200"
+                      >
+                        {hiddenInLensCount > 0 ? 'Show all' : 'Hide all'}
+                      </button>
+                    )}
+                  </div>
+
+                  {allPollsInLens.length === 0 ? (
+                    <p className="py-1 text-xs text-slate-500">No active polls in this view.</p>
+                  ) : (
+                    <div className="max-h-56 space-y-1 overflow-y-auto">
+                      {allPollsInLens.map((poll) => {
+                        const checked = !hiddenPollIds.has(poll.pollId);
+                        const rangeLabel = formatCompactDateRange(
+                          poll.earliestSlotStart,
+                          poll.latestSlotEnd,
+                          effectiveTimeZone,
+                        );
+                        const canJump = Boolean(poll.earliestSlotStart ?? poll.latestSlotEnd);
+                        return (
+                          <div
+                            key={poll.pollId}
+                            className="flex items-center justify-between gap-2 rounded-md px-1.5 py-1 text-xs hover:bg-slate-800/70"
+                          >
+                            <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-slate-200">
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={() => togglePollVisibility(poll.pollId)}
+                                className="h-3.5 w-3.5 shrink-0 rounded border-slate-600 bg-slate-800 text-indigo-500"
+                              />
+                              <span
+                                className={`h-2 w-2 shrink-0 rounded-full ${getGroupDotColor(poll.pollGroupId)}`}
+                                aria-hidden="true"
+                              />
+                              <span className="min-w-0 flex-1 truncate">{poll.title}</span>
+                              <span className="shrink-0 text-[10px] text-slate-500">
+                                {rangeLabel ?? (poll.hasSlotData ? 'No dates' : 'Not synced')}
+                              </span>
+                            </label>
+                            {canJump && (
+                              <button
+                                type="button"
+                                onClick={() => handleJumpToPoll(poll)}
+                                aria-label={`Jump to ${poll.title}`}
+                                title="Jump to start of poll"
+                                className="shrink-0 rounded p-1 text-slate-400 hover:bg-slate-700 hover:text-indigo-300"
+                              >
+                                <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
+                              </button>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+
           <button
             type="button"
             onClick={handleManualRefresh}
@@ -287,177 +582,88 @@ export function CalendarWorkspace({
         </div>
       </div>
 
-      {/* Group Lens & Overlay Filters Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5">
+      {/* Inline Active-Filter Chips (only when non-default filters are active) */}
+      {activeFilterCount > 0 && (
         <div
-          role="group"
-          aria-label="Group lens"
-          className="flex flex-wrap items-center gap-1.5"
+          aria-label="Active filters"
+          className="flex flex-wrap items-center gap-1.5 text-xs"
         >
-          <span className="mr-0.5 inline-flex items-center gap-1 text-xs font-medium text-slate-500">
-            <Layers className="h-3.5 w-3.5" aria-hidden="true" />
-            View:
-          </span>
-
-          <button
-            type="button"
-            aria-pressed={effectiveLens === 'all'}
-            onClick={() => {
-              onClearHighlightedPoll();
-              onChangeLens('all');
-            }}
-            className={`rounded-full px-3 py-1 text-xs font-medium transition ${
-              effectiveLens === 'all'
-                ? 'bg-indigo-600 text-white'
-                : 'border border-slate-800 bg-slate-900/70 text-slate-300 hover:border-slate-700 hover:text-white'
-            }`}
-          >
-            All
-          </button>
-
-          {pollGroups.length > 0 && (
-            <button
-              type="button"
-              aria-pressed={effectiveLens === 'global'}
-              onClick={() => {
-                onClearHighlightedPoll();
-                onChangeLens('global');
-              }}
-              className={`rounded-full px-3 py-1 text-xs font-medium transition ${
-                effectiveLens === 'global'
-                  ? 'bg-indigo-600 text-white'
-                  : 'border border-slate-800 bg-slate-900/70 text-slate-300 hover:border-slate-700 hover:text-white'
-              }`}
-            >
-              Ungrouped
-            </button>
-          )}
-
-          {pollGroups.map((group) => {
-            const active = effectiveLens === group.id;
-            return (
-              <button
-                key={group.id}
-                type="button"
-                aria-pressed={active}
-                onClick={() => {
-                  onClearHighlightedPoll();
-                  onChangeLens(group.id);
-                }}
-                className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium transition ${
-                  active
-                    ? 'bg-indigo-600 text-white'
-                    : 'border border-slate-800 bg-slate-900/70 text-slate-300 hover:border-slate-700 hover:text-white'
-                }`}
-              >
+          {effectiveLens !== 'all' && (
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-indigo-500/35 bg-indigo-500/15 py-0.5 pr-1.5 pl-2.5 font-medium text-indigo-200">
+              {activeGroup && (
                 <span
-                  className={`h-2 w-2 rounded-full ${active ? 'bg-white' : getGroupDotColor(group.id)}`}
+                  className={`h-2 w-2 rounded-full ${getGroupDotColor(activeGroup.id)}`}
                   aria-hidden="true"
                 />
-                {group.name}
-              </button>
-            );
-          })}
-        </div>
-
-        <div className="relative flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            aria-pressed={showIgnoredEvents}
-            onClick={() => setShowIgnoredEvents((v) => !v)}
-            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium transition ${
-              showIgnoredEvents
-                ? 'border-indigo-500/40 bg-indigo-500/15 text-indigo-200'
-                : 'border-slate-800 bg-slate-900/70 text-slate-400 hover:border-slate-700 hover:text-slate-200'
-            }`}
-          >
-            {showIgnoredEvents ? (
-              <Eye className="h-3.5 w-3.5" aria-hidden="true" />
-            ) : (
-              <EyeOff className="h-3.5 w-3.5" aria-hidden="true" />
-            )}
-            Show ignored
-            {ignoredEventsCount > 0 && (
-              <span className="rounded bg-slate-800 px-1 text-[10px] text-slate-300">
-                {ignoredEventsCount}
-              </span>
-            )}
-          </button>
-
-          <button
-            type="button"
-            aria-expanded={pollsMenuOpen}
-            onClick={() => setPollsMenuOpen((v) => !v)}
-            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium transition ${
-              pollsMenuOpen || hiddenPollIds.size > 0 || showUnavailablePollSlots
-                ? 'border-indigo-500/40 bg-indigo-500/15 text-indigo-200'
-                : 'border-slate-800 bg-slate-900/70 text-slate-400 hover:border-slate-700 hover:text-slate-200'
-            }`}
-          >
-            <Filter className="h-3.5 w-3.5" aria-hidden="true" />
-            Polls ({visiblePolls.length}/{allPollsInLens.length})
-          </button>
-
-          {pollsMenuOpen && (
-            <div className="absolute top-full right-0 z-40 mt-1.5 w-72 rounded-xl border border-slate-700 bg-slate-900 p-3 shadow-2xl">
-              <div className="mb-2 flex items-center justify-between">
-                <span className="text-xs font-semibold text-white">Poll overlays</span>
-                <button
-                  type="button"
-                  onClick={() => setPollsMenuOpen(false)}
-                  aria-label="Close poll filter"
-                  className="rounded p-0.5 text-slate-400 hover:bg-slate-800 hover:text-white"
-                >
-                  <X className="h-3.5 w-3.5" aria-hidden="true" />
-                </button>
-              </div>
-
-              <label className="mb-2.5 flex cursor-pointer items-center gap-2 border-b border-slate-800 pb-2.5 text-xs text-slate-300">
-                <input
-                  type="checkbox"
-                  checked={showUnavailablePollSlots}
-                  onChange={(e) => setShowUnavailablePollSlots(e.target.checked)}
-                  className="h-3.5 w-3.5 rounded border-slate-600 bg-slate-800 text-indigo-500"
-                />
-                Show unavailable poll slots
-              </label>
-
-              {allPollsInLens.length === 0 ? (
-                <p className="py-2 text-xs text-slate-500">No active polls in this view.</p>
-              ) : (
-                <div className="max-h-56 space-y-1 overflow-y-auto">
-                  {allPollsInLens.map((poll) => {
-                    const checked = !hiddenPollIds.has(poll.pollId);
-                    return (
-                      <label
-                        key={poll.pollId}
-                        className="flex cursor-pointer items-center justify-between gap-2 rounded-md px-1.5 py-1 text-xs hover:bg-slate-800/70"
-                      >
-                        <span className="flex min-w-0 items-center gap-2 text-slate-200">
-                          <input
-                            type="checkbox"
-                            checked={checked}
-                            onChange={() => togglePollVisibility(poll.pollId)}
-                            className="h-3.5 w-3.5 rounded border-slate-600 bg-slate-800 text-indigo-500"
-                          />
-                          <span
-                            className={`h-2 w-2 shrink-0 rounded-full ${getGroupDotColor(poll.pollGroupId)}`}
-                            aria-hidden="true"
-                          />
-                          <span className="truncate">{poll.title}</span>
-                        </span>
-                        <span className="shrink-0 text-[10px] text-slate-500">
-                          {poll.slots.length}
-                        </span>
-                      </label>
-                    );
-                  })}
-                </div>
               )}
-            </div>
+              {activeGroup ? activeGroup.name : 'Ungrouped'}
+              <button
+                type="button"
+                onClick={() => {
+                  onHighlightPoll(null);
+                  onChangeLens('all');
+                }}
+                aria-label="Clear group filter"
+                className="rounded-full p-0.5 text-indigo-300 hover:bg-indigo-500/30 hover:text-white"
+              >
+                <X className="h-3 w-3" aria-hidden="true" />
+              </button>
+            </span>
+          )}
+
+          {showIgnoredEvents && (
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-700 bg-slate-800/90 py-0.5 pr-1.5 pl-2.5 font-medium text-slate-200">
+              Ignored events
+              <button
+                type="button"
+                onClick={() => setShowIgnoredEvents(false)}
+                aria-label="Hide ignored events"
+                className="rounded-full p-0.5 text-slate-400 hover:bg-slate-700 hover:text-white"
+              >
+                <X className="h-3 w-3" aria-hidden="true" />
+              </button>
+            </span>
+          )}
+
+          {showUnavailablePollSlots && (
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-700 bg-slate-800/90 py-0.5 pr-1.5 pl-2.5 font-medium text-slate-200">
+              Unavailable poll slots
+              <button
+                type="button"
+                onClick={() => setShowUnavailablePollSlots(false)}
+                aria-label="Hide unavailable poll slots"
+                className="rounded-full p-0.5 text-slate-400 hover:bg-slate-700 hover:text-white"
+              >
+                <X className="h-3 w-3" aria-hidden="true" />
+              </button>
+            </span>
+          )}
+
+          {hiddenInLensCount > 0 && (
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-700 bg-slate-800/90 py-0.5 pr-1.5 pl-2.5 font-medium text-slate-200">
+              {hiddenInLensCount} poll{hiddenInLensCount === 1 ? '' : 's'} hidden
+              <button
+                type="button"
+                onClick={() => setHiddenPollIds(new Set())}
+                aria-label="Show all polls"
+                className="rounded-full p-0.5 text-slate-400 hover:bg-slate-700 hover:text-white"
+              >
+                <X className="h-3 w-3" aria-hidden="true" />
+              </button>
+            </span>
+          )}
+
+          {activeFilterCount > 1 && (
+            <button
+              type="button"
+              onClick={handleResetFilters}
+              className="px-1.5 py-0.5 text-xs font-medium text-slate-400 hover:text-indigo-300"
+            >
+              Clear all
+            </button>
           )}
         </div>
-      </div>
+      )}
 
       {/* Non-fatal Feed Warnings */}
       {!dismissedWarnings && schedule && schedule.warnings.length > 0 && (

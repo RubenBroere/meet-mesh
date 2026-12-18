@@ -349,6 +349,313 @@ public sealed class ConnectorAndNotifierTests
         Assert.Contains("CreatePollResponse", calls[2], StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData("Cannot set property 'availabilities' of null")]
+    [InlineData("Cannot set properties of null (setting 'availabilities')")]
+    [InlineData("Cannot read properties of null (reading 'user')")]
+    public async Task LettuceMeetConnector_DeletedExternalResponseId_NullDereferenceError_FallsBackToCreate(
+        string graphQlErrorMessage)
+    {
+        var fixedClock = new FakeClock(Instant.FromUtc(2026, 12, 10, 8, 0));
+        var calls = new List<string>();
+
+        var handler = new StubHttpMessageHandler(async req =>
+        {
+            var body = await req.Content!.ReadAsStringAsync();
+            calls.Add(body);
+
+            if (body.Contains("EventQuery", StringComparison.Ordinal))
+            {
+                return JsonResponse(
+                    """
+                    {
+                      "data": {
+                        "event": {
+                          "id": "lm-tuco",
+                          "title": "TuCo vergadering",
+                          "type": "SPECIFIC_DATES",
+                          "pollStartTime": "09:00:00",
+                          "pollEndTime": "10:00:00",
+                          "timeZone": "UTC",
+                          "pollDates": ["2026-12-14"],
+                          "isScheduled": false,
+                          "pollResponses": [
+                            {
+                              "id": "deleted-resp-id",
+                              "user": {
+                                "__typename": "AnonymousUser",
+                                "name": "Alice",
+                                "email": null
+                              }
+                            }
+                          ]
+                        }
+                      }
+                    }
+                    """);
+            }
+
+            if (body.Contains("UpdatePollResponse", StringComparison.Ordinal))
+            {
+                return JsonResponse($$"""{"errors":[{"message":"{{graphQlErrorMessage}}"}]}""");
+            }
+
+            return JsonResponse("""{"data":{"createPollResponse":{"pollResponse":{"id":"resp-recreated"}}}}""");
+        });
+
+        using var http = new HttpClient(handler);
+        var connector = new LettuceMeetConnector(
+            http,
+            new AvailabilityEngine(),
+            fixedClock,
+            NullLogger<LettuceMeetConnector>.Instance);
+
+        var poll = new SyncedPoll
+        {
+            UserId = Guid.NewGuid(),
+            Provider = PollProvider.LettuceMeet,
+            PollUrl = "https://lettucemeet.com/l/lm-tuco",
+            ExternalPollId = "lm-tuco",
+            ExternalResponseId = "deleted-resp-id",
+            ParticipantName = "Alice",
+            RespectWorkingHours = true
+        };
+
+        var result = await connector.SyncAsync(new PollSyncContext(
+            poll,
+            new UserSettings { UserId = poll.UserId, TimeZoneId = "UTC", WeeklyWindows = UserSettings.CreateDefaultWindows() },
+            null,
+            (_, _) => Task.FromResult<IReadOnlyList<Interval>>([])));
+
+        Assert.Equal(PollSyncStatus.Synced, result.Status);
+        Assert.Equal("resp-recreated", result.ExternalResponseId);
+        Assert.Equal(3, calls.Count);
+        Assert.Contains("UpdatePollResponse", calls[1], StringComparison.Ordinal);
+        Assert.Contains("CreatePollResponse", calls[2], StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task LettuceMeetConnector_DeletedExternalResponseId_ReusesReplacementMatchingResponseInsteadOfDuplicating()
+    {
+        var fixedClock = new FakeClock(Instant.FromUtc(2026, 12, 10, 8, 0));
+        var calls = new List<string>();
+
+        var handler = new StubHttpMessageHandler(async req =>
+        {
+            var body = await req.Content!.ReadAsStringAsync();
+            calls.Add(body);
+
+            if (body.Contains("EventQuery", StringComparison.Ordinal))
+            {
+                return JsonResponse(
+                    """
+                    {
+                      "data": {
+                        "event": {
+                          "id": "lm-replaced",
+                          "title": "TuCo vergadering",
+                          "type": "SPECIFIC_DATES",
+                          "pollStartTime": "09:00:00",
+                          "pollEndTime": "10:00:00",
+                          "timeZone": "UTC",
+                          "pollDates": ["2026-12-14"],
+                          "isScheduled": false,
+                          "pollResponses": [
+                            {
+                              "id": "manual-resp-id",
+                              "user": {
+                                "__typename": "AnonymousUser",
+                                "name": "Alice",
+                                "email": "alice@meet-mesh.local"
+                              }
+                            }
+                          ]
+                        }
+                      }
+                    }
+                    """);
+            }
+
+            if (body.Contains("\"deleted-resp-id\"", StringComparison.Ordinal))
+            {
+                return JsonResponse("""{"errors":[{"message":"Cannot set property 'availabilities' of null"}]}""");
+            }
+
+            return JsonResponse("""{"data":{"updatePollResponse":{"pollResponse":{"id":"manual-resp-id"}}}}""");
+        });
+
+        using var http = new HttpClient(handler);
+        var connector = new LettuceMeetConnector(
+            http,
+            new AvailabilityEngine(),
+            fixedClock,
+            NullLogger<LettuceMeetConnector>.Instance);
+
+        var poll = new SyncedPoll
+        {
+            UserId = Guid.NewGuid(),
+            Provider = PollProvider.LettuceMeet,
+            PollUrl = "https://lettucemeet.com/l/lm-replaced",
+            ExternalPollId = "lm-replaced",
+            ExternalResponseId = "deleted-resp-id",
+            ParticipantName = "Alice",
+            ParticipantEmail = "alice@meet-mesh.local",
+            RespectWorkingHours = true
+        };
+
+        var result = await connector.SyncAsync(new PollSyncContext(
+            poll,
+            new UserSettings { UserId = poll.UserId, TimeZoneId = "UTC", WeeklyWindows = UserSettings.CreateDefaultWindows() },
+            null,
+            (_, _) => Task.FromResult<IReadOnlyList<Interval>>([])));
+
+        Assert.Equal(PollSyncStatus.Synced, result.Status);
+        Assert.Equal("manual-resp-id", result.ExternalResponseId);
+        Assert.Equal(3, calls.Count);
+        Assert.Contains("\"deleted-resp-id\"", calls[1], StringComparison.Ordinal);
+        Assert.Contains("\"manual-resp-id\"", calls[2], StringComparison.Ordinal);
+        Assert.DoesNotContain("CreatePollResponse", calls[2], StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task LettuceMeetConnector_ExistingResponseWithUnrelatedUpdateError_DoesNotCreateDuplicate()
+    {
+        var fixedClock = new FakeClock(Instant.FromUtc(2026, 12, 10, 8, 0));
+        var calls = new List<string>();
+
+        var handler = new StubHttpMessageHandler(async req =>
+        {
+            var body = await req.Content!.ReadAsStringAsync();
+            calls.Add(body);
+
+            if (body.Contains("EventQuery", StringComparison.Ordinal))
+            {
+                return JsonResponse(
+                    """
+                    {
+                      "data": {
+                        "event": {
+                          "id": "lm-err",
+                          "title": "TuCo vergadering",
+                          "type": "SPECIFIC_DATES",
+                          "pollStartTime": "09:00:00",
+                          "pollEndTime": "10:00:00",
+                          "timeZone": "UTC",
+                          "pollDates": ["2026-12-14"],
+                          "isScheduled": false,
+                          "pollResponses": [
+                            {
+                              "id": "existing-resp-id",
+                              "user": {
+                                "__typename": "AnonymousUser",
+                                "name": "Alice",
+                                "email": null
+                              }
+                            }
+                          ]
+                        }
+                      }
+                    }
+                    """);
+            }
+
+            return JsonResponse("""{"errors":[{"message":"Database timeout while saving response"}]}""");
+        });
+
+        using var http = new HttpClient(handler);
+        var connector = new LettuceMeetConnector(
+            http,
+            new AvailabilityEngine(),
+            fixedClock,
+            NullLogger<LettuceMeetConnector>.Instance);
+
+        var poll = new SyncedPoll
+        {
+            UserId = Guid.NewGuid(),
+            Provider = PollProvider.LettuceMeet,
+            PollUrl = "https://lettucemeet.com/l/lm-err",
+            ExternalPollId = "lm-err",
+            ExternalResponseId = "existing-resp-id",
+            ParticipantName = "Alice",
+            RespectWorkingHours = true
+        };
+
+        var result = await connector.SyncAsync(new PollSyncContext(
+            poll,
+            new UserSettings { UserId = poll.UserId, TimeZoneId = "UTC", WeeklyWindows = UserSettings.CreateDefaultWindows() },
+            null,
+            (_, _) => Task.FromResult<IReadOnlyList<Interval>>([])));
+
+        Assert.Equal(PollSyncStatus.Failed, result.Status);
+        Assert.Equal(PollSyncErrorCode.UnexpectedError, result.ErrorCode);
+        Assert.Equal(2, calls.Count);
+    }
+
+    [Fact]
+    public async Task LettuceMeetConnector_DeletedExternalResponseId_AuthErrorDoesNotFallbackToCreate()
+    {
+        var fixedClock = new FakeClock(Instant.FromUtc(2026, 12, 10, 8, 0));
+        var calls = new List<string>();
+
+        var handler = new StubHttpMessageHandler(async req =>
+        {
+            var body = await req.Content!.ReadAsStringAsync();
+            calls.Add(body);
+
+            if (body.Contains("EventQuery", StringComparison.Ordinal))
+            {
+                return JsonResponse(
+                    """
+                    {
+                      "data": {
+                        "event": {
+                          "id": "lm-auth",
+                          "title": "Private Sync",
+                          "type": "SPECIFIC_DATES",
+                          "pollStartTime": "09:00:00",
+                          "pollEndTime": "10:00:00",
+                          "timeZone": "UTC",
+                          "pollDates": ["2026-12-14"],
+                          "isScheduled": false,
+                          "pollResponses": []
+                        }
+                      }
+                    }
+                    """);
+            }
+
+            return JsonResponse("""{"errors":[{"message":"Unauthorized"}]}""");
+        });
+
+        using var http = new HttpClient(handler);
+        var connector = new LettuceMeetConnector(
+            http,
+            new AvailabilityEngine(),
+            fixedClock,
+            NullLogger<LettuceMeetConnector>.Instance);
+
+        var poll = new SyncedPoll
+        {
+            UserId = Guid.NewGuid(),
+            Provider = PollProvider.LettuceMeet,
+            PollUrl = "https://lettucemeet.com/l/lm-auth",
+            ExternalPollId = "lm-auth",
+            ExternalResponseId = "deleted-resp-id",
+            ParticipantName = "Alice",
+            RespectWorkingHours = true
+        };
+
+        var result = await connector.SyncAsync(new PollSyncContext(
+            poll,
+            new UserSettings { UserId = poll.UserId, TimeZoneId = "UTC", WeeklyWindows = UserSettings.CreateDefaultWindows() },
+            null,
+            (_, _) => Task.FromResult<IReadOnlyList<Interval>>([])));
+
+        Assert.Equal(PollSyncStatus.ActionRequired, result.Status);
+        Assert.Equal(PollSyncErrorCode.AuthRequired, result.ErrorCode);
+        Assert.Equal(2, calls.Count);
+    }
+
     [Fact]
     public async Task LettuceMeetConnector_NonObjectGraphQlErrorItem_DoesNotCrash()
     {

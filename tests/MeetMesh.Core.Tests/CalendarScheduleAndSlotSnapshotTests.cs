@@ -151,4 +151,38 @@ public sealed class CalendarScheduleAndSlotSnapshotTests
         Assert.False(holiday.CountsAsBusy);
         Assert.Equal(CalendarEventExclusionReason.AllDayIgnored, holiday.ExclusionReason);
     }
+
+    [Fact]
+    public void SyncedPoll_ResolveSlotRangeBounds_ComputesMinStartMaxEndAndFallbacks()
+    {
+        var t0 = Instant.FromUtc(2026, 12, 20, 18, 0);
+        var t1 = Instant.FromUtc(2026, 12, 20, 20, 0);
+        var t2 = Instant.FromUtc(2026, 12, 18, 9, 0);
+        var t3 = Instant.FromUtc(2026, 12, 18, 10, 30);
+
+        var populated = new SyncedPoll
+        {
+            PollUrl = "https://timeful.app/e/abc",
+            ExternalPollId = "abc",
+            LastEvaluatedSlots =
+            [
+                new SyncedPollSlot(t0, t1, false, SlotEvaluationStatus.Available, PollSlotVote.Available),
+                new SyncedPollSlot(t2, t3, false, SlotEvaluationStatus.BusyConflict, PollSlotVote.Unavailable)
+            ]
+        };
+
+        Assert.Equal(t2, populated.ResolveEarliestSlotStart());
+        Assert.Equal(t1, populated.ResolveLatestSlotEnd());
+
+        var legacyFallback = new SyncedPoll
+        {
+            PollUrl = "https://timeful.app/e/legacy",
+            ExternalPollId = "legacy",
+            LatestCandidateEndAt = t1,
+            LastEvaluatedSlots = null
+        };
+
+        Assert.Null(legacyFallback.ResolveEarliestSlotStart());
+        Assert.Equal(t1, legacyFallback.ResolveLatestSlotEnd());
+    }
 }

@@ -46,6 +46,7 @@ const samplePoll: SyncedPollDto = {
   lastErrorCode: 'None',
   lastErrorMessage: null,
   consecutiveFailures: 0,
+  earliestCandidateStartAt: null,
   latestCandidateEndAt: null,
   lastSyncedAt: '2026-12-10T08:00:00Z',
   hasEvaluatedSlots: true,

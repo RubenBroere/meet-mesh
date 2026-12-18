@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   buildMonthDays,
   buildWeekDays,
+  formatCompactDateRange,
+  getDateKeyForInstant,
   getWorkingRangesForDay,
   packOverlappingBlocks,
   sliceIntervalToDayMinutes,
@@ -79,5 +81,30 @@ describe('scheduleUtils', () => {
     expect(a.column).not.toBe(b.column);
     expect(c.totalColumns).toBe(1);
     expect(c.column).toBe(0);
+  });
+
+  it('resolves date keys for instants in target timezones', () => {
+    expect(getDateKeyForInstant('2026-12-21T23:30:00Z', 'UTC')).toBe('2026-12-21');
+    // 23:30 UTC is 00:30 the next day in Europe/Amsterdam (UTC+1 in December)
+    expect(getDateKeyForInstant('2026-12-21T23:30:00Z', 'Europe/Amsterdam')).toBe('2026-12-22');
+    expect(getDateKeyForInstant(null, 'UTC')).toBeNull();
+    expect(getDateKeyForInstant('not-a-date', 'UTC')).toBeNull();
+  });
+
+  it('formats compact poll date ranges across single-day, same-month, cross-month, and all-day boundaries', () => {
+    expect(
+      formatCompactDateRange('2026-12-14T18:00:00Z', '2026-12-14T21:00:00Z', 'UTC'),
+    ).toBe('Dec 14');
+    // Exclusive midnight end belongs to the previous day
+    expect(
+      formatCompactDateRange('2026-12-14T00:00:00Z', '2026-12-15T00:00:00Z', 'UTC'),
+    ).toBe('Dec 14');
+    expect(
+      formatCompactDateRange('2026-12-14T09:00:00Z', '2026-12-18T17:00:00Z', 'UTC'),
+    ).toBe('Dec 14 – 18');
+    expect(
+      formatCompactDateRange('2026-12-29T09:00:00Z', '2027-01-02T17:00:00Z', 'UTC'),
+    ).toBe('Dec 29 – Jan 2');
+    expect(formatCompactDateRange(null, null, 'UTC')).toBeNull();
   });
 });
