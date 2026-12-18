@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import {
   Archive,
   Calendar,
@@ -37,6 +38,9 @@ interface Props {
   onRequestDelete: (poll: SyncedPollDto) => void;
   onViewInCalendar?: (poll: SyncedPollDto) => void;
   onEditSaved: () => Promise<void>;
+  dragHandle?: ReactNode;
+  hideGroupBadge?: boolean;
+  isDragging?: boolean;
 }
 
 function formatRelativeTime(iso: string): string {
@@ -89,6 +93,9 @@ export function PollCard({
   onRequestDelete,
   onViewInCalendar,
   onEditSaved,
+  dragHandle,
+  hideGroupBadge = false,
+  isDragging = false,
 }: Props) {
   const safeUrl = isSafeHttpUrl(poll.pollUrl) ? poll.pollUrl : null;
   const pollLabel = poll.title ?? poll.externalPollId;
@@ -100,70 +107,80 @@ export function PollCard({
       poll.hasMarkBufferOverlapAsMaybeOverride);
 
   return (
-    <div className="rounded-lg border border-slate-800 bg-slate-950/60 p-3.5 transition hover:border-slate-700">
+    <div
+      className={`rounded-lg border bg-slate-950/60 p-3.5 transition ${
+        isDragging
+          ? 'border-indigo-500/60 opacity-40 ring-1 ring-indigo-500/30'
+          : 'border-slate-800 hover:border-slate-700'
+      }`}
+    >
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="min-w-0 space-y-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <StatusBadge status={poll.syncStatus} />
-            {!poll.isEnabled && poll.syncStatus !== 'Archived' && (
-              <span className="inline-flex items-center gap-1 rounded-full bg-slate-700/50 px-2 py-0.5 text-xs font-medium text-slate-300 ring-1 ring-slate-600/50">
-                <Pause className="h-3 w-3" aria-hidden="true" />
-                Paused
+        <div className="flex min-w-0 items-start gap-2">
+          {dragHandle && <div className="mt-0.5 shrink-0">{dragHandle}</div>}
+          <div className="min-w-0 space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <StatusBadge status={poll.syncStatus} />
+              {!poll.isEnabled && poll.syncStatus !== 'Archived' && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-slate-700/50 px-2 py-0.5 text-xs font-medium text-slate-300 ring-1 ring-slate-600/50">
+                  <Pause className="h-3 w-3" aria-hidden="true" />
+                  Paused
+                </span>
+              )}
+              {safeUrl ? (
+                <a
+                  href={safeUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 font-medium text-white hover:text-indigo-300"
+                >
+                  {pollLabel}
+                  <ExternalLink className="h-3.5 w-3.5 opacity-60" aria-hidden="true" />
+                </a>
+              ) : (
+                <span className="font-medium text-white">{pollLabel}</span>
+              )}
+              <span className="rounded bg-slate-800 px-2 py-0.5 text-[11px] font-medium text-slate-300">
+                {poll.provider}
               </span>
-            )}
-            {safeUrl ? (
-              <a
-                href={safeUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1 font-medium text-white hover:text-indigo-300"
-              >
-                {pollLabel}
-                <ExternalLink className="h-3.5 w-3.5 opacity-60" aria-hidden="true" />
-              </a>
-            ) : (
-              <span className="font-medium text-white">{pollLabel}</span>
-            )}
-            <span className="rounded bg-slate-800 px-2 py-0.5 text-[11px] font-medium text-slate-300">
-              {poll.provider}
-            </span>
-            {poll.pollGroupName && (
-              <span className="inline-flex items-center gap-1 rounded-full bg-indigo-500/15 px-2 py-0.5 text-[11px] font-medium text-indigo-300 ring-1 ring-indigo-500/30">
-                <Layers className="h-3 w-3" aria-hidden="true" />
-                {poll.pollGroupName}
-              </span>
-            )}
-            {poll.hasProviderToken && (
-              <span
-                className="inline-flex items-center gap-1 rounded bg-emerald-500/10 px-1.5 py-0.5 text-[11px] font-medium text-emerald-300 ring-1 ring-emerald-500/25"
-                title="Session token saved"
-              >
-                <KeyRound className="h-3 w-3" aria-hidden="true" />
-              </span>
+              {!hideGroupBadge && poll.pollGroupName && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-indigo-500/15 px-2 py-0.5 text-[11px] font-medium text-indigo-300 ring-1 ring-indigo-500/30">
+                  <Layers className="h-3 w-3" aria-hidden="true" />
+                  {poll.pollGroupName}
+                </span>
+              )}
+              {poll.hasProviderToken && (
+                <span
+                  className="inline-flex items-center gap-1 rounded bg-emerald-500/10 px-1.5 py-0.5 text-[11px] font-medium text-emerald-300 ring-1 ring-emerald-500/25"
+                  title="Session token saved"
+                >
+                  <KeyRound className="h-3 w-3" aria-hidden="true" />
+                </span>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-400">
+              {poll.latestAttempt && poll.latestAttempt.slotsEvaluated > 0 && (
+                <span className="text-emerald-300/90">
+                  {poll.latestAttempt.slotsMarkedAvailable}/{poll.latestAttempt.slotsEvaluated}{' '}
+                  available
+                  {poll.latestAttempt.slotsMarkedMaybe > 0
+                    ? ` · ${poll.latestAttempt.slotsMarkedMaybe} maybe`
+                    : ''}
+                </span>
+              )}
+              {poll.lastSyncedAt && (
+                <span title={new Date(poll.lastSyncedAt).toLocaleString()}>
+                  Synced {formatRelativeTime(poll.lastSyncedAt)}
+                </span>
+              )}
+              {!poll.respectWorkingHours && <span>Calendar only</span>}
+              {hasAnyOverride && <span className="text-amber-300/90">Custom overrides</span>}
+            </div>
+
+            {poll.lastErrorMessage && (
+              <p className="text-xs text-rose-300">{poll.lastErrorMessage}</p>
             )}
           </div>
-
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-400">
-            {poll.latestAttempt && poll.latestAttempt.slotsEvaluated > 0 && (
-              <span className="text-emerald-300/90">
-                {poll.latestAttempt.slotsMarkedAvailable}/{poll.latestAttempt.slotsEvaluated} available
-                {poll.latestAttempt.slotsMarkedMaybe > 0
-                  ? ` · ${poll.latestAttempt.slotsMarkedMaybe} maybe`
-                  : ''}
-              </span>
-            )}
-            {poll.lastSyncedAt && (
-              <span title={new Date(poll.lastSyncedAt).toLocaleString()}>
-                Synced {formatRelativeTime(poll.lastSyncedAt)}
-              </span>
-            )}
-            {!poll.respectWorkingHours && <span>Calendar only</span>}
-            {hasAnyOverride && <span className="text-amber-300/90">Custom overrides</span>}
-          </div>
-
-          {poll.lastErrorMessage && (
-            <p className="text-xs text-rose-300">{poll.lastErrorMessage}</p>
-          )}
         </div>
 
         <div className="flex shrink-0 flex-wrap items-center gap-1.5">

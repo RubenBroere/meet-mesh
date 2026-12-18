@@ -23,6 +23,7 @@ public sealed class PollGroup
 
     public bool UseCustomCalendarSelection { get; set; }
     public List<PollGroupCalendarRule> CalendarRules { get; set; } = [];
+    public int SortOrder { get; set; }
 
     public Instant CreatedAt { get; set; }
     public Instant UpdatedAt { get; set; }

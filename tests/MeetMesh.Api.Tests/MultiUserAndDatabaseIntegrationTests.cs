@@ -1365,6 +1365,179 @@ public sealed class MultiUserAndDatabaseIntegrationTests(MeetMeshWebApplicationF
         }
     }
 
+    [Fact]
+    public async Task ReorderPollGroupsAndPolls_PersistsOrderAndHandlesCrossGroupMovesAndOverrides()
+    {
+        var userKey = $"reorder-user-{Guid.NewGuid():N}";
+        var otherKey = $"reorder-other-{Guid.NewGuid():N}";
+        using var client = factory.CreateAuthenticatedClient(userKey);
+        using var otherClient = factory.CreateAuthenticatedClient(otherKey);
+
+        async Task<Guid> CreateGroupAsync(HttpClient c, string name)
+        {
+            var resp = await c.PostAsJsonAsync("/api/poll-groups", new
+            {
+                name,
+                useCustomWorkingHours = false,
+                defaultRespectWorkingHours = true,
+                defaultMarkBufferOverlapAsMaybe = false,
+                useCustomCalendarSelection = false,
+                calendarRules = Array.Empty<object>()
+            });
+            Assert.Equal(HttpStatusCode.Created, resp.StatusCode);
+            var json = await resp.Content.ReadFromJsonAsync<JsonElement>(JsonOpts);
+            return json.GetProperty("id").GetGuid();
+        }
+
+        async Task<Guid> CreatePollAsync(HttpClient c, string slug, Guid? groupId, string? customName = null)
+        {
+            var resp = await c.PostAsJsonAsync("/api/polls", new
+            {
+                pollUrl = $"https://lettucemeet.com/l/{slug}",
+                pollGroupId = groupId,
+                participantName = customName
+            });
+            Assert.Equal(HttpStatusCode.Created, resp.StatusCode);
+            var json = await resp.Content.ReadFromJsonAsync<JsonElement>(JsonOpts);
+            return json.GetProperty("id").GetGuid();
+        }
+
+        // Create 3 groups; initial order follows creation (0, 1, 2)
+        var groupAlpha = await CreateGroupAsync(client, "Alpha");
+        var groupBeta = await CreateGroupAsync(client, "Beta");
+        var groupGamma = await CreateGroupAsync(client, "Gamma");
+        var otherUserGroup = await CreateGroupAsync(otherClient, "Other User Group");
+
+        // Reorder groups: Gamma, Alpha, Beta
+        var reorderGroupsResp = await client.PutAsJsonAsync("/api/poll-groups/reorder", new
+        {
+            groupIds = new[] { groupGamma, groupAlpha, groupBeta }
+        });
+        Assert.Equal(HttpStatusCode.NoContent, reorderGroupsResp.StatusCode);
+
+        var groupsAfterReorder = await client.GetFromJsonAsync<JsonElement>("/api/poll-groups", JsonOpts);
+        Assert.Equal(3, groupsAfterReorder.GetArrayLength());
+        Assert.Equal(groupGamma, groupsAfterReorder[0].GetProperty("id").GetGuid());
+        Assert.Equal(0, groupsAfterReorder[0].GetProperty("sortOrder").GetInt32());
+        Assert.Equal(groupAlpha, groupsAfterReorder[1].GetProperty("id").GetGuid());
+        Assert.Equal(1, groupsAfterReorder[1].GetProperty("sortOrder").GetInt32());
+        Assert.Equal(groupBeta, groupsAfterReorder[2].GetProperty("id").GetGuid());
+        Assert.Equal(2, groupsAfterReorder[2].GetProperty("sortOrder").GetInt32());
+
+        // Foreign or duplicate group IDs must be rejected
+        var foreignGroupResp = await client.PutAsJsonAsync("/api/poll-groups/reorder", new
+        {
+            groupIds = new[] { groupGamma, otherUserGroup }
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, foreignGroupResp.StatusCode);
+
+        var dupGroupResp = await client.PutAsJsonAsync("/api/poll-groups/reorder", new
+        {
+            groupIds = new[] { groupGamma, groupGamma }
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, dupGroupResp.StatusCode);
+
+        // Create polls in Alpha, Beta (including one Archived poll), and Ungrouped
+        var pollA1 = await CreatePollAsync(client, $"a1-{Guid.NewGuid():N}"[..16], groupAlpha, customName: "Custom A1");
+        var pollA2 = await CreatePollAsync(client, $"a2-{Guid.NewGuid():N}"[..16], groupAlpha, customName: "Custom A2");
+        var pollB1 = await CreatePollAsync(client, $"b1-{Guid.NewGuid():N}"[..16], groupBeta);
+        var pollBArchived = await CreatePollAsync(client, $"ba-{Guid.NewGuid():N}"[..16], groupBeta);
+
+        // Mark polls as Synced / Archived directly in DB so we can verify which polls get queued for re-sync
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<MeetMeshDbContext>();
+            var dbPolls = await db.SyncedPolls
+                .Where(p => p.Id == pollA1 || p.Id == pollA2 || p.Id == pollB1 || p.Id == pollBArchived)
+                .ToListAsync();
+            foreach (var p in dbPolls)
+            {
+                p.SyncStatus = p.Id == pollBArchived ? PollSyncStatus.Archived : PollSyncStatus.Synced;
+            }
+            await db.SaveChangesAsync();
+        }
+
+        // 1. Reorder within Alpha (same group): should NOT re-sync any poll
+        var sameGroupReorderResp = await client.PutAsJsonAsync("/api/polls/reorder", new
+        {
+            targetPollGroupId = groupAlpha,
+            orderedPollIds = new[] { pollA1, pollA2 },
+            keepPollOverrides = false
+        });
+        Assert.Equal(HttpStatusCode.OK, sameGroupReorderResp.StatusCode);
+        var sameGroupResult = await sameGroupReorderResp.Content.ReadFromJsonAsync<JsonElement>(JsonOpts);
+        Assert.Equal(2, sameGroupResult.GetProperty("updatedPolls").GetInt32());
+        Assert.Equal(0, sameGroupResult.GetProperty("resyncedPolls").GetInt32());
+
+        var pollsAfterIntraReorder = await client.GetFromJsonAsync<JsonElement>("/api/polls?includeArchived=true", JsonOpts);
+        var alphaIds = pollsAfterIntraReorder.EnumerateArray()
+            .Where(p => p.GetProperty("pollGroupId").ValueKind == JsonValueKind.String && p.GetProperty("pollGroupId").GetGuid() == groupAlpha)
+            .Select(p => p.GetProperty("id").GetGuid())
+            .ToList();
+        Assert.Equal(new[] { pollA1, pollA2 }, alphaIds);
+
+        // 2. Move pollA1 from Alpha -> Beta at index 0 with keepPollOverrides = false
+        //    pollBArchived is NOT included in orderedPollIds (simulating Active filter) and must stay in Beta after orderedPollIds
+        var moveClearOverridesResp = await client.PutAsJsonAsync("/api/polls/reorder", new
+        {
+            targetPollGroupId = groupBeta,
+            orderedPollIds = new[] { pollA1, pollB1 },
+            keepPollOverrides = false
+        });
+        Assert.Equal(HttpStatusCode.OK, moveClearOverridesResp.StatusCode);
+        var moveClearResult = await moveClearOverridesResp.Content.ReadFromJsonAsync<JsonElement>(JsonOpts);
+        Assert.Equal(2, moveClearResult.GetProperty("updatedPolls").GetInt32());
+        Assert.Equal(1, moveClearResult.GetProperty("resyncedPolls").GetInt32());
+
+        var pollsAfterMove1 = await client.GetFromJsonAsync<JsonElement>("/api/polls?includeArchived=true", JsonOpts);
+        var betaPolls = pollsAfterMove1.EnumerateArray()
+            .Where(p => p.GetProperty("pollGroupId").ValueKind == JsonValueKind.String && p.GetProperty("pollGroupId").GetGuid() == groupBeta)
+            .ToList();
+        Assert.Equal(new[] { pollA1, pollB1, pollBArchived }, betaPolls.Select(p => p.GetProperty("id").GetGuid()).ToArray());
+        Assert.False(betaPolls[0].GetProperty("hasParticipantNameOverride").GetBoolean());
+        Assert.Equal("Pending", betaPolls[0].GetProperty("syncStatus").GetString());
+        Assert.Equal("Synced", betaPolls[1].GetProperty("syncStatus").GetString());
+        Assert.Equal("Archived", betaPolls[2].GetProperty("syncStatus").GetString());
+
+        // 3. Move pollA2 from Alpha -> Beta with keepPollOverrides = true
+        var moveKeepOverridesResp = await client.PutAsJsonAsync("/api/polls/reorder", new
+        {
+            targetPollGroupId = groupBeta,
+            orderedPollIds = new[] { pollA1, pollA2, pollB1 },
+            keepPollOverrides = true
+        });
+        Assert.Equal(HttpStatusCode.OK, moveKeepOverridesResp.StatusCode);
+        var moveKeepResult = await moveKeepOverridesResp.Content.ReadFromJsonAsync<JsonElement>(JsonOpts);
+        Assert.Equal(1, moveKeepResult.GetProperty("resyncedPolls").GetInt32());
+
+        var pollsAfterMove2 = await client.GetFromJsonAsync<JsonElement>("/api/polls?includeArchived=true", JsonOpts);
+        var movedA2 = pollsAfterMove2.EnumerateArray().First(p => p.GetProperty("id").GetGuid() == pollA2);
+        Assert.Equal(groupBeta, movedA2.GetProperty("pollGroupId").GetGuid());
+        Assert.True(movedA2.GetProperty("hasParticipantNameOverride").GetBoolean());
+        Assert.Equal("Custom A2", movedA2.GetProperty("participantName").GetString());
+
+        // 4. Move pollA2 from Beta -> Ungrouped (targetPollGroupId = null)
+        var moveToUngroupedResp = await client.PutAsJsonAsync("/api/polls/reorder", new
+        {
+            targetPollGroupId = (Guid?)null,
+            orderedPollIds = new[] { pollA2 },
+            keepPollOverrides = false
+        });
+        Assert.Equal(HttpStatusCode.OK, moveToUngroupedResp.StatusCode);
+
+        var pollsAfterUngroup = await client.GetFromJsonAsync<JsonElement>("/api/polls?includeArchived=true", JsonOpts);
+        var ungroupedA2 = pollsAfterUngroup.EnumerateArray().First(p => p.GetProperty("id").GetGuid() == pollA2);
+        Assert.Equal(JsonValueKind.Null, ungroupedA2.GetProperty("pollGroupId").ValueKind);
+
+        // Moving to a foreign group must return 404
+        var foreignTargetResp = await client.PutAsJsonAsync("/api/polls/reorder", new
+        {
+            targetPollGroupId = otherUserGroup,
+            orderedPollIds = new[] { pollA2 }
+        });
+        Assert.Equal(HttpStatusCode.NotFound, foreignTargetResp.StatusCode);
+    }
+
     private sealed class LocalIcsFeedServer : IAsyncDisposable
     {
         private readonly HttpListener _listener = new();

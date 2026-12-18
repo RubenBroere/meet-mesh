@@ -42,6 +42,11 @@ public static class PollEndpoints
         bool ClearRespectWorkingHoursOverride = false,
         bool ClearMarkBufferOverlapAsMaybeOverride = false);
 
+    public sealed record ReorderPollsRequest(
+        Guid? TargetPollGroupId,
+        List<Guid> OrderedPollIds,
+        bool KeepPollOverrides = false);
+
     public sealed record SyncedPollDto(
         Guid Id,
         Guid? PollGroupId,
@@ -60,6 +65,7 @@ public static class PollEndpoints
         bool MarkBufferOverlapAsMaybe,
         bool HasMarkBufferOverlapAsMaybeOverride,
         bool IsEnabled,
+        int SortOrder,
         PollSyncStatus SyncStatus,
         PollSyncErrorCode LastErrorCode,
         string? LastErrorMessage,
@@ -113,7 +119,9 @@ public static class PollEndpoints
             var skip = Math.Max(0, offset ?? 0);
 
             var polls = await query
-                .OrderByDescending(p => p.UpdatedAt)
+                .OrderBy(p => p.SortOrder)
+                .ThenByDescending(p => p.UpdatedAt)
+                .ThenBy(p => p.Id)
                 .Skip(skip)
                 .Take(take)
                 .Select(p => new
@@ -191,10 +199,23 @@ public static class PollEndpoints
             var respectWorkingHours = request.RespectWorkingHours;
             var markBufferOverlapAsMaybe = supportsMaybe ? request.MarkBufferOverlapAsMaybe : null;
 
+            var targetGroupId = pollGroup?.Id;
+            var existingBucketPolls = await db.SyncedPolls
+                .Where(p => p.UserId == user.Id && p.PollGroupId == targetGroupId)
+                .OrderBy(p => p.SortOrder)
+                .ThenByDescending(p => p.UpdatedAt)
+                .ThenBy(p => p.Id)
+                .ToListAsync(ct);
+
+            for (var i = 0; i < existingBucketPolls.Count; i++)
+            {
+                existingBucketPolls[i].SortOrder = i + 1;
+            }
+
             var poll = new SyncedPoll
             {
                 UserId = user.Id,
-                PollGroupId = pollGroup?.Id,
+                PollGroupId = targetGroupId,
                 PollGroup = pollGroup,
                 Provider = parsed.Provider,
                 PollUrl = parsed.NormalizedUrl,
@@ -207,6 +228,7 @@ public static class PollEndpoints
                 RespectWorkingHours = respectWorkingHours,
                 MarkBufferOverlapAsMaybe = markBufferOverlapAsMaybe,
                 IsEnabled = true,
+                SortOrder = 0,
                 SyncStatus = PollSyncStatus.Pending,
                 CreatedAt = now,
                 UpdatedAt = now
@@ -261,6 +283,7 @@ public static class PollEndpoints
             }
 
             var needsResync = false;
+            var groupChanged = false;
 
             if (request.ClearPollGroup)
             {
@@ -269,6 +292,7 @@ public static class PollEndpoints
                     poll.PollGroupId = null;
                     poll.PollGroup = null;
                     needsResync = true;
+                    groupChanged = true;
                 }
             }
             else if (request.PollGroupId.HasValue)
@@ -294,6 +318,24 @@ public static class PollEndpoints
                     }
 
                     needsResync = true;
+                    groupChanged = true;
+                }
+            }
+
+            if (groupChanged)
+            {
+                var newBucketGroupId = poll.PollGroupId;
+                var existingTargetBucketPolls = await db.SyncedPolls
+                    .Where(p => p.UserId == user.Id && p.PollGroupId == newBucketGroupId && p.Id != poll.Id)
+                    .OrderBy(p => p.SortOrder)
+                    .ThenByDescending(p => p.UpdatedAt)
+                    .ThenBy(p => p.Id)
+                    .ToListAsync(ct);
+
+                poll.SortOrder = 0;
+                for (var i = 0; i < existingTargetBucketPolls.Count; i++)
+                {
+                    existingTargetBucketPolls[i].SortOrder = i + 1;
                 }
             }
 
@@ -510,6 +552,123 @@ public static class PollEndpoints
         .Produces(StatusCodes.Status204NoContent)
         .Produces(StatusCodes.Status404NotFound);
 
+        group.MapPut("/reorder", async (
+            ReorderPollsRequest request,
+            ClaimsPrincipal principal,
+            MeetMeshDbContext db,
+            IBackgroundJobClient backgroundJobs,
+            IClock clock,
+            CancellationToken ct) =>
+        {
+            var orderedIds = request.OrderedPollIds;
+            if (orderedIds is null || orderedIds.Count == 0)
+            {
+                return Results.BadRequest(new ApiErrorResponse("At least one poll ID is required."));
+            }
+
+            if (orderedIds.Count > MaxListLimit)
+            {
+                return Results.BadRequest(new ApiErrorResponse($"At most {MaxListLimit} polls can be reordered at once."));
+            }
+
+            var idSet = new HashSet<Guid>(orderedIds);
+            if (idSet.Count != orderedIds.Count)
+            {
+                return Results.BadRequest(new ApiErrorResponse("Duplicate poll IDs are not allowed."));
+            }
+
+            var user = await principal.GetRequiredCurrentUserAsync(db, clock, ct);
+            var targetGroupId = request.TargetPollGroupId;
+            if (targetGroupId.HasValue)
+            {
+                var groupExists = await db.PollGroups.AnyAsync(
+                    g => g.Id == targetGroupId.Value && g.UserId == user.Id,
+                    ct);
+                if (!groupExists)
+                {
+                    return Results.NotFound();
+                }
+            }
+
+            var relevantPolls = await db.SyncedPolls
+                .Where(p => p.UserId == user.Id && (orderedIds.Contains(p.Id) || p.PollGroupId == targetGroupId))
+                .ToListAsync(ct);
+
+            var pollById = relevantPolls.ToDictionary(p => p.Id);
+            foreach (var pid in orderedIds)
+            {
+                if (!pollById.ContainsKey(pid))
+                {
+                    return Results.BadRequest(new ApiErrorResponse("One or more polls were not found."));
+                }
+            }
+
+            var now = clock.GetCurrentInstant();
+            var resyncIds = new List<Guid>();
+
+            for (var i = 0; i < orderedIds.Count; i++)
+            {
+                var poll = pollById[orderedIds[i]];
+                poll.SortOrder = i;
+
+                if (poll.PollGroupId != targetGroupId)
+                {
+                    poll.PollGroupId = targetGroupId;
+                    if (targetGroupId.HasValue && !request.KeepPollOverrides)
+                    {
+                        poll.ParticipantName = null;
+                        poll.ParticipantEmail = null;
+                        poll.RespectWorkingHours = null;
+                        poll.MarkBufferOverlapAsMaybe = null;
+                    }
+
+                    poll.UpdatedAt = now;
+                    if (poll.IsEnabled &&
+                        poll.SyncStatus != PollSyncStatus.Archived &&
+                        poll.SyncStatus != PollSyncStatus.ActionRequired)
+                    {
+                        poll.SyncStatus = PollSyncStatus.Pending;
+                        resyncIds.Add(poll.Id);
+                    }
+                }
+            }
+
+            var remainingBucketPolls = relevantPolls
+                .Where(p => p.PollGroupId == targetGroupId && !idSet.Contains(p.Id))
+                .OrderBy(p => p.SortOrder)
+                .ThenByDescending(p => p.UpdatedAt)
+                .ThenBy(p => p.Id)
+                .ToList();
+
+            var nextSortOrder = orderedIds.Count;
+            foreach (var remaining in remainingBucketPolls)
+            {
+                remaining.SortOrder = nextSortOrder++;
+            }
+
+            try
+            {
+                await db.SaveChangesAsync(ct);
+            }
+            catch (DbUpdateConcurrencyException)
+            {
+                return Results.Conflict(new ApiErrorResponse("Poll order changed concurrently. Please refresh and try again."));
+            }
+
+            foreach (var pollId in resyncIds)
+            {
+                backgroundJobs.Enqueue<IPollSyncJob>(job => job.SyncPollAsync(pollId, CancellationToken.None));
+            }
+
+            return Results.Ok(new ReorderPollsResponse(orderedIds.Count, resyncIds.Count));
+        })
+        .WithName("reorderPolls")
+        .WithSummary("Reorders polls within a group or Ungrouped, moving any cross-group polls atomically and re-syncing only moved polls.")
+        .Produces<ReorderPollsResponse>(StatusCodes.Status200OK)
+        .Produces<ApiErrorResponse>(StatusCodes.Status400BadRequest)
+        .Produces(StatusCodes.Status404NotFound)
+        .Produces<ApiErrorResponse>(StatusCodes.Status409Conflict);
+
         return app;
     }
 
@@ -558,6 +717,7 @@ public static class PollEndpoints
         poll.ResolveEffectiveMarkBufferOverlapAsMaybe(),
         poll.MarkBufferOverlapAsMaybe.HasValue,
         poll.IsEnabled,
+        poll.SortOrder,
         poll.SyncStatus,
         poll.LastErrorCode,
         poll.LastErrorMessage,

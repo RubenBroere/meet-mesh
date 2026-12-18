@@ -33,6 +33,7 @@ const sampleGroups: PollGroupDto[] = [
     participantEmailOverride: null,
     useCustomCalendarSelection: true,
     calendarRules: [],
+    sortOrder: 0,
     pollCount: 1,
     createdAt: '2026-12-14T00:00:00Z',
     updatedAt: '2026-12-14T00:00:00Z',

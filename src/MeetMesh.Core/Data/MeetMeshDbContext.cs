@@ -238,11 +238,13 @@ public sealed class MeetMeshDbContext(DbContextOptions<MeetMeshDbContext> option
                 .HasColumnName("calendar_rules")
                 .HasColumnType("jsonb")
                 .HasConversion(calendarRulesConverter, calendarRulesComparer);
+            e.Property(x => x.SortOrder).HasColumnName("sort_order").HasDefaultValue(0);
             e.Property(x => x.CreatedAt).HasColumnName("created_at");
             e.Property(x => x.UpdatedAt).HasColumnName("updated_at");
 
             // Case-insensitive uniqueness on (user_id, lower(name)) is enforced via functional unique index in migration
             e.HasIndex(x => x.UserId);
+            e.HasIndex(x => new { x.UserId, x.SortOrder });
             e.HasOne(x => x.User)
                 .WithMany(u => u.PollGroups)
                 .HasForeignKey(x => x.UserId)
@@ -276,6 +278,7 @@ public sealed class MeetMeshDbContext(DbContextOptions<MeetMeshDbContext> option
             e.Property(x => x.RespectWorkingHours).HasColumnName("respect_working_hours");
             e.Property(x => x.MarkBufferOverlapAsMaybe).HasColumnName("mark_buffer_overlap_as_maybe");
             e.Property(x => x.IsEnabled).HasColumnName("is_enabled");
+            e.Property(x => x.SortOrder).HasColumnName("sort_order").HasDefaultValue(0);
             e.Property(x => x.SyncStatus).HasColumnName("sync_status").HasConversion<string>().HasMaxLength(32);
             e.Property(x => x.LastErrorCode).HasColumnName("last_error_code").HasConversion<string>().HasMaxLength(64);
             e.Property(x => x.LastErrorMessage).HasColumnName("last_error_message").HasMaxLength(2000);
@@ -294,6 +297,7 @@ public sealed class MeetMeshDbContext(DbContextOptions<MeetMeshDbContext> option
             e.HasIndex(x => new { x.UserId, x.SyncStatus });
             e.HasIndex(x => new { x.IsEnabled, x.SyncStatus });
             e.HasIndex(x => x.PollGroupId);
+            e.HasIndex(x => new { x.UserId, x.PollGroupId, x.SortOrder });
             e.HasOne(x => x.User)
                 .WithMany(u => u.SyncedPolls)
                 .HasForeignKey(x => x.UserId)

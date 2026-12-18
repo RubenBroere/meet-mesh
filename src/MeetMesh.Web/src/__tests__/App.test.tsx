@@ -116,7 +116,7 @@ describe('App navigation and de-jargoned UI', () => {
     vi.restoreAllMocks();
   });
 
-  it('defaults to the Calendar tab, renders 4 tabs, and omits Phase 3 / Hangfire jargon', async () => {
+  it('defaults to the Calendar tab, renders 3 unified tabs (no separate Groups tab), and omits Phase 3 / Hangfire jargon', async () => {
     mockWorkspaceFetch();
     const client = createQueryClient();
 
@@ -131,7 +131,7 @@ describe('App navigation and de-jargoned UI', () => {
     );
 
     expect(screen.getByRole('tab', { name: 'Polls' })).toBeInTheDocument();
-    expect(screen.getByRole('tab', { name: 'Groups' })).toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: 'Groups' })).not.toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'Settings' })).toBeInTheDocument();
 
     expect(screen.queryByText(/phase 3/i)).not.toBeInTheDocument();
@@ -155,7 +155,7 @@ describe('App navigation and de-jargoned UI', () => {
     });
   });
 
-  it('jumps to poll start date when viewing a poll on calendar and omits the group Calendar button', async () => {
+  it('shows polls nested inside their collapsible group on the unified Polls tab and jumps to poll start date on calendar', async () => {
     const sampleGroup: PollGroupDto = {
       id: 'group-evening',
       name: 'Evening Social',
@@ -170,6 +170,7 @@ describe('App navigation and de-jargoned UI', () => {
       participantEmailOverride: null,
       useCustomCalendarSelection: false,
       calendarRules: [],
+      sortOrder: 0,
       pollCount: 1,
       createdAt: '2026-12-10T00:00:00Z',
       updatedAt: '2026-12-10T00:00:00Z',
@@ -193,6 +194,7 @@ describe('App navigation and de-jargoned UI', () => {
       markBufferOverlapAsMaybe: true,
       hasMarkBufferOverlapAsMaybeOverride: false,
       isEnabled: true,
+      sortOrder: 0,
       syncStatus: 'Synced',
       lastErrorCode: 'None',
       lastErrorMessage: null,
@@ -222,16 +224,21 @@ describe('App navigation and de-jargoned UI', () => {
       expect(screen.getByRole('tab', { name: 'Calendar' })).toHaveAttribute('aria-selected', 'true'),
     );
 
-    // Groups tab must not have a group-level "Calendar" button, but polls inside the group drawer can jump to calendar
-    fireEvent.click(screen.getByRole('tab', { name: /groups/i }));
-    await waitFor(() => expect(screen.getByText('Evening Social')).toBeInTheDocument());
-    const groupsPanel = screen.getByRole('tabpanel');
-    expect(within(groupsPanel).queryByRole('button', { name: 'Calendar' })).not.toBeInTheDocument();
+    // Unified Polls tab renders Evening Social group node with February Retreat nested inside
+    fireEvent.click(screen.getByRole('tab', { name: /^polls$/i }));
+    const groupNode = await screen.findByTestId('group-node-group-evening');
+    expect(within(groupNode).getByText('Evening Social')).toBeInTheDocument();
+    expect(within(groupNode).getByText('February Retreat')).toBeInTheDocument();
 
-    // Expand group's Polls drawer and click "View February Retreat on calendar"
-    fireEvent.click(within(groupsPanel).getByRole('button', { name: 'Polls' }));
+    // Collapsing Evening Social hides February Retreat; expanding reveals it again
+    fireEvent.click(within(groupNode).getByRole('button', { name: /collapse group evening social/i }));
+    expect(within(groupNode).queryByText('February Retreat')).not.toBeInTheDocument();
+    fireEvent.click(within(groupNode).getByRole('button', { name: /expand group evening social/i }));
+    expect(within(groupNode).getByText('February Retreat')).toBeInTheDocument();
+
+    // Jump to poll on calendar from inside the group tree node
     fireEvent.click(
-      within(groupsPanel).getByRole('button', { name: 'View February Retreat on calendar' }),
+      within(groupNode).getByRole('button', { name: 'View February Retreat on calendar' }),
     );
 
     await waitFor(() =>
@@ -240,16 +247,6 @@ describe('App navigation and de-jargoned UI', () => {
     // Calendar jumps to the week of 2027-02-17 (Feb 15 – 21, 2027) and activates the Evening Social group lens
     expect(screen.getByText('Feb 15 – 21, 2027')).toBeInTheDocument();
     expect(screen.getByLabelText('Active filters')).toHaveTextContent('Evening Social');
-
-    // Polls tab "View on calendar" button also jumps directly to the poll's start week
-    fireEvent.click(screen.getByRole('button', { name: 'Today' }));
-    fireEvent.click(screen.getByRole('tab', { name: /polls/i }));
-    await waitFor(() => expect(screen.getByText('February Retreat')).toBeInTheDocument());
-    fireEvent.click(screen.getByRole('button', { name: 'View February Retreat on calendar' }));
-    await waitFor(() =>
-      expect(screen.getByRole('tab', { name: 'Calendar' })).toHaveAttribute('aria-selected', 'true'),
-    );
-    expect(screen.getByText('Feb 15 – 21, 2027')).toBeInTheDocument();
 
     const scheduleUrls = fetchMock.mock.calls
       .map(([input]) => (typeof input === 'string' ? input : input instanceof URL ? input.href : input.url))

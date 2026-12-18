@@ -33,6 +33,10 @@ public sealed record AssignPollsToGroupResponse(
     int Assigned,
     int ResyncedPolls);
 
+public sealed record ReorderPollsResponse(
+    int UpdatedPolls,
+    int ResyncedPolls);
+
 public sealed record TriggerPollSyncResponse(
     Guid PollId,
     string JobId,

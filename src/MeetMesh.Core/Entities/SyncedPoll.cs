@@ -21,6 +21,7 @@ public sealed class SyncedPoll
     public bool? RespectWorkingHours { get; set; }
     public bool? MarkBufferOverlapAsMaybe { get; set; }
     public bool IsEnabled { get; set; } = true;
+    public int SortOrder { get; set; }
 
     public PollSyncStatus SyncStatus { get; set; } = PollSyncStatus.Pending;
     public PollSyncErrorCode LastErrorCode { get; set; } = PollSyncErrorCode.None;

@@ -19,6 +19,7 @@ public static class PollGroupEndpoints
     private const int MaxCalendarKeyLength = 320;
     private const int MaxWeeklyWindowsCount = 50;
     private const int MaxBulkAssignPollsCount = 200;
+    private const int MaxReorderGroupsCount = 200;
 
     public sealed record UpsertPollGroupRequest(
         string Name,
@@ -38,6 +39,9 @@ public static class PollGroupEndpoints
         List<Guid> PollIds,
         bool KeepPollOverrides = false);
 
+    public sealed record ReorderPollGroupsRequest(
+        List<Guid> GroupIds);
+
     public sealed record PollGroupDto(
         Guid Id,
         string Name,
@@ -52,6 +56,7 @@ public static class PollGroupEndpoints
         string? ParticipantEmailOverride,
         bool UseCustomCalendarSelection,
         List<PollGroupCalendarRule> CalendarRules,
+        int SortOrder,
         int PollCount,
         Instant CreatedAt,
         Instant UpdatedAt);
@@ -72,7 +77,9 @@ public static class PollGroupEndpoints
             var groups = await db.PollGroups
                 .AsNoTracking()
                 .Where(g => g.UserId == user.Id)
-                .OrderBy(g => g.Name)
+                .OrderBy(g => g.SortOrder)
+                .ThenBy(g => g.Name)
+                .ThenBy(g => g.Id)
                 .Select(g => new
                 {
                     Group = g,
@@ -116,6 +123,10 @@ public static class PollGroupEndpoints
                 return Results.Conflict(new ApiErrorResponse($"A poll group named '{normalized.Name}' already exists."));
             }
 
+            var maxSortOrder = await db.PollGroups
+                .Where(g => g.UserId == user.Id)
+                .MaxAsync(g => (int?)g.SortOrder, ct);
+
             var now = clock.GetCurrentInstant();
             var entity = new PollGroup
             {
@@ -132,6 +143,7 @@ public static class PollGroupEndpoints
                 ParticipantEmailOverride = normalized.ParticipantEmailOverride,
                 UseCustomCalendarSelection = normalized.UseCustomCalendarSelection,
                 CalendarRules = normalized.CalendarRules,
+                SortOrder = (maxSortOrder ?? -1) + 1,
                 CreatedAt = now,
                 UpdatedAt = now
             };
@@ -259,13 +271,22 @@ public static class PollGroupEndpoints
 
             var affectedPolls = await db.SyncedPolls
                 .Where(p => p.UserId == user.Id && p.PollGroupId == entity.Id)
+                .OrderBy(p => p.SortOrder)
+                .ThenByDescending(p => p.UpdatedAt)
+                .ThenBy(p => p.Id)
                 .ToListAsync(ct);
+
+            var maxUngroupedSortOrder = await db.SyncedPolls
+                .Where(p => p.UserId == user.Id && p.PollGroupId == null)
+                .MaxAsync(p => (int?)p.SortOrder, ct);
+            var nextUngroupedSortOrder = (maxUngroupedSortOrder ?? -1) + 1;
 
             var now = clock.GetCurrentInstant();
             var resyncIds = new List<Guid>();
             foreach (var poll in affectedPolls)
             {
                 poll.PollGroupId = null;
+                poll.SortOrder = nextUngroupedSortOrder++;
                 poll.UpdatedAt = now;
                 if (poll.IsEnabled &&
                     poll.SyncStatus != PollSyncStatus.Archived &&
@@ -325,10 +346,20 @@ public static class PollGroupEndpoints
                 .Where(p => p.UserId == user.Id && targetIds.Contains(p.Id))
                 .ToListAsync(ct);
 
+            var maxGroupSortOrder = await db.SyncedPolls
+                .Where(p => p.UserId == user.Id && p.PollGroupId == id)
+                .MaxAsync(p => (int?)p.SortOrder, ct);
+            var nextGroupSortOrder = (maxGroupSortOrder ?? -1) + 1;
+
             var now = clock.GetCurrentInstant();
             var resyncIds = new List<Guid>();
             foreach (var poll in polls)
             {
+                if (poll.PollGroupId != id)
+                {
+                    poll.SortOrder = nextGroupSortOrder++;
+                }
+
                 poll.PollGroupId = id;
                 if (!request.KeepPollOverrides)
                 {
@@ -362,6 +393,69 @@ public static class PollGroupEndpoints
         .Produces<AssignPollsToGroupResponse>(StatusCodes.Status200OK)
         .Produces<ApiErrorResponse>(StatusCodes.Status400BadRequest)
         .Produces(StatusCodes.Status404NotFound);
+
+        group.MapPut("/reorder", async (
+            ReorderPollGroupsRequest request,
+            ClaimsPrincipal principal,
+            MeetMeshDbContext db,
+            IClock clock,
+            CancellationToken ct) =>
+        {
+            var groupIds = request.GroupIds;
+            if (groupIds is null || groupIds.Count == 0)
+            {
+                return Results.BadRequest(new ApiErrorResponse("At least one poll group ID is required."));
+            }
+
+            if (groupIds.Count > MaxReorderGroupsCount)
+            {
+                return Results.BadRequest(new ApiErrorResponse($"At most {MaxReorderGroupsCount} poll groups can be reordered at once."));
+            }
+
+            var idSet = new HashSet<Guid>(groupIds);
+            if (idSet.Count != groupIds.Count)
+            {
+                return Results.BadRequest(new ApiErrorResponse("Duplicate poll group IDs are not allowed."));
+            }
+
+            var user = await principal.GetRequiredCurrentUserAsync(db, clock, ct);
+            var userGroups = await db.PollGroups
+                .Where(g => g.UserId == user.Id)
+                .OrderBy(g => g.SortOrder)
+                .ThenBy(g => g.Name)
+                .ThenBy(g => g.Id)
+                .ToListAsync(ct);
+
+            var groupById = userGroups.ToDictionary(g => g.Id);
+            foreach (var gid in groupIds)
+            {
+                if (!groupById.ContainsKey(gid))
+                {
+                    return Results.BadRequest(new ApiErrorResponse("One or more poll groups were not found."));
+                }
+            }
+
+            var nextOrder = 0;
+            foreach (var gid in groupIds)
+            {
+                groupById[gid].SortOrder = nextOrder++;
+            }
+
+            foreach (var remaining in userGroups)
+            {
+                if (!idSet.Contains(remaining.Id))
+                {
+                    remaining.SortOrder = nextOrder++;
+                }
+            }
+
+            await db.SaveChangesAsync(ct);
+            return Results.NoContent();
+        })
+        .WithName("reorderPollGroups")
+        .WithSummary("Persists custom display ordering for the current user's poll groups without re-syncing polls.")
+        .Produces(StatusCodes.Status204NoContent)
+        .Produces<ApiErrorResponse>(StatusCodes.Status400BadRequest);
 
         return app;
     }
@@ -561,6 +655,7 @@ public static class PollGroupEndpoints
         g.ParticipantEmailOverride,
         g.UseCustomCalendarSelection,
         g.CalendarRules ?? [],
+        g.SortOrder,
         pollCount,
         g.CreatedAt,
         g.UpdatedAt);

@@ -5,7 +5,6 @@ import {
   AlertTriangle,
   Calendar,
   CalendarClock,
-  Layers,
   Link2,
   LogIn,
   LogOut,
@@ -17,7 +16,6 @@ import {
 import { setUnauthorizedHandler } from './api/mutator';
 import { invalidatePollsAndGroups, invalidateWorkspaceQueries } from './api/queryClient';
 import { FailureAlertsBanner } from './components/FailureAlertsBanner';
-import { PollGroupsPanel } from './components/PollGroupsPanel';
 import { PollsPanel } from './components/PollsPanel';
 import { CalendarSourcesDrawer } from './components/schedule/CalendarSourcesDrawer';
 import { CalendarWorkspace, type GroupLens } from './components/schedule/CalendarWorkspace';
@@ -40,7 +38,7 @@ import { useGetSettings } from './generated/endpoints/settings/settings';
 import type { SyncedPollDto } from './types';
 import { getAppVersionDisplay } from './utils/appVersion';
 
-type Tab = 'calendar' | 'polls' | 'groups' | 'settings';
+type Tab = 'calendar' | 'polls' | 'settings';
 
 const OAUTH_ERROR_MESSAGES: Record<string, string> = {
   not_configured: 'Google OAuth credentials are not configured on the server.',
@@ -309,12 +307,6 @@ export function App() {
       Icon: Link2,
       badge: failingPollsCount > 0 ? failingPollsCount : null,
     },
-    {
-      key: 'groups' as const,
-      label: 'Groups',
-      Icon: Layers,
-      badge: pollGroups.length > 0 ? pollGroups.length : null,
-    },
     { key: 'settings' as const, label: 'Settings', Icon: Settings, badge: null as number | null },
   ];
 
@@ -537,22 +529,14 @@ export function App() {
               key={editPollIdOnOpen ?? 'polls'}
               polls={polls}
               pollGroups={pollGroups}
+              calendars={calendars}
+              settings={settings}
               defaultName={auth.user.displayName}
               defaultEmail={auth.user.email}
               retryingIds={retryingIds}
               onRetry={handleRetrySync}
               onViewInCalendar={handleViewPollInCalendar}
               initialEditingPollId={editPollIdOnOpen}
-            />
-          )}
-
-          {activeTab === 'groups' && (
-            <PollGroupsPanel
-              groups={pollGroups}
-              polls={polls}
-              calendars={calendars}
-              settings={settings}
-              onViewPollInCalendar={handleViewPollInCalendar}
             />
           )}
 

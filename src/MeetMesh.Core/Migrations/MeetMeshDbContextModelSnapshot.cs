@@ -297,6 +297,12 @@ namespace MeetMesh.Core.Migrations
                         .HasColumnType("character varying(200)")
                         .HasColumnName("participant_name_override");
 
+                    b.Property<int>("SortOrder")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0)
+                        .HasColumnName("sort_order");
+
                     b.Property<Instant>("UpdatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("updated_at");
@@ -320,6 +326,8 @@ namespace MeetMesh.Core.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("UserId");
+
+                    b.HasIndex("UserId", "SortOrder");
 
                     b.ToTable("poll_groups", (string)null);
                 });
@@ -560,6 +568,12 @@ namespace MeetMesh.Core.Migrations
                         .HasColumnType("boolean")
                         .HasColumnName("respect_working_hours");
 
+                    b.Property<int>("SortOrder")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0)
+                        .HasColumnName("sort_order");
+
                     b.Property<string>("SyncStatus")
                         .IsRequired()
                         .HasMaxLength(32)
@@ -592,6 +606,8 @@ namespace MeetMesh.Core.Migrations
                     b.HasIndex("IsEnabled", "SyncStatus");
 
                     b.HasIndex("UserId", "SyncStatus");
+
+                    b.HasIndex("UserId", "PollGroupId", "SortOrder");
 
                     b.HasIndex("UserId", "Provider", "ExternalPollId")
                         .IsUnique();
