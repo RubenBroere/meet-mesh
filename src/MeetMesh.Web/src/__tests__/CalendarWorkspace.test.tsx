@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createQueryClient } from '../api/queryClient';
 import { CalendarWorkspace, type GroupLens } from '../components/schedule/CalendarWorkspace';
@@ -461,5 +461,127 @@ describe('CalendarWorkspace', () => {
 
     await waitFor(() => expect(screen.getByText('January Kickoff')).toBeInTheDocument());
     expect(screen.queryByRole('progressbar', { name: 'Updating schedule' })).not.toBeInTheDocument();
+  });
+
+  it('connects multi-day all-day and >=24h timed events as spanning bars with start/end timed blocks in Week and Month views', async () => {
+    const multiDaySchedule: CalendarScheduleDto = {
+      ...sampleSchedule,
+      polls: [],
+      events: [
+        {
+          id: 'ev-portugal',
+          title: 'Portugal',
+          start: '2026-12-14T00:00:00Z',
+          end: '2026-12-21T00:00:00Z',
+          isAllDay: true,
+          source: 'Google',
+          calendarKey: 'primary',
+          calendarName: 'Personal',
+          countsAsBusy: true,
+          exclusionReason: 'None',
+        },
+        {
+          id: 'ev-alpes',
+          title: 'Les Deux Alpes!!',
+          start: '2026-12-15T15:00:00Z',
+          end: '2026-12-18T09:00:00Z',
+          isAllDay: false,
+          source: 'Google',
+          calendarKey: 'primary',
+          calendarName: 'Personal',
+          countsAsBusy: true,
+          exclusionReason: 'None',
+        },
+        {
+          id: 'ev-overnight',
+          title: 'Late Flight',
+          start: '2026-12-18T22:00:00Z',
+          end: '2026-12-19T02:00:00Z',
+          isAllDay: false,
+          source: 'Google',
+          calendarKey: 'primary',
+          calendarName: 'Personal',
+          countsAsBusy: true,
+          exclusionReason: 'None',
+        },
+      ],
+    };
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(() =>
+      Promise.resolve(
+        new Response(JSON.stringify(multiDaySchedule), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      ),
+    );
+
+    const client = createQueryClient();
+    render(
+      <QueryClientProvider client={client}>
+        <CalendarWorkspace
+          pollGroups={[]}
+          calendars={null}
+          settings={sampleSettings}
+          defaultName="Ruben"
+          defaultEmail="ruben@example.com"
+          retryingIds={new Set()}
+          lens="all"
+          anchorDateKey="2026-12-14"
+          highlightedPollId={null}
+          onChangeLens={vi.fn()}
+          onChangeAnchorDateKey={vi.fn()}
+          onHighlightPoll={vi.fn()}
+          onRetryPoll={vi.fn()}
+          onEditPoll={vi.fn()}
+          onOpenSources={vi.fn()}
+        />
+      </QueryClientProvider>,
+    );
+
+    const allDayGrid = await waitFor(() => screen.getByTestId('week-all-day-grid'));
+
+    // Portugal renders once as a 7-day spanning bar (not 7 disconnected pills)
+    const portugalBars = within(allDayGrid).getAllByRole('button', { name: /Portugal/i });
+    expect(portugalBars).toHaveLength(1);
+    expect(portugalBars[0]).toHaveAttribute('data-span-cols', '7');
+
+    // Les Deux Alpes!! (>= 24h timed) renders once in the top spanning strip across 4 days (Tue-Fri)
+    const alpesBannerBars = within(allDayGrid).getAllByRole('button', { name: /Les Deux Alpes!!/i });
+    expect(alpesBannerBars).toHaveLength(1);
+    expect(alpesBannerBars[0]).toHaveAttribute('data-span-cols', '4');
+
+    // Short overnight (< 24h) does NOT appear in the top spanning strip
+    expect(within(allDayGrid).queryByRole('button', { name: /Late Flight/i })).not.toBeInTheDocument();
+
+    // In the 24h grid, Les Deux Alpes!! appears ONLY on start day (Tue 15:00->) and end day (->Fri 09:00), NOT Wed/Thu
+    const allAlpesButtons = screen.getAllByRole('button', { name: /Les Deux Alpes!!/i });
+    expect(allAlpesButtons).toHaveLength(3); // 1 top banner + 1 start timed block + 1 end timed block
+    expect(screen.getByText('Starts 15:00 →')).toBeInTheDocument();
+    expect(screen.getByText('→ Ends 09:00')).toBeInTheDocument();
+
+    // Short overnight event renders start & end timed continuation blocks in the 24h grid
+    const flightButtons = screen.getAllByRole('button', { name: /Late Flight/i });
+    expect(flightButtons).toHaveLength(2);
+    expect(flightButtons[0]).toHaveAttribute('data-segment-kind', 'overnightStart');
+    expect(flightButtons[1]).toHaveAttribute('data-segment-kind', 'overnightEnd');
+
+    // Clicking the spanning bar opens the detail modal with full multi-day range
+    fireEvent.click(alpesBannerBars[0]!);
+    const dialog = screen.getByRole('dialog', { name: 'Les Deux Alpes!!' });
+    expect(within(dialog).getByText(/15:00.*09:00/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /close details/i }));
+
+    // Switching to Month view connects both Portugal and Les Deux Alpes!! into single spanning bars
+    fireEvent.click(screen.getByRole('button', { name: 'Month' }));
+    await waitFor(() => expect(screen.getByText('December 2026')).toBeInTheDocument());
+
+    const monthPortugalBars = screen.getAllByRole('button', { name: /Portugal/i });
+    expect(monthPortugalBars).toHaveLength(1);
+    expect(monthPortugalBars[0]).toHaveAttribute('data-span-cols', '7');
+
+    const monthAlpesBars = screen.getAllByRole('button', { name: /Les Deux Alpes!!/i });
+    expect(monthAlpesBars).toHaveLength(1);
+    expect(monthAlpesBars[0]).toHaveAttribute('data-span-cols', '4');
   });
 });

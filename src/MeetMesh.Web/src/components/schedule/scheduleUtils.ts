@@ -41,6 +41,49 @@ export interface PositionedBlock<T> {
   totalColumns: number;
 }
 
+export interface EventDateSpan {
+  startDateKey: string;
+  endDateKey: string;
+  startMinutes: number; // 0..1439 on startDateKey
+  endMinutes: number; // 1..1440 on endDateKey
+  durationMs: number;
+  spansMultipleDays: boolean;
+}
+
+export type TimedEventSegmentKind =
+  | 'single'
+  | 'overnightStart'
+  | 'overnightEnd'
+  | 'multiDayStart'
+  | 'multiDayEnd';
+
+export interface TimedEventDaySlice extends MinuteRange {
+  kind: TimedEventSegmentKind;
+}
+
+export interface SpanningBarInput<T> {
+  item: T;
+  startDateKey: string;
+  endDateKey: string;
+  sortPriority?: number;
+}
+
+export interface PositionedSpanningBar<T> {
+  item: T;
+  startCol: number;
+  spanCols: number;
+  lane: number;
+  continuesFromPrev: boolean;
+  continuesToNext: boolean;
+}
+
+export interface SpanningBarLayout<T> {
+  bars: PositionedSpanningBar<T>[];
+  laneCount: number;
+}
+
+const MS_PER_DAY = 24 * 60 * 60 * 1000;
+
 const ISO_DAY_NAMES: DayOfWeekName[] = [
   'Monday',
   'Tuesday',
@@ -442,6 +485,175 @@ export function getEarliestWorkingHour(windows: DailyWorkingWindow[]): number {
   return Math.max(0, Math.min(18, hour - 1));
 }
 
+export function getEventDateSpan(
+  startIso: string,
+  endIso: string,
+  timeZone: string,
+): EventDateSpan | null {
+  const startDate = new Date(startIso);
+  const endDate = new Date(endIso);
+  if (Number.isNaN(startDate.getTime()) || Number.isNaN(endDate.getTime()) || endDate <= startDate) {
+    return null;
+  }
+
+  const sp = getZonedParts(startDate, timeZone);
+  const ep = getZonedParts(endDate, timeZone);
+  const startDateKey = formatDateKey(sp.year, sp.month, sp.day);
+  const rawEndDateKey = formatDateKey(ep.year, ep.month, ep.day);
+
+  const startMinutes = sp.hour * 60 + sp.minute;
+  // Exclusive end at exact midnight belongs to the previous calendar day
+  const endAtMidnight = ep.hour === 0 && ep.minute === 0 && rawEndDateKey > startDateKey;
+  const endDateKey = endAtMidnight ? addDaysToDateKey(rawEndDateKey, -1) : rawEndDateKey;
+  const endMinutes = endAtMidnight ? 1440 : ep.hour * 60 + ep.minute;
+
+  return {
+    startDateKey,
+    endDateKey,
+    startMinutes,
+    endMinutes,
+    durationMs: endDate.getTime() - startDate.getTime(),
+    spansMultipleDays: endDateKey > startDateKey,
+  };
+}
+
+export function isBannerSpan(isAllDay: boolean, span: EventDateSpan): boolean {
+  return (
+    isAllDay ||
+    span.durationMs >= MS_PER_DAY ||
+    (span.startMinutes === 0 && span.endMinutes === 1440)
+  );
+}
+
+export function getTimedEventDaySlice(
+  startIso: string,
+  endIso: string,
+  isAllDay: boolean,
+  dayDateKey: string,
+  timeZone: string,
+): TimedEventDaySlice | null {
+  if (isAllDay) return null;
+  const span = getEventDateSpan(startIso, endIso, timeZone);
+  if (!span) return null;
+
+  if (dayDateKey < span.startDateKey || dayDateKey > span.endDateKey) {
+    return null;
+  }
+
+  if (isBannerSpan(false, span)) {
+    // >=24h (or full-day) timed events render in the top spanning banner; also render
+    // partial start/end boundary days in the 24-hour grid so start and end times stay clear.
+    if (dayDateKey === span.startDateKey && span.startMinutes > 0) {
+      return { startMin: span.startMinutes, endMin: 1440, kind: 'multiDayStart' };
+    }
+    if (dayDateKey === span.endDateKey && span.endMinutes < 1440) {
+      return { startMin: 0, endMin: span.endMinutes, kind: 'multiDayEnd' };
+    }
+    return null;
+  }
+
+  const startMin = dayDateKey === span.startDateKey ? span.startMinutes : 0;
+  const endMin = dayDateKey === span.endDateKey ? span.endMinutes : 1440;
+  if (endMin <= startMin) return null;
+
+  if (!span.spansMultipleDays) {
+    return { startMin, endMin, kind: 'single' };
+  }
+
+  return {
+    startMin,
+    endMin,
+    kind: dayDateKey === span.startDateKey ? 'overnightStart' : 'overnightEnd',
+  };
+}
+
+export function layoutSpanningBars<T>(
+  weekDays: CalendarDayInfo[],
+  items: SpanningBarInput<T>[],
+): SpanningBarLayout<T> {
+  if (weekDays.length === 0 || items.length === 0) {
+    return { bars: [], laneCount: 0 };
+  }
+
+  const weekStartKey = weekDays[0]!.dateKey;
+  const weekEndKey = weekDays[weekDays.length - 1]!.dateKey;
+  const colIndexByDateKey = new Map<string, number>();
+  weekDays.forEach((d, idx) => colIndexByDateKey.set(d.dateKey, idx));
+
+  const candidates: Array<{
+    item: T;
+    startCol: number;
+    spanCols: number;
+    continuesFromPrev: boolean;
+    continuesToNext: boolean;
+    sortPriority: number;
+    originalIndex: number;
+  }> = [];
+
+  items.forEach((entry, originalIndex) => {
+    if (entry.endDateKey < weekStartKey || entry.startDateKey > weekEndKey) {
+      return;
+    }
+    const continuesFromPrev = entry.startDateKey < weekStartKey;
+    const continuesToNext = entry.endDateKey > weekEndKey;
+    const clampedStartKey = continuesFromPrev ? weekStartKey : entry.startDateKey;
+    const clampedEndKey = continuesToNext ? weekEndKey : entry.endDateKey;
+    const startCol = colIndexByDateKey.get(clampedStartKey);
+    const endCol = colIndexByDateKey.get(clampedEndKey);
+    if (startCol === undefined || endCol === undefined || endCol < startCol) {
+      return;
+    }
+    candidates.push({
+      item: entry.item,
+      startCol,
+      spanCols: endCol - startCol + 1,
+      continuesFromPrev,
+      continuesToNext,
+      sortPriority: entry.sortPriority ?? 0,
+      originalIndex,
+    });
+  });
+
+  if (candidates.length === 0) {
+    return { bars: [], laneCount: 0 };
+  }
+
+  candidates.sort(
+    (a, b) =>
+      a.sortPriority - b.sortPriority ||
+      a.startCol - b.startCol ||
+      b.spanCols - a.spanCols ||
+      a.originalIndex - b.originalIndex,
+  );
+
+  // Use a column occupancy bitmask per lane (week rows are 7 columns) so single-day items
+  // can still tuck cleanly into free columns left of a multi-day bar.
+  const laneMasks: number[] = [];
+  const bars: PositionedSpanningBar<T>[] = [];
+
+  for (const c of candidates) {
+    const mask = ((1 << c.spanCols) - 1) << c.startCol;
+    let lane = laneMasks.findIndex((occupied) => (occupied & mask) === 0);
+    if (lane === -1) {
+      lane = laneMasks.length;
+      laneMasks.push(mask);
+    } else {
+      laneMasks[lane] = laneMasks[lane]! | mask;
+    }
+
+    bars.push({
+      item: c.item,
+      startCol: c.startCol,
+      spanCols: c.spanCols,
+      lane,
+      continuesFromPrev: c.continuesFromPrev,
+      continuesToNext: c.continuesToNext,
+    });
+  }
+
+  return { bars, laneCount: laneMasks.length };
+}
+
 export function sliceIntervalToDayMinutes(
   startIso: string,
   endIso: string,
@@ -542,9 +754,18 @@ export function packOverlappingBlocks<T>(
   return result;
 }
 
+export function formatTimeOnly(iso: string, timeZone: string): string {
+  return getTimeRangeFormatter(timeZone).format(new Date(iso));
+}
+
 export function formatTimeRange(startIso: string, endIso: string, timeZone: string): string {
   const fmt = getTimeRangeFormatter(timeZone);
   return `${fmt.format(new Date(startIso))} – ${fmt.format(new Date(endIso))}`;
+}
+
+function formatDateKeyShort(dateKey: string): string {
+  const { year, month, day } = parseDateKey(dateKey);
+  return getDayDateFormatter('UTC').format(new Date(Date.UTC(year, month - 1, day, 12, 0, 0)));
 }
 
 export function formatDateTimeRange(
@@ -553,12 +774,25 @@ export function formatDateTimeRange(
   isAllDay: boolean,
   timeZone: string,
 ): string {
-  const startDate = new Date(startIso);
-  const dayStr = getDayDateFormatter(timeZone).format(startDate);
-  if (isAllDay) {
-    return `${dayStr} · All day`;
+  const span = getEventDateSpan(startIso, endIso, timeZone);
+  if (!span || !span.spansMultipleDays) {
+    const startDate = new Date(startIso);
+    const dayStr = getDayDateFormatter(timeZone).format(startDate);
+    if (isAllDay) {
+      return `${dayStr} · All day`;
+    }
+    return `${dayStr} · ${formatTimeRange(startIso, endIso, timeZone)}`;
   }
-  return `${dayStr} · ${formatTimeRange(startIso, endIso, timeZone)}`;
+
+  const startDayStr = formatDateKeyShort(span.startDateKey);
+  const endDayStr = formatDateKeyShort(span.endDateKey);
+  if (isAllDay) {
+    return `${startDayStr} – ${endDayStr} · All day`;
+  }
+
+  const startTimeStr = formatTimeOnly(startIso, timeZone);
+  const endTimeStr = span.endMinutes === 1440 ? '24:00' : formatTimeOnly(endIso, timeZone);
+  return `${startDayStr}, ${startTimeStr} – ${endDayStr}, ${endTimeStr}`;
 }
 
 export function formatExclusionReason(reason: CalendarEventExclusionReason): string {

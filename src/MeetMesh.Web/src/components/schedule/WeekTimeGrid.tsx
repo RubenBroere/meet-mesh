@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
 import type {
   DailyWorkingWindow,
   ScheduleCalendarEventDto,
@@ -8,15 +9,23 @@ import type {
 import type { SelectedScheduleItem } from './ScheduleItemModal';
 import {
   type CalendarDayInfo,
-  doesAllDayOverlapDate,
+  type EventDateSpan,
+  formatDateTimeRange,
+  formatTimeOnly,
   formatTimeRange,
   getCalendarAccent,
   getEarliestWorkingHour,
+  getEventDateSpan,
   getGroupDotColor,
+  getTimedEventDaySlice,
   getWorkingRangesForDay,
   getZonedParts,
+  isBannerSpan,
+  layoutSpanningBars,
   packOverlappingBlocks,
   sliceIntervalToDayMinutes,
+  type SpanningBarInput,
+  type TimedEventSegmentKind,
 } from './scheduleUtils';
 
 const HOUR_HEIGHT_PX = 52;
@@ -27,6 +36,15 @@ interface PollOverlayEntry {
   poll: SchedulePollOverlayDto;
   slot: SchedulePollSlotDto;
 }
+
+interface TimedEventEntry {
+  event: ScheduleCalendarEventDto;
+  kind: TimedEventSegmentKind;
+}
+
+type BannerItem =
+  | { kind: 'event'; event: ScheduleCalendarEventDto; span: EventDateSpan }
+  | { kind: 'pollSlot'; poll: SchedulePollOverlayDto; slot: SchedulePollSlotDto; keySuffix: string };
 
 interface Props {
   days: CalendarDayInfo[];
@@ -54,6 +72,7 @@ export function WeekTimeGrid({
   const scrollRef = useRef<HTMLDivElement>(null);
   const hasScrolledRef = useRef(false);
   const lastScrolledHighlightRef = useRef<string | null>(null);
+  const [hoveredEventId, setHoveredEventId] = useState<string | null>(null);
 
   const earliestWorkingHour = useMemo(
     () => getEarliestWorkingHour(workingWindows),
@@ -108,6 +127,43 @@ export function WeekTimeGrid({
     [events, showIgnoredEvents],
   );
 
+  const bannerLayout = useMemo(() => {
+    const inputs: SpanningBarInput<BannerItem>[] = [];
+
+    for (const ev of visibleEvents) {
+      const span = getEventDateSpan(ev.start, ev.end, timeZone);
+      if (!span || !isBannerSpan(ev.isAllDay, span)) continue;
+      inputs.push({
+        item: { kind: 'event', event: ev, span },
+        startDateKey: span.startDateKey,
+        endDateKey: span.endDateKey,
+        sortPriority: span.spansMultipleDays ? 0 : 1,
+      });
+    }
+
+    for (const poll of polls) {
+      poll.slots.forEach((slot, idx) => {
+        if (!slot.isAllDay) return;
+        if (!showUnavailablePollSlots && slot.submittedVote === 'Unavailable') return;
+        const span = getEventDateSpan(slot.start, slot.end, timeZone);
+        if (!span) return;
+        inputs.push({
+          item: {
+            kind: 'pollSlot',
+            poll,
+            slot,
+            keySuffix: `${poll.pollId}-${slot.start}-${idx}`,
+          },
+          startDateKey: span.startDateKey,
+          endDateKey: span.endDateKey,
+          sortPriority: span.spansMultipleDays ? 0 : 2,
+        });
+      });
+    }
+
+    return layoutSpanningBars(days, inputs);
+  }, [days, timeZone, visibleEvents, polls, showUnavailablePollSlots]);
+
   const dayColumns = useMemo(() => {
     return days.map((day) => {
       const workingRanges = getWorkingRangesForDay(
@@ -116,36 +172,25 @@ export function WeekTimeGrid({
         workingWindows,
       );
 
-      const allDayEvents: ScheduleCalendarEventDto[] = [];
-      const timedEventRaw: Array<{ item: ScheduleCalendarEventDto; startMin: number; endMin: number }> =
-        [];
+      const timedEventRaw: Array<{ item: TimedEventEntry; startMin: number; endMin: number }> = [];
 
       for (const ev of visibleEvents) {
-        if (ev.isAllDay) {
-          if (doesAllDayOverlapDate(ev.start, ev.end, day.dateKey, timeZone)) {
-            allDayEvents.push(ev);
-          }
-          continue;
-        }
-        const slice = sliceIntervalToDayMinutes(ev.start, ev.end, day.dateKey, timeZone);
+        const slice = getTimedEventDaySlice(ev.start, ev.end, ev.isAllDay, day.dateKey, timeZone);
         if (slice) {
-          timedEventRaw.push({ item: ev, startMin: slice.startMin, endMin: slice.endMin });
+          timedEventRaw.push({
+            item: { event: ev, kind: slice.kind },
+            startMin: slice.startMin,
+            endMin: slice.endMin,
+          });
         }
       }
 
-      const allDayPollSlots: PollOverlayEntry[] = [];
       const timedPollRaw: Array<{ item: PollOverlayEntry; startMin: number; endMin: number }> = [];
 
       for (const poll of polls) {
         for (const slot of poll.slots) {
+          if (slot.isAllDay) continue;
           if (!showUnavailablePollSlots && slot.submittedVote === 'Unavailable') {
-            continue;
-          }
-
-          if (slot.isAllDay) {
-            if (doesAllDayOverlapDate(slot.start, slot.end, day.dateKey, timeZone)) {
-              allDayPollSlots.push({ poll, slot });
-            }
             continue;
           }
 
@@ -163,17 +208,13 @@ export function WeekTimeGrid({
       return {
         day,
         workingRanges,
-        allDayEvents,
-        allDayPollSlots,
         timedEvents: packOverlappingBlocks(timedEventRaw),
         timedPollSlots: packOverlappingBlocks(timedPollRaw),
       };
     });
   }, [days, timeZone, workingWindows, visibleEvents, polls, showUnavailablePollSlots]);
 
-  const hasAnyAllDay = dayColumns.some(
-    (col) => col.allDayEvents.length > 0 || col.allDayPollSlots.length > 0,
-  );
+  const hasAnyAllDay = bannerLayout.bars.length > 0;
 
   const nowParts = getZonedParts(new Date(), timeZone);
   const nowMinutes = nowParts.hour * 60 + nowParts.minute;
@@ -210,38 +251,115 @@ export function WeekTimeGrid({
             ))}
           </div>
 
-          {/* All-day & Whole-day Poll Strip */}
+          {/* All-day, Multi-day & Whole-day Poll Strip */}
           {hasAnyAllDay && (
             <div className="grid grid-cols-[56px_repeat(7,minmax(0,1fr))] border-b border-slate-800 bg-slate-950/60">
               <div className="flex items-start justify-end border-r border-slate-800/80 px-2 py-1.5 text-[10px] font-medium text-slate-500">
                 All day
               </div>
-              {dayColumns.map((col) => (
+              <div className="relative col-span-7 max-h-36 overflow-y-auto">
+                {/* Background vertical day dividers */}
                 <div
-                  key={col.day.dateKey}
-                  className="space-y-1 border-r border-slate-800/70 p-1 last:border-r-0"
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 grid grid-cols-7"
                 >
-                  {col.allDayEvents.map((ev) => {
-                    const accent = getCalendarAccent(ev.calendarKey);
-                    const ignored = !ev.countsAsBusy;
-                    return (
-                      <button
-                        key={ev.id}
-                        type="button"
-                        onClick={() => onSelectItem({ kind: 'event', event: ev })}
-                        className={`block w-full truncate rounded border-l-2 px-1.5 py-0.5 text-left text-[11px] font-medium transition ${
-                          ignored
-                            ? 'border-dashed border-slate-600 bg-slate-900/60 text-slate-500 line-through opacity-65 hover:opacity-90'
-                            : `${accent.border} bg-slate-800/95 text-slate-100 hover:bg-slate-700`
-                        }`}
-                        title={`${ev.title} (${ev.calendarName})`}
-                      >
-                        {ev.title}
-                      </button>
-                    );
-                  })}
+                  {days.map((day) => (
+                    <div
+                      key={day.dateKey}
+                      className={`border-r border-slate-800/70 last:border-r-0 ${
+                        day.isToday ? 'bg-indigo-500/5' : ''
+                      }`}
+                    />
+                  ))}
+                </div>
 
-                  {col.allDayPollSlots.map(({ poll, slot }, idx) => {
+                {/* Connected spanning bars */}
+                <div
+                  data-testid="week-all-day-grid"
+                  className="relative grid grid-cols-7 gap-y-1 py-1"
+                >
+                  {bannerLayout.bars.map((bar) => {
+                    const gridStyle = {
+                      gridColumn: `${bar.startCol + 1} / span ${bar.spanCols}`,
+                      gridRow: bar.lane + 1,
+                    };
+                    const leftEdgeClasses = bar.continuesFromPrev
+                      ? 'ml-0 rounded-l-none'
+                      : 'ml-1 rounded-l';
+                    const rightEdgeClasses = bar.continuesToNext
+                      ? 'mr-0 rounded-r-none'
+                      : 'mr-1 rounded-r';
+
+                    if (bar.item.kind === 'event') {
+                      const { event: ev, span } = bar.item;
+                      const accent = getCalendarAccent(ev.calendarKey);
+                      const ignored = !ev.countsAsBusy;
+                      const isHovered = hoveredEventId === ev.id;
+                      const isTimedMultiDay = !ev.isAllDay;
+                      const showStartTime =
+                        isTimedMultiDay && !bar.continuesFromPrev && span.startMinutes > 0;
+                      const showEndTime =
+                        isTimedMultiDay && !bar.continuesToNext && span.endMinutes < 1440;
+                      const leftAccentClass = bar.continuesFromPrev
+                        ? 'border-l-0'
+                        : ignored
+                          ? 'border-l-2 border-dashed'
+                          : `border-l-2 ${accent.border}`;
+
+                      return (
+                        <button
+                          key={`banner-ev-${ev.id}`}
+                          type="button"
+                          style={gridStyle}
+                          data-span-cols={bar.spanCols}
+                          onClick={() => onSelectItem({ kind: 'event', event: ev })}
+                          onMouseEnter={() => setHoveredEventId(ev.id)}
+                          onMouseLeave={() =>
+                            setHoveredEventId((cur) => (cur === ev.id ? null : cur))
+                          }
+                          className={`flex min-w-0 items-center justify-between gap-1.5 border border-slate-700/60 px-1.5 py-0.5 text-left text-[11px] font-medium transition ${leftEdgeClasses} ${rightEdgeClasses} ${leftAccentClass} ${
+                            bar.continuesToNext ? 'border-r-0' : ''
+                          } ${
+                            ignored
+                              ? 'border-dashed border-slate-600 bg-slate-900/60 text-slate-500 line-through opacity-65 hover:opacity-90'
+                              : isHovered
+                                ? 'bg-slate-700 text-white ring-1 ring-white/40'
+                                : 'bg-slate-800/95 text-slate-100 hover:bg-slate-700'
+                          }`}
+                          title={`${ev.title} · ${ev.calendarName} · ${formatDateTimeRange(ev.start, ev.end, ev.isAllDay, timeZone)}`}
+                        >
+                          <span className="flex min-w-0 flex-1 items-center gap-1">
+                            {bar.continuesFromPrev && (
+                              <ChevronLeft
+                                className="h-3 w-3 shrink-0 opacity-65"
+                                aria-hidden="true"
+                              />
+                            )}
+                            {showStartTime && (
+                              <span className="shrink-0 text-[10px] font-normal tabular-nums opacity-75">
+                                {formatTimeOnly(ev.start, timeZone)}
+                              </span>
+                            )}
+                            <span className="truncate">{ev.title}</span>
+                          </span>
+                          {showEndTime && (bar.spanCols >= 2 || !showStartTime) && (
+                            <span className="shrink-0 text-[10px] font-normal tabular-nums opacity-75">
+                              {bar.spanCols >= 2
+                                ? `Ends ${formatTimeOnly(ev.end, timeZone)}`
+                                : `→ ${formatTimeOnly(ev.end, timeZone)}`}
+                            </span>
+                          )}
+                          {bar.continuesToNext && (
+                            <ChevronRight
+                              className="h-3 w-3 shrink-0 opacity-65"
+                              aria-hidden="true"
+                            />
+                          )}
+                        </button>
+                      );
+                    }
+
+                    const { poll, slot, keySuffix } = bar.item;
                     const voteClasses =
                       slot.submittedVote === 'Available'
                         ? 'border-emerald-400/60 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25'
@@ -249,26 +367,38 @@ export function WeekTimeGrid({
                           ? 'border-amber-400/60 border-dashed bg-amber-500/15 text-amber-200 hover:bg-amber-500/25'
                           : 'border-rose-400/40 border-dotted bg-slate-800/60 text-slate-400 hover:bg-slate-800';
                     const isHighlighted = highlightedPollId === poll.pollId;
+
                     return (
                       <button
-                        key={`${poll.pollId}-${slot.start}-${idx}`}
+                        key={`banner-poll-${keySuffix}`}
                         type="button"
+                        style={gridStyle}
+                        data-span-cols={bar.spanCols}
                         onClick={() => onSelectItem({ kind: 'pollSlot', poll, slot })}
-                        className={`flex w-full items-center gap-1 truncate rounded border px-1.5 py-0.5 text-left text-[11px] font-medium transition ${voteClasses} ${
+                        className={`flex min-w-0 items-center gap-1 border px-1.5 py-0.5 text-left text-[11px] font-medium transition ${leftEdgeClasses} ${rightEdgeClasses} ${voteClasses} ${
                           isHighlighted ? 'ring-1 ring-white/80' : ''
                         }`}
                         title={`${poll.title} · ${slot.submittedVote}`}
                       >
+                        {bar.continuesFromPrev && (
+                          <ChevronLeft className="h-3 w-3 shrink-0 opacity-65" aria-hidden="true" />
+                        )}
                         <span
                           className={`h-1.5 w-1.5 shrink-0 rounded-full ${getGroupDotColor(poll.pollGroupId)}`}
                           aria-hidden="true"
                         />
                         <span className="truncate">{poll.title}</span>
+                        {bar.continuesToNext && (
+                          <ChevronRight
+                            className="ml-auto h-3 w-3 shrink-0 opacity-65"
+                            aria-hidden="true"
+                          />
+                        )}
                       </button>
                     );
                   })}
                 </div>
-              ))}
+              </div>
             </div>
           )}
 
@@ -387,45 +517,78 @@ export function WeekTimeGrid({
 
                     {/* Layer 2: Synced Calendar Events */}
                     {col.timedEvents.map((block) => {
-                      const ev = block.item;
+                      const { event: ev, kind } = block.item;
                       const accent = getCalendarAccent(ev.calendarKey);
                       const ignored = !ev.countsAsBusy;
+                      const isHovered = hoveredEventId === ev.id;
+                      const isStartContinuation =
+                        kind === 'multiDayStart' || kind === 'overnightStart';
+                      const isEndContinuation = kind === 'multiDayEnd' || kind === 'overnightEnd';
                       const topPx = (block.startMin / 60) * HOUR_HEIGHT_PX;
                       const heightPx = Math.max(
                         20,
                         ((block.endMin - block.startMin) / 60) * HOUR_HEIGHT_PX,
                       );
+                      const adjustedTopPx = isEndContinuation ? topPx : topPx + 1;
+                      const adjustedHeightPx =
+                        isStartContinuation || isEndContinuation ? heightPx - 1 : heightPx - 2;
                       // Leave a slim right edge when polls exist on the same day so underlying poll overlays stay visible & clickable
                       const rightReservePx = hasPollsOnDay ? 12 : 4;
                       const widthPct = 100 / block.totalColumns;
                       const leftPct = block.column * widthPct;
 
+                      const edgeShapeClasses = isStartContinuation
+                        ? 'rounded-t-md rounded-b-none border-b-0'
+                        : isEndContinuation
+                          ? 'rounded-b-md rounded-t-none border-t-0'
+                          : 'rounded-md';
+
+                      const timeLabel =
+                        kind === 'multiDayStart'
+                          ? `Starts ${formatTimeOnly(ev.start, timeZone)} →`
+                          : kind === 'multiDayEnd'
+                            ? `→ Ends ${formatTimeOnly(ev.end, timeZone)}`
+                            : kind === 'overnightStart'
+                              ? `${formatTimeOnly(ev.start, timeZone)} →`
+                              : kind === 'overnightEnd'
+                                ? `→ ${formatTimeOnly(ev.end, timeZone)}`
+                                : formatTimeRange(ev.start, ev.end, timeZone);
+
                       return (
                         <button
-                          key={ev.id}
+                          key={`timed-ev-${ev.id}-${col.day.dateKey}`}
                           type="button"
+                          data-segment-kind={kind}
                           onClick={() => onSelectItem({ kind: 'event', event: ev })}
+                          onMouseEnter={() => setHoveredEventId(ev.id)}
+                          onMouseLeave={() =>
+                            setHoveredEventId((cur) => (cur === ev.id ? null : cur))
+                          }
                           style={{
-                            top: `${topPx + 1}px`,
-                            height: `${heightPx - 2}px`,
+                            top: `${adjustedTopPx}px`,
+                            height: `${adjustedHeightPx}px`,
                             left: `calc(${leftPct}% + 3px)`,
                             width: `calc(${widthPct}% - ${block.column === block.totalColumns - 1 ? rightReservePx + 3 : 5}px)`,
                           }}
-                          title={`${ev.title} · ${ev.calendarName} · ${formatTimeRange(ev.start, ev.end, timeZone)}`}
-                          className={`absolute z-20 overflow-hidden rounded-md border-l-[3px] px-1.5 py-0.5 text-left shadow-sm transition ${
+                          title={`${ev.title} · ${ev.calendarName} · ${formatDateTimeRange(ev.start, ev.end, ev.isAllDay, timeZone)}`}
+                          className={`absolute z-20 flex flex-col justify-start overflow-clip border-l-[3px] px-1.5 py-0.5 text-left shadow-sm transition ${edgeShapeClasses} ${
                             ignored
                               ? 'border border-dashed border-slate-600/80 bg-slate-900/75 text-slate-400 line-through opacity-55 hover:opacity-90'
-                              : `${accent.border} border border-slate-700/80 bg-slate-800/95 text-slate-100 hover:bg-slate-700/95`
+                              : isHovered
+                                ? `${accent.border} border border-slate-500 bg-slate-700/95 text-white ring-1 ring-white/40`
+                                : `${accent.border} border border-slate-700/80 bg-slate-800/95 text-slate-100 hover:bg-slate-700/95`
                           }`}
                         >
-                          <div className="truncate text-[11px] leading-tight font-medium">
-                            {ev.title}
-                          </div>
-                          {heightPx >= 36 && (
-                            <div className="truncate text-[10px] leading-tight text-slate-400">
-                              {formatTimeRange(ev.start, ev.end, timeZone)}
+                          <div className="sticky top-1 w-full min-w-0">
+                            <div className="truncate text-[11px] leading-tight font-medium">
+                              {ev.title}
                             </div>
-                          )}
+                            {heightPx >= 36 && (
+                              <div className="truncate text-[10px] leading-tight text-slate-400 tabular-nums">
+                                {timeLabel}
+                              </div>
+                            )}
+                          </div>
                         </button>
                       );
                     })}

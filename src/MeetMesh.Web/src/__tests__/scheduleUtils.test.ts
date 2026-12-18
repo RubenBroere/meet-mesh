@@ -3,8 +3,13 @@ import {
   buildMonthDays,
   buildWeekDays,
   formatCompactDateRange,
+  formatDateTimeRange,
   getDateKeyForInstant,
+  getEventDateSpan,
+  getTimedEventDaySlice,
   getWorkingRangesForDay,
+  isBannerSpan,
+  layoutSpanningBars,
   packOverlappingBlocks,
   sliceIntervalToDayMinutes,
 } from '../components/schedule/scheduleUtils';
@@ -106,5 +111,154 @@ describe('scheduleUtils', () => {
       formatCompactDateRange('2026-12-29T09:00:00Z', '2027-01-02T17:00:00Z', 'UTC'),
     ).toBe('Dec 29 – Jan 2');
     expect(formatCompactDateRange(null, null, 'UTC')).toBeNull();
+  });
+
+  it('computes inclusive date spans across all-day, multi-day timed, and timezone boundaries', () => {
+    const singleAllDay = getEventDateSpan('2026-12-14T00:00:00Z', '2026-12-15T00:00:00Z', 'UTC');
+    expect(singleAllDay).toMatchObject({
+      startDateKey: '2026-12-14',
+      endDateKey: '2026-12-14',
+      startMinutes: 0,
+      endMinutes: 1440,
+      spansMultipleDays: false,
+    });
+
+    const multiAllDay = getEventDateSpan('2026-12-28T00:00:00Z', '2027-01-04T00:00:00Z', 'UTC');
+    expect(multiAllDay).toMatchObject({
+      startDateKey: '2026-12-28',
+      endDateKey: '2027-01-03',
+      startMinutes: 0,
+      endMinutes: 1440,
+      spansMultipleDays: true,
+    });
+
+    const zonedMultiTimed = getEventDateSpan(
+      '2026-12-14T23:30:00Z',
+      '2026-12-16T08:00:00Z',
+      'Europe/Amsterdam',
+    );
+    expect(zonedMultiTimed).toMatchObject({
+      startDateKey: '2026-12-15',
+      endDateKey: '2026-12-16',
+      startMinutes: 30,
+      endMinutes: 540,
+      spansMultipleDays: true,
+    });
+  });
+
+  it('classifies >=24h timed events as banners with partial start/end timed slices while hiding middle full days', () => {
+    const start = '2026-12-14T15:00:00Z';
+    const end = '2026-12-17T09:00:00Z';
+    const span = getEventDateSpan(start, end, 'UTC')!;
+    expect(isBannerSpan(false, span)).toBe(true);
+
+    // Start day: 15:00 - 24:00
+    expect(getTimedEventDaySlice(start, end, false, '2026-12-14', 'UTC')).toEqual({
+      startMin: 900,
+      endMin: 1440,
+      kind: 'multiDayStart',
+    });
+    // Middle full days omitted from the 24h grid
+    expect(getTimedEventDaySlice(start, end, false, '2026-12-15', 'UTC')).toBeNull();
+    expect(getTimedEventDaySlice(start, end, false, '2026-12-16', 'UTC')).toBeNull();
+    // End day: 00:00 - 09:00
+    expect(getTimedEventDaySlice(start, end, false, '2026-12-17', 'UTC')).toEqual({
+      startMin: 0,
+      endMin: 540,
+      kind: 'multiDayEnd',
+    });
+
+    // All-day events never emit timed slices
+    expect(
+      getTimedEventDaySlice('2026-12-14T00:00:00Z', '2026-12-17T00:00:00Z', true, '2026-12-14', 'UTC'),
+    ).toBeNull();
+
+    // Midnight-aligned start day omits full start day but keeps partial end day
+    expect(
+      getTimedEventDaySlice('2026-12-14T00:00:00Z', '2026-12-16T09:00:00Z', false, '2026-12-14', 'UTC'),
+    ).toBeNull();
+    expect(
+      getTimedEventDaySlice('2026-12-14T00:00:00Z', '2026-12-16T09:00:00Z', false, '2026-12-16', 'UTC'),
+    ).toEqual({
+      startMin: 0,
+      endMin: 540,
+      kind: 'multiDayEnd',
+    });
+  });
+
+  it('keeps short overnight (<24h) timed events out of the banner and slices them as overnight continuations', () => {
+    const start = '2026-12-14T22:00:00Z';
+    const end = '2026-12-15T02:00:00Z';
+    const span = getEventDateSpan(start, end, 'UTC')!;
+    expect(isBannerSpan(false, span)).toBe(false);
+
+    expect(getTimedEventDaySlice(start, end, false, '2026-12-14', 'UTC')).toEqual({
+      startMin: 1320,
+      endMin: 1440,
+      kind: 'overnightStart',
+    });
+    expect(getTimedEventDaySlice(start, end, false, '2026-12-15', 'UTC')).toEqual({
+      startMin: 0,
+      endMin: 120,
+      kind: 'overnightEnd',
+    });
+  });
+
+  it('lays out spanning bars across a week with boundary clamping and compact bitmask lane packing', () => {
+    const week = buildWeekDays('2026-12-16', '2026-12-16'); // Mon Dec 14 .. Sun Dec 20
+    const layout = layoutSpanningBars(week, [
+      { item: 'mon-single', startDateKey: '2026-12-14', endDateKey: '2026-12-14', sortPriority: 1 },
+      { item: 'mid-week', startDateKey: '2026-12-15', endDateKey: '2026-12-18', sortPriority: 0 },
+      { item: 'cross-both', startDateKey: '2026-12-10', endDateKey: '2026-12-25', sortPriority: 0 },
+      { item: 'weekend', startDateKey: '2026-12-19', endDateKey: '2026-12-20', sortPriority: 0 },
+    ]);
+
+    const crossBoth = layout.bars.find((b) => b.item === 'cross-both')!;
+    const midWeek = layout.bars.find((b) => b.item === 'mid-week')!;
+    const weekend = layout.bars.find((b) => b.item === 'weekend')!;
+    const monSingle = layout.bars.find((b) => b.item === 'mon-single')!;
+
+    expect(crossBoth).toMatchObject({
+      startCol: 0,
+      spanCols: 7,
+      lane: 0,
+      continuesFromPrev: true,
+      continuesToNext: true,
+    });
+    expect(midWeek).toMatchObject({
+      startCol: 1,
+      spanCols: 4,
+      lane: 1,
+      continuesFromPrev: false,
+      continuesToNext: false,
+    });
+    // Weekend (cols 5..6) and Mon single (col 0) both fit on lane 1 alongside mid-week (cols 1..4)!
+    expect(weekend).toMatchObject({ startCol: 5, spanCols: 2, lane: 1 });
+    expect(monSingle).toMatchObject({ startCol: 0, spanCols: 1, lane: 1 });
+    expect(layout.laneCount).toBe(2);
+  });
+
+  it('formats multi-day event date/time ranges with both start and end dates', () => {
+    const allDayMulti = formatDateTimeRange(
+      '2026-12-28T00:00:00Z',
+      '2027-01-04T00:00:00Z',
+      true,
+      'UTC',
+    );
+    expect(allDayMulti).toContain('–');
+    expect(allDayMulti).toContain('All day');
+    expect(allDayMulti).toContain('28');
+    expect(allDayMulti).toContain('3');
+
+    const timedMulti = formatDateTimeRange(
+      '2026-12-10T15:00:00Z',
+      '2026-12-17T09:00:00Z',
+      false,
+      'UTC',
+    );
+    expect(timedMulti).toContain('15:00');
+    expect(timedMulti).toContain('09:00');
+    expect(timedMulti).toContain('10');
+    expect(timedMulti).toContain('17');
   });
 });
