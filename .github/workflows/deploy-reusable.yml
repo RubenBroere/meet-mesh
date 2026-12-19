@@ -1,24 +1,24 @@
-name: Deploy (Reusable)
+name: Deploy (reusable)
 
 on:
   workflow_call:
     inputs:
       image_tag:
-        description: GHCR image tag to deploy (e.g. 1.0.0 or sha-d7d67d4)
+        description: Image tag
         required: true
         type: string
       expected_version:
-        description: Optional SemVer version to assert against /health JSON
+        description: Expected /health version
         required: false
         default: ""
         type: string
       environment:
-        description: Target GitHub Environment
+        description: Target environment
         required: false
         default: production
         type: string
       reason:
-        description: Audit reason recorded in the deployment summary
+        description: Deploy reason
         required: false
         default: ""
         type: string
@@ -29,16 +29,16 @@ permissions:
 
 jobs:
   deploy:
-    name: Deploy to ${{ inputs.environment }}
+    name: ${{ inputs.environment }}
     runs-on: ubuntu-latest
     environment: ${{ inputs.environment }}
     concurrency:
       group: deploy-${{ inputs.environment }}
       cancel-in-progress: false
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - name: Validate inputs & environment secrets
+      - name: Validate config
         id: config
         env:
           RAW_TAG: ${{ inputs.image_tag }}
@@ -49,6 +49,8 @@ jobs:
           SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
           SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
           DEPLOY_PATH: ${{ secrets.DEPLOY_PATH }}
+          CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
         run: |
           set -Eeuo pipefail
 
@@ -91,6 +93,15 @@ jobs:
             exit 1
           fi
 
+          use_cf_ssh="false"
+          if [[ -n "${CF_ACCESS_CLIENT_ID:-}" || -n "${CF_ACCESS_CLIENT_SECRET:-}" ]]; then
+            if [[ -z "${CF_ACCESS_CLIENT_ID:-}" || -z "${CF_ACCESS_CLIENT_SECRET:-}" ]]; then
+              echo "::error::Both CF_ACCESS_CLIENT_ID and CF_ACCESS_CLIENT_SECRET must be set to use Cloudflare Tunnel SSH."
+              exit 1
+            fi
+            use_cf_ssh="true"
+          fi
+
           image_name="$(printf 'ghcr.io/%s' "${GITHUB_REPOSITORY}" | tr '[:upper:]' '[:lower:]')"
 
           {
@@ -98,9 +109,10 @@ jobs:
             echo "image_tag=${tag}"
             echo "expected_version=${expected_version}"
             echo "ssh_port=${port}"
+            echo "use_cf_ssh=${use_cf_ssh}"
           } >> "${GITHUB_OUTPUT}"
 
-      - name: Log in to GHCR & verify target image exists
+      - name: Verify image
         id: verify_image
         env:
           GHCR_USER: ${{ secrets.GHCR_USERNAME || github.actor }}
@@ -114,7 +126,7 @@ jobs:
           digest="$(printf '%s\n' "${manifest}" | awk '/^Digest:/ {print $2; exit}')"
           echo "digest=${digest}" >> "${GITHUB_OUTPUT}"
 
-      - name: Configure SSH client
+      - name: Setup SSH
         id: ssh
         env:
           SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
@@ -131,12 +143,25 @@ jobs:
 
           echo "dir=${ssh_dir}" >> "${GITHUB_OUTPUT}"
 
-      - name: Sync deployment files & execute remote deployment
+      - name: Setup cloudflared
+        if: steps.config.outputs.use_cf_ssh == 'true'
+        run: |
+          set -Eeuo pipefail
+          curl -fsSL https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64 \
+            -o "${RUNNER_TEMP}/cloudflared"
+          sudo install -m 0755 "${RUNNER_TEMP}/cloudflared" /usr/local/bin/cloudflared
+          rm -f "${RUNNER_TEMP}/cloudflared"
+          cloudflared --version
+
+      - name: Deploy
         env:
           SSH_DIR: ${{ steps.ssh.outputs.dir }}
           SSH_HOST: ${{ secrets.SSH_HOST }}
           SSH_USER: ${{ secrets.SSH_USER }}
           SSH_PORT: ${{ steps.config.outputs.ssh_port }}
+          USE_CF_SSH: ${{ steps.config.outputs.use_cf_ssh }}
+          CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
           DEPLOY_PATH: ${{ secrets.DEPLOY_PATH }}
           IMAGE_NAME: ${{ steps.config.outputs.image_name }}
           IMAGE_TAG: ${{ steps.config.outputs.image_tag }}
@@ -155,6 +180,12 @@ jobs:
             -o UserKnownHostsFile="${SSH_DIR}/known_hosts"
           )
 
+          if [[ "${USE_CF_SSH}" == "true" ]]; then
+            SSH_OPTS+=(
+              -o 'ProxyCommand=cloudflared access ssh --hostname %h --service-token-id "$CF_ACCESS_CLIENT_ID" --service-token-secret "$CF_ACCESS_CLIENT_SECRET"'
+            )
+          fi
+
           echo "Syncing docker-compose.prod.yml and deploy scripts to ${DEPLOY_PATH}..."
           tar -czf - docker-compose.prod.yml deploy/backup-db.sh deploy/deploy.sh deploy/rollback.sh \
             | ssh "${SSH_OPTS[@]}" "${SSH_USER}@${SSH_HOST}" \
@@ -169,7 +200,7 @@ jobs:
           printf '%s\n' "${GHCR_TOKEN}" \
             | ssh "${SSH_OPTS[@]}" "${SSH_USER}@${SSH_HOST}" "${REMOTE_CMD}"
 
-      - name: Clean up SSH key & GHCR session
+      - name: Cleanup
         if: always()
         env:
           SSH_DIR: ${{ steps.ssh.outputs.dir }}
@@ -179,7 +210,7 @@ jobs:
           fi
           docker logout ghcr.io >/dev/null 2>&1 || true
 
-      - name: Write deployment summary
+      - name: Summary
         if: always()
         env:
           ENV_NAME: ${{ inputs.environment }}
@@ -189,18 +220,18 @@ jobs:
           STATUS: ${{ job.status }}
         run: |
           {
-            echo "## MeetMesh Deployment Summary"
+            echo "## Deployment"
             echo ""
             echo "| Field | Value |"
             echo "| --- | --- |"
-            echo "| **Status** | \`${STATUS}\` |"
-            echo "| **Environment** | \`${ENV_NAME}\` |"
-            echo "| **Image** | \`${IMAGE_REF}\` |"
+            echo "| Status | \`${STATUS}\` |"
+            echo "| Environment | \`${ENV_NAME}\` |"
+            echo "| Image | \`${IMAGE_REF}\` |"
             if [[ -n "${DIGEST}" ]]; then
-              echo "| **Digest** | \`${DIGEST}\` |"
+              echo "| Digest | \`${DIGEST}\` |"
             fi
-            echo "| **Actor** | @${GITHUB_ACTOR} |"
+            echo "| Actor | @${GITHUB_ACTOR} |"
             if [[ -n "${REASON}" ]]; then
-              echo "| **Reason** | ${REASON} |"
+              echo "| Reason | ${REASON} |"
             fi
           } >> "${GITHUB_STEP_SUMMARY}"

@@ -97,10 +97,16 @@ MEETMESH_TAG=1.0.0 docker compose -f docker-compose.prod.yml up -d
 ## Hosting Recommendations (Railway, Fly.io, VPS)
 
 ### Reverse Proxy & TLS Termination
-MeetMesh enables ASP.NET Core `ForwardedHeaders` (`X-Forwarded-For`, `X-Forwarded-Proto`, `X-Forwarded-Host`) with `ForwardLimit = 1`, trusting loopback and RFC 1918 private networks (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`) by default (extendable via `MeetMesh__TrustedProxies` / `MeetMesh__TrustedNetworks`). Place MeetMesh behind any TLS-terminating reverse proxy (**Traefik**, **Caddy**, **Nginx**, **Railway**, or **Fly.io**):
+MeetMesh enables ASP.NET Core `ForwardedHeaders` (`X-Forwarded-For`, `X-Forwarded-Proto`, `X-Forwarded-Host`) with `ForwardLimit = 1`, trusting loopback and RFC 1918 private networks (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`) by default (extendable via `MeetMesh__TrustedProxies` / `MeetMesh__TrustedNetworks`). Place MeetMesh behind any TLS-terminating reverse proxy (**Traefik**, **Caddy**, **Nginx**, **Cloudflare Tunnel**, **Railway**, or **Fly.io**):
 - Ensure your proxy forwards `X-Forwarded-Proto: https` and `X-Forwarded-Host`.
 - Set `MeetMesh__PublicBaseUrl=https://<your-domain>` so Google OAuth callbacks, CSRF origin validation, and Google Calendar push webhooks construct the exact public HTTPS URL.
 - MeetMesh sends `Strict-Transport-Security`, `Content-Security-Policy`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy`, and `Permissions-Policy` automatically.
+
+#### Cloudflare Tunnel (`cloudflared`) Notes
+- `docker-compose.prod.yml` binds MeetMesh to `127.0.0.1:8080:8080`. Running your `cloudflared` container with `network_mode: host` lets you point your Cloudflare Tunnel Public Hostname directly to **`http://127.0.0.1:8080`** with no changes to `docker-compose.prod.yml` — even when `cloudflared` runs under a separate Linux user from `deploy` (as long as both users share the standard rootful Docker Engine).
+- Because loopback and RFC 1918 ranges are trusted by default, no extra `MeetMesh__TrustedProxies` configuration is required for `cloudflared`.
+- If you protect the MeetMesh hostname with a **Cloudflare Access** login policy and use Google Calendar push notifications, add a **Bypass** policy for `/api/webhooks/google` so Google's webhook deliveries are not blocked.
+- See [Release, Version Control & CI/CD Runbook](release-and-cicd.md#15-optional-zero-open-port-ssh-via-cloudflare-tunnel--access) for tunneling GitHub Actions SSH deployments over Cloudflare Access Service Tokens.
 
 ### Shared Memory & RAM for Playwright Chromium
 Headless Chromium uses `/dev/shm` heavily and can crash if left at Docker's default 64 MB limit:

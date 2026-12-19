@@ -1,16 +1,16 @@
-name: Deploy / Rollback
+name: Deploy
 
 on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Published GHCR image tag to deploy or roll back to (e.g. 1.0.0 or sha-d7d67d4)"
+        description: "Image tag (e.g. 1.0.0)"
         required: true
         type: string
       reason:
-        description: "Optional audit note (e.g. Rollback from 1.1.0 due to regression)"
+        description: "Reason (optional)"
         required: false
-        default: "Manual deployment"
+        default: ""
         type: string
 
 permissions:
@@ -19,7 +19,7 @@ permissions:
 
 jobs:
   deploy:
-    name: Manual Deploy / Rollback
+    name: Deploy
     uses: ./.github/workflows/deploy-reusable.yml
     secrets: inherit
     with:

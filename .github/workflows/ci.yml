@@ -16,26 +16,26 @@ concurrency:
 
 jobs:
   backend:
-    name: .NET Build, Test & Audit
+    name: Backend
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - name: Setup .NET 10
-        uses: actions/setup-dotnet@v4
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v6
         with:
           dotnet-version: "10.0.x"
 
-      - name: Restore dependencies
+      - name: Restore
         run: dotnet restore MeetMesh.slnx
 
-      - name: Build (Release, warnings as errors)
+      - name: Build
         run: dotnet build MeetMesh.slnx -c Release --no-restore
 
-      - name: Run unit & integration tests
+      - name: Test
         run: dotnet test MeetMesh.slnx -c Release --no-build --verbosity normal
 
-      - name: Check NuGet vulnerabilities
+      - name: Audit NuGet
         run: |
           output=$(dotnet list MeetMesh.slnx package --vulnerable --include-transitive)
           echo "$output"
@@ -45,30 +45,30 @@ jobs:
           fi
 
   frontend:
-    name: Frontend Codegen, Lint, Typecheck, Test & Build
+    name: Frontend
     runs-on: ubuntu-latest
     defaults:
       run:
         working-directory: src/MeetMesh.Web
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - name: Setup .NET 10 (for OpenAPI export)
-        uses: actions/setup-dotnet@v4
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v6
         with:
           dotnet-version: "10.0.x"
 
-      - name: Setup Node.js 24
-        uses: actions/setup-node@v4
+      - name: Setup Node
+        uses: actions/setup-node@v7
         with:
           node-version: "24"
           cache: npm
           cache-dependency-path: src/MeetMesh.Web/package-lock.json
 
-      - name: Install dependencies
+      - name: Install
         run: npm ci
 
-      - name: Generate OpenAPI spec & Orval React Query client
+      - name: Generate API client
         run: npm run generate:api
 
       - name: Lint
@@ -77,27 +77,27 @@ jobs:
       - name: Typecheck
         run: npm run typecheck
 
-      - name: Unit & component tests
+      - name: Test
         run: npm test
 
-      - name: Production build
+      - name: Build
         run: npm run build
 
-      - name: Audit production dependencies
+      - name: Audit npm
         run: npm audit --omit=dev
 
   infra:
-    name: Deployment Scripts & Compose Validation
+    name: Infra
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - name: Check bash syntax & ShellCheck
+      - name: ShellCheck
         run: |
           bash -n deploy/*.sh
           shellcheck deploy/*.sh
 
-      - name: Validate production Docker Compose config
+      - name: Validate compose
         env:
           POSTGRES_PASSWORD: ci-dummy-password
           MeetMesh__PublicBaseUrl: https://meet-mesh.example.com
@@ -106,17 +106,17 @@ jobs:
         run: docker compose -f docker-compose.prod.yml config --quiet
 
   docker:
-    name: Docker Build Validation
+    name: Docker
     runs-on: ubuntu-latest
     needs: [backend, frontend, infra]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
+      - name: Setup Buildx
+        uses: docker/setup-buildx-action@v4
 
-      - name: Build container image (no push)
-        uses: docker/build-push-action@v6
+      - name: Build image
+        uses: docker/build-push-action@v7
         with:
           context: .
           platforms: linux/amd64

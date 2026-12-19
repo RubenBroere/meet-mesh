@@ -16,14 +16,14 @@ changelog:
       labels:
         - bug
         - fix
-    - title: Security & Hardening
+    - title: Security
       labels:
         - security
-    - title: Infrastructure & CI/CD
+    - title: Infrastructure
       labels:
         - ci
         - deployment
         - infrastructure
-    - title: Other Changes
+    - title: Other
       labels:
         - "*"
