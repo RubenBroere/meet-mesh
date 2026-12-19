@@ -1,14 +1,46 @@
 import { QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { App } from '../App';
 import { createQueryClient } from '../api/queryClient';
 import { FailureAlertsBanner } from '../components/FailureAlertsBanner';
+import { LandingPage } from '../components/LandingPage';
 import { LoginView } from '../components/LoginView';
 import { GoogleCalendarsSection } from '../components/calendar/GoogleCalendarsSection';
 import type { CalendarConnectionSummary, SyncedPollDto } from '../types';
 
 describe('Google OAuth production UI & public privacy links', () => {
-  it('renders public app description and /privacy link on LoginView', () => {
+  afterEach(() => {
+    window.history.replaceState(null, '', '/');
+    vi.restoreAllMocks();
+  });
+
+  it('renders public LandingPage with Google Calendar read-only info, /privacy, /terms, /login, and no login form', () => {
+    const onSignIn = vi.fn();
+    render(<LandingPage onSignIn={onSignIn} />);
+
+    expect(
+      screen.getByRole('heading', { name: /keep your scheduling polls automatically in sync/i }),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/https:\/\/www\.googleapis\.com\/auth\/calendar\.readonly/i)).toBeInTheDocument();
+    expect(screen.getByText(/Google API Services User Data Policy/i)).toBeInTheDocument();
+    expect(screen.queryByLabelText('Password')).not.toBeInTheDocument();
+
+    const privacyLinks = screen.getAllByRole('link', { name: /privacy policy/i });
+    expect(privacyLinks.some((el) => el.getAttribute('href') === '/privacy')).toBe(true);
+
+    const termsLinks = screen.getAllByRole('link', { name: /terms of service/i });
+    expect(termsLinks.some((el) => el.getAttribute('href') === '/terms')).toBe(true);
+
+    const signInLinks = screen.getAllByRole('link', { name: /sign in/i });
+    expect(signInLinks.some((el) => el.getAttribute('href') === '/login')).toBe(true);
+
+    expect(signInLinks[0]).toBeDefined();
+    fireEvent.click(signInLinks[0]!);
+    expect(onSignIn).toHaveBeenCalledTimes(1);
+  });
+
+  it('renders public app description and /privacy + /terms links on LoginView', () => {
     const client = createQueryClient();
     render(
       <QueryClientProvider client={client}>
@@ -23,6 +55,98 @@ describe('Google OAuth production UI & public privacy links', () => {
     expect(screen.getByText(/Google Calendar/i)).toBeInTheDocument();
     const privacyLink = screen.getByRole('link', { name: /privacy policy/i });
     expect(privacyLink).toHaveAttribute('href', '/privacy');
+    const termsLink = screen.getByRole('link', { name: /terms of service/i });
+    expect(termsLink).toHaveAttribute('href', '/terms');
+  });
+
+  it('redirects authenticated users visiting /login back to the `/` workspace', async () => {
+    window.history.replaceState(null, '', '/login');
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation((input) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      if (url.includes('/api/auth/me')) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              authenticated: true,
+              user: {
+                id: 'user-1',
+                email: 'ruben@example.com',
+                displayName: 'Ruben',
+                isAdmin: false,
+              },
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          ),
+        );
+      }
+      if (url.includes('/api/calendars/schedule')) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              start: '2026-12-13T00:00:00Z',
+              end: '2026-12-22T00:00:00Z',
+              timeZoneId: 'UTC',
+              bufferBeforeMinutes: 15,
+              bufferAfterMinutes: 15,
+              effectiveWeeklyWindows: [],
+              activePollGroupId: null,
+              activePollGroupName: null,
+              events: [],
+              polls: [],
+              warnings: [],
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          ),
+        );
+      }
+      if (url.includes('/api/calendars')) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              isConnected: false,
+              googleEmail: null,
+              connectedAt: null,
+              calendars: [],
+              subscriptions: [],
+              isGoogleOAuthConfigured: true,
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          ),
+        );
+      }
+      if (url.includes('/api/settings')) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              timeZoneId: 'UTC',
+              bufferBeforeMinutes: 15,
+              bufferAfterMinutes: 15,
+              weeklyWindows: [],
+              failureWebhookUrl: null,
+              updatedAt: '2026-12-19T00:00:00Z',
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          ),
+        );
+      }
+      return Promise.resolve(
+        new Response(JSON.stringify([]), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      );
+    });
+
+    const client = createQueryClient();
+    render(
+      <QueryClientProvider client={client}>
+        <App />
+      </QueryClientProvider>,
+    );
+
+    await waitFor(() => expect(window.location.pathname).toBe('/'));
+    expect(screen.getByRole('tab', { name: 'Calendar' })).toHaveAttribute('aria-selected', 'true');
   });
 
   it('disables Connect Google and shows guidance when Google OAuth is not configured on the server', () => {

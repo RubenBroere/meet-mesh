@@ -1,5 +1,6 @@
 using System.Net.Mail;
 using Hangfire;
+using MeetMesh.Core.Calendar;
 using MeetMesh.Core.Data;
 using MeetMesh.Core.Entities;
 using MeetMesh.Core.Options;
@@ -133,4 +134,47 @@ internal static class EndpointHelpers
 
     public static bool IsUniqueConstraintViolation(DbUpdateException ex) =>
         ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation };
+
+    /// <summary>
+    /// Best-effort stops active Google push watch channels, removes the user record (cascade-deleting
+    /// all associated entities in PostgreSQL), and evicts any in-memory calendar/feed caches.
+    /// </summary>
+    public static async Task DeleteUserAndCleanupAsync(
+        MeetMeshDbContext db,
+        ICalendarProvider calendarProvider,
+        ICalendarScheduleCache scheduleCache,
+        ISubscribedFeedCache feedCache,
+        ILogger logger,
+        User user,
+        CancellationToken ct)
+    {
+        var userId = user.Id;
+        var subscribedIds = await db.SubscribedCalendars
+            .AsNoTracking()
+            .Where(s => s.UserId == userId)
+            .Select(s => s.Id)
+            .ToListAsync(ct);
+
+        try
+        {
+            await calendarProvider.DisconnectAsync(userId, ct);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Best-effort Google Calendar disconnect failed while deleting user {UserId}", userId);
+        }
+
+        db.Users.Remove(user);
+        await db.SaveChangesAsync(ct);
+
+        await scheduleCache.InvalidateUserAsync(userId, ct);
+        if (subscribedIds.Count > 0)
+        {
+            await feedCache.InvalidateManyAsync(subscribedIds, ct);
+        }
+    }
 }

@@ -85,13 +85,15 @@ Google__ClientSecret=<your-production-google-client-secret>
    - **Unverified `In Production` mode** works immediately for self-hosted / invite-only instances (<100 users) with no 7-day token expiry; invited users simply click **Advanced → Go to MeetMesh** once on initial consent.
    - To remove the warning screen via **Google OAuth App Verification**:
      1. **Verify your domain** in [Google Search Console](https://search.google.com/search-console) (DNS TXT record) using the same Google account that owns the GCP project.
-     2. **Configure Branding** in Google Auth Platform:
+     2. **Configure Branding** in Google Auth Platform (keeping the exact same canonical origin as `MeetMesh__PublicBaseUrl`, e.g., `https://meet-mesh.com`):
         - App name: `MeetMesh`
-        - App home page: `https://<your-domain>/` (publicly displays MeetMesh's description and Privacy Policy link without requiring login)
-        - Privacy Policy link: `https://<your-domain>/privacy` (served directly as anonymous HTML by MeetMesh with the required Google API Services User Data Policy / Limited Use disclosure and optional `MeetMesh__SupportEmail`)
+        - App home page: `https://<your-domain>/` (serves a public, crawlable landing page explaining MeetMesh and its read-only Google Calendar usage with no login wall; sign-in lives at `/login`)
+        - Privacy Policy link: `https://<your-domain>/privacy` (served directly as anonymous HTML by MeetMesh with full data collection/retention/GDPR disclosures, the Google API Services User Data Policy / Limited Use statement, and `<!--email_off-->` around `MeetMesh__SupportEmail` so Cloudflare does not obfuscate it)
+        - Terms of Service link (optional): `https://<your-domain>/terms` (served directly as anonymous HTML by MeetMesh)
         - Authorized domain: `<your-root-domain>` (never add `localhost`)
-     3. **Public visibility (Cloudflare Access note):** If your hostname sits behind a Cloudflare Access login policy, ensure `/`, `/privacy`, and `/api/webhooks/google` are publicly reachable (or remove Access login on the app hostname, since MeetMesh enforces its own invite-only authentication).
-     4. **Submit in Verification Center:** Provide a short unlisted YouTube demo video showing MeetMesh login → clicking **Connect Google** → the Google OAuth consent screen displaying your Production `client_id` in the URL bar and the `calendar.readonly` permission → calendar list & availability sync inside MeetMesh.
+     3. **Public visibility (Cloudflare Access note):** If your hostname sits behind a Cloudflare Access login policy, ensure `/`, `/login`, `/privacy`, `/terms`, and `/api/webhooks/google` are publicly reachable (or remove Access login on the app hostname, since MeetMesh enforces its own invite-only authentication).
+     4. **Self-Service Data & Account Controls:** Users can immediately disconnect Google Calendar under **Calendar Sources → Google Calendar → Disconnect** (stopping active push watches and erasing OAuth tokens) or permanently delete their entire MeetMesh account under **Settings → Account → Delete Account**.
+     5. **Submit in Verification Center:** Provide a short unlisted YouTube demo video showing MeetMesh login (`/login`) → clicking **Connect Google** → the Google OAuth consent screen displaying your Production `client_id` in the URL bar and the `calendar.readonly` permission → calendar list & availability sync inside MeetMesh.
 
 ### Calendar Selection & Per-Calendar Event Filters
 - After connecting Google Calendar, MeetMesh fetches your paginated `CalendarList` so you can select which calendars count toward busy conflicts.

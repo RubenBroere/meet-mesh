@@ -1,5 +1,5 @@
 import { useId, useState } from 'react';
-import { CalendarClock, CheckCircle2, LogIn } from 'lucide-react';
+import { ArrowLeft, CalendarClock, CheckCircle2, LogIn } from 'lucide-react';
 import { useLogin } from '../generated/endpoints/auth/auth';
 import type { AuthStateDto } from '../types';
 import { getAppVersionDisplay } from '../utils/appVersion';
@@ -7,13 +7,17 @@ import { getAppVersionDisplay } from '../utils/appVersion';
 interface Props {
   sessionExpiredNotice: boolean;
   passwordResetSuccessNotice: boolean;
+  accountDeletedNotice?: boolean;
   onAuthenticated: (authState: AuthStateDto) => void;
+  onNavigateHome?: () => void;
 }
 
 export function LoginView({
   sessionExpiredNotice,
   passwordResetSuccessNotice,
+  accountDeletedNotice = false,
   onAuthenticated,
+  onNavigateHome,
 }: Props) {
   const appVersion = getAppVersionDisplay();
   const loginMutation = useLogin();
@@ -50,6 +54,23 @@ export function LoginView({
 
   return (
     <div className="flex min-h-screen flex-col items-center justify-center bg-gradient-to-b from-slate-950 via-slate-900 to-slate-950 p-6">
+      <div className="mb-4 w-full max-w-sm">
+        <a
+          href="/"
+          onClick={(e) => {
+            if (!onNavigateHome || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) {
+              return;
+            }
+            e.preventDefault();
+            onNavigateHome();
+          }}
+          className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-400 transition hover:text-indigo-300"
+        >
+          <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+          Back to MeetMesh home
+        </a>
+      </div>
+
       <div className="w-full max-w-sm rounded-2xl border border-slate-800 bg-slate-900/80 p-8 shadow-2xl">
         <div className="mb-5 flex items-center gap-3">
           <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-600/20 text-indigo-400 ring-1 ring-indigo-500/40">
@@ -82,6 +103,16 @@ export function LoginView({
           >
             <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" aria-hidden="true" />
             <span>Password updated. Sign in with your new password.</span>
+          </div>
+        )}
+
+        {accountDeletedNotice && (
+          <div
+            role="status"
+            className="mb-4 flex items-center gap-2 rounded-lg border border-emerald-500/30 bg-emerald-950/30 px-3.5 py-2 text-xs text-emerald-200"
+          >
+            <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" aria-hidden="true" />
+            <span>Your account and all associated data have been permanently deleted.</span>
           </div>
         )}
 
@@ -149,6 +180,13 @@ export function LoginView({
           className="text-slate-400 underline-offset-2 transition hover:text-indigo-300 hover:underline"
         >
           Privacy Policy
+        </a>
+        <span aria-hidden="true">·</span>
+        <a
+          href="/terms"
+          className="text-slate-400 underline-offset-2 transition hover:text-indigo-300 hover:underline"
+        >
+          Terms of Service
         </a>
       </div>
     </div>

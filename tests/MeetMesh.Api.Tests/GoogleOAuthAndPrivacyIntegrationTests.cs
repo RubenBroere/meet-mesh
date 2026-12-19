@@ -19,12 +19,13 @@ namespace MeetMesh.Api.Tests;
 public sealed class GoogleOAuthAndPrivacyIntegrationTests(MeetMeshWebApplicationFactory factory)
 {
     [Fact]
-    public async Task PrivacyPolicy_IsPubliclyAccessible_WithLimitedUseDisclosure_AndOptionalSupportEmail()
+    public async Task PrivacyPolicy_IsPubliclyAccessible_WithComprehensiveDisclosures_AndOptionalSupportEmail()
     {
         try
         {
             using var customFactory = factory.WithWebHostBuilder(builder =>
             {
+                builder.UseSetting("MeetMesh:PublicBaseUrl", "https://meet-mesh.com");
                 builder.UseSetting("MeetMesh:SupportEmail", "privacy@meet-mesh.example.com");
             });
 
@@ -39,11 +40,23 @@ public sealed class GoogleOAuthAndPrivacyIntegrationTests(MeetMeshWebApplication
 
             var html = await response.Content.ReadAsStringAsync();
             Assert.Contains("MeetMesh Privacy Policy", html, StringComparison.Ordinal);
+            Assert.Contains("Effective Date:", html, StringComparison.Ordinal);
+            Assert.Contains("https://meet-mesh.com", html, StringComparison.Ordinal);
             Assert.Contains("https://www.googleapis.com/auth/calendar.readonly", html, StringComparison.Ordinal);
+            Assert.Contains("CalendarList.list", html, StringComparison.Ordinal);
+            Assert.Contains("Freebusy.query", html, StringComparison.Ordinal);
+            Assert.Contains("Events.list", html, StringComparison.Ordinal);
             Assert.Contains("Google API Services User Data Policy", html, StringComparison.Ordinal);
             Assert.Contains("Limited Use", html, StringComparison.Ordinal);
+            Assert.Contains("artificial intelligence", html, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("Data Retention, Revocation &amp; Deletion", html, StringComparison.Ordinal);
+            Assert.Contains("Delete Account", html, StringComparison.Ordinal);
+            Assert.Contains("GDPR", html, StringComparison.Ordinal);
+            Assert.Contains("<!--email_off-->", html, StringComparison.Ordinal);
             Assert.Contains("mailto:privacy@meet-mesh.example.com", html, StringComparison.Ordinal);
             Assert.Contains("href=\"/\"", html, StringComparison.Ordinal);
+            Assert.Contains("href=\"/terms\"", html, StringComparison.Ordinal);
+            Assert.Contains("href=\"/login\"", html, StringComparison.Ordinal);
         }
         finally
         {
@@ -52,12 +65,48 @@ public sealed class GoogleOAuthAndPrivacyIntegrationTests(MeetMeshWebApplication
     }
 
     [Fact]
-    public async Task PrivacyPolicy_IgnoresInvalidSupportEmail_AndFallsBackSafely()
+    public async Task TermsOfService_IsPubliclyAccessible_WithExpectedLinks_AndSupportEmail()
     {
         try
         {
             using var customFactory = factory.WithWebHostBuilder(builder =>
             {
+                builder.UseSetting("MeetMesh:PublicBaseUrl", "https://meet-mesh.com");
+                builder.UseSetting("MeetMesh:SupportEmail", "support@meet-mesh.example.com");
+            });
+
+            using var client = customFactory.CreateClient(new WebApplicationFactoryClientOptions
+            {
+                AllowAutoRedirect = false
+            });
+
+            var response = await client.GetAsync("/terms");
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            Assert.Equal("text/html", response.Content.Headers.ContentType?.MediaType);
+
+            var html = await response.Content.ReadAsStringAsync();
+            Assert.Contains("MeetMesh Terms of Service", html, StringComparison.Ordinal);
+            Assert.Contains("https://meet-mesh.com", html, StringComparison.Ordinal);
+            Assert.Contains("href=\"/privacy\"", html, StringComparison.Ordinal);
+            Assert.Contains("href=\"/\"", html, StringComparison.Ordinal);
+            Assert.Contains("href=\"/login\"", html, StringComparison.Ordinal);
+            Assert.Contains("<!--email_off-->", html, StringComparison.Ordinal);
+            Assert.Contains("mailto:support@meet-mesh.example.com", html, StringComparison.Ordinal);
+        }
+        finally
+        {
+            LogProvider.SetCurrentLogProvider(null);
+        }
+    }
+
+    [Fact]
+    public async Task PrivacyPolicy_IgnoresInvalidSupportEmail_AndInvalidOrigin_Safely()
+    {
+        try
+        {
+            using var customFactory = factory.WithWebHostBuilder(builder =>
+            {
+                builder.UseSetting("MeetMesh:PublicBaseUrl", "javascript:alert(1)");
                 builder.UseSetting("MeetMesh:SupportEmail", "<script>alert(1)</script>");
             });
 
@@ -70,6 +119,7 @@ public sealed class GoogleOAuthAndPrivacyIntegrationTests(MeetMeshWebApplication
             Assert.Equal(HttpStatusCode.OK, response.StatusCode);
             var html = await response.Content.ReadAsStringAsync();
             Assert.DoesNotContain("<script>", html, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("javascript:alert", html, StringComparison.OrdinalIgnoreCase);
             Assert.Contains("instance administrator", html, StringComparison.OrdinalIgnoreCase);
         }
         finally

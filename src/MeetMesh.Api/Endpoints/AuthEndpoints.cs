@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using MeetMesh.Api.Auth;
+using MeetMesh.Core.Calendar;
 using MeetMesh.Core.Data;
 using MeetMesh.Core.Entities;
 using MeetMesh.Core.Security;
@@ -454,6 +455,69 @@ public static class AuthEndpoints
         .WithName("changePassword")
         .WithSummary("Changes the current user's password and invalidates all other active sessions.")
         .Produces<ChangePasswordResponse>(StatusCodes.Status200OK)
+        .Produces<ApiErrorResponse>(StatusCodes.Status400BadRequest);
+
+        accountGroup.MapPost("/delete", async (
+            DeleteAccountRequest request,
+            ClaimsPrincipal principal,
+            HttpContext httpContext,
+            MeetMeshDbContext db,
+            IPasswordHashingService hasher,
+            ICalendarProvider calendarProvider,
+            ICalendarScheduleCache scheduleCache,
+            ISubscribedFeedCache feedCache,
+            IClock clock,
+            ILoggerFactory loggerFactory,
+            CancellationToken ct) =>
+        {
+            if (string.IsNullOrEmpty(request.CurrentPassword))
+            {
+                return Results.BadRequest(new ApiErrorResponse("Current password is required to delete your account."));
+            }
+
+            var user = await principal.GetRequiredCurrentUserAsync(db, clock, ct);
+            if (hasher.VerifyPassword(request.CurrentPassword, user.PasswordHash) == PasswordVerificationResult.Failed)
+            {
+                return Results.Json(
+                    new ApiErrorResponse("Current password is incorrect."),
+                    statusCode: StatusCodes.Status400BadRequest);
+            }
+
+            if (user.IsAdmin && user.IsActive)
+            {
+                var otherActiveAdmins = await db.Users
+                    .CountAsync(u => u.Id != user.Id && u.IsAdmin && u.IsActive, ct);
+                if (otherActiveAdmins == 0)
+                {
+                    return Results.BadRequest(new ApiErrorResponse(
+                        "At least one active admin account must remain. Promote another user to admin before deleting this account."));
+                }
+            }
+
+            var logger = loggerFactory.CreateLogger("MeetMesh.Auth");
+            await EndpointHelpers.DeleteUserAndCleanupAsync(
+                db,
+                calendarProvider,
+                scheduleCache,
+                feedCache,
+                logger,
+                user,
+                ct);
+
+            if (string.Equals(
+                    principal.Identity?.AuthenticationType,
+                    CookieAuthenticationDefaults.AuthenticationScheme,
+                    StringComparison.OrdinalIgnoreCase))
+            {
+                await httpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+            }
+
+            return Results.Ok(new DeleteAccountResponse(true));
+        })
+        .RequireRateLimiting("auth")
+        .WithName("deleteAccount")
+        .WithSummary("Permanently deletes the current user's account, stops Google Calendar watches, and removes all associated data.")
+        .Produces<DeleteAccountResponse>(StatusCodes.Status200OK)
         .Produces<ApiErrorResponse>(StatusCodes.Status400BadRequest);
 
         return app;

@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using MeetMesh.Api.Auth;
+using MeetMesh.Core.Calendar;
 using MeetMesh.Core.Data;
 using MeetMesh.Core.Entities;
 using MeetMesh.Core.Options;
@@ -309,7 +310,11 @@ public static class AdminUserEndpoints
             Guid userId,
             ClaimsPrincipal principal,
             MeetMeshDbContext db,
+            ICalendarProvider calendarProvider,
+            ICalendarScheduleCache scheduleCache,
+            ISubscribedFeedCache feedCache,
             IClock clock,
+            ILoggerFactory loggerFactory,
             CancellationToken ct) =>
         {
             var currentAdmin = await principal.GetRequiredCurrentUserAsync(db, clock, ct);
@@ -334,8 +339,15 @@ public static class AdminUserEndpoints
                 }
             }
 
-            db.Users.Remove(target);
-            await db.SaveChangesAsync(ct);
+            var logger = loggerFactory.CreateLogger("MeetMesh.AdminUsers");
+            await EndpointHelpers.DeleteUserAndCleanupAsync(
+                db,
+                calendarProvider,
+                scheduleCache,
+                feedCache,
+                logger,
+                target,
+                ct);
 
             return Results.NoContent();
         })

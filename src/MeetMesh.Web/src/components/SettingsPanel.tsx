@@ -21,6 +21,7 @@ interface Props {
   calendars: CalendarConnectionSummary | null;
   oauthError: string | null;
   onDismissOAuthError: () => void;
+  onAccountDeleted?: () => void;
   initialSection?: SettingsSection;
 }
 
@@ -67,6 +68,7 @@ export function SettingsPanel({
   calendars,
   oauthError,
   onDismissOAuthError,
+  onAccountDeleted,
   initialSection = 'availability',
 }: Props) {
   const queryClient = useQueryClient();
@@ -203,7 +205,7 @@ export function SettingsPanel({
           onDismissOAuthError={onDismissOAuthError}
         />
       ) : section === 'account' ? (
-        <AccountSettingsSection user={user} />
+        <AccountSettingsSection user={user} onAccountDeleted={onAccountDeleted} />
       ) : (
         <form onSubmit={handleSave} className="space-y-5">
           {section === 'availability' && (

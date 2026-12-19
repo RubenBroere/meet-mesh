@@ -48,6 +48,10 @@ public sealed record ChangePasswordRequest(
 
 public sealed record ChangePasswordResponse(bool Changed);
 
+public sealed record DeleteAccountRequest(string CurrentPassword);
+
+public sealed record DeleteAccountResponse(bool Deleted);
+
 public sealed record LogoutResponse(bool SignedOut);
 
 public sealed record AdminUserDto(

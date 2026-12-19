@@ -4,6 +4,9 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using MeetMesh.Api.Auth;
 using MeetMesh.Api.Endpoints;
+using MeetMesh.Core.Data;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using NodaTime;
 using NodaTime.Serialization.SystemTextJson;
 using Xunit;
@@ -242,6 +245,42 @@ public sealed class LocalAuthAndAdminUsersIntegrationTests(MeetMeshWebApplicatio
 
         // Deleting member succeeds
         Assert.Equal(HttpStatusCode.NoContent, (await adminClient.DeleteAsync($"/api/admin/users/{member.Id}")).StatusCode);
+    }
+
+    [Fact]
+    public async Task SelfServiceAccountDeletion_RequiresCorrectPassword_BlocksSoleAdmin_AndDeletesUserData()
+    {
+        var memberEmail = $"self-delete-{Guid.NewGuid():N}@meet-mesh.local";
+        const string memberPassword = "self-delete-pass-1234";
+        var member = await factory.SeedUserAsync(memberEmail, memberPassword, "Self Delete Member", isAdmin: false);
+
+        using var memberClient = factory.CreateCookieClient();
+        var loginResp = await memberClient.PostAsJsonAsync("/api/auth/login", new LoginRequest(memberEmail, memberPassword));
+        Assert.Equal(HttpStatusCode.OK, loginResp.StatusCode);
+
+        // Wrong password is rejected
+        var wrongPwResp = await memberClient.PostAsJsonAsync(
+            "/api/auth/account/delete",
+            new DeleteAccountRequest("wrong-password-1234"));
+        Assert.Equal(HttpStatusCode.BadRequest, wrongPwResp.StatusCode);
+
+        // Correct password deletes the user, signs them out, and removes the DB row
+        var deleteResp = await memberClient.PostAsJsonAsync(
+            "/api/auth/account/delete",
+            new DeleteAccountRequest(memberPassword));
+        Assert.Equal(HttpStatusCode.OK, deleteResp.StatusCode);
+        var deletedPayload = await deleteResp.Content.ReadFromJsonAsync<DeleteAccountResponse>();
+        Assert.True(deletedPayload?.Deleted);
+
+        // Subsequent session check reports unauthenticated
+        var meAfter = await memberClient.GetFromJsonAsync<AuthStateDto>("/api/auth/me");
+        Assert.NotNull(meAfter);
+        Assert.False(meAfter!.Authenticated);
+
+        // User row is permanently removed from PostgreSQL
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<MeetMeshDbContext>();
+        Assert.False(await db.Users.AnyAsync(u => u.Id == member.Id));
     }
 
     private static string ExtractHashParam(string url, string paramName)

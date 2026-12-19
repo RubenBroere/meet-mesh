@@ -6,13 +6,27 @@ namespace MeetMesh.Api.Endpoints;
 
 public static class PublicLegalEndpoints
 {
+    internal const string PolicyEffectiveDate = "December 19, 2026";
+
     public static IEndpointRouteBuilder MapPublicLegalEndpoints(this IEndpointRouteBuilder app)
     {
         app.MapGet("/privacy", (HttpContext httpContext, IOptions<MeetMeshOptions> options) =>
         {
             httpContext.Response.Headers.CacheControl = "public, max-age=300";
             var supportEmail = options.Value.SupportEmail?.Trim();
-            var html = RenderPrivacyPolicyHtml(supportEmail);
+            var siteOrigin = ResolveSafeDisplayOrigin(httpContext, options.Value);
+            var html = RenderPrivacyPolicyHtml(supportEmail, siteOrigin);
+            return Results.Content(html, "text/html; charset=utf-8");
+        })
+        .AllowAnonymous()
+        .ExcludeFromDescription();
+
+        app.MapGet("/terms", (HttpContext httpContext, IOptions<MeetMeshOptions> options) =>
+        {
+            httpContext.Response.Headers.CacheControl = "public, max-age=300";
+            var supportEmail = options.Value.SupportEmail?.Trim();
+            var siteOrigin = ResolveSafeDisplayOrigin(httpContext, options.Value);
+            var html = RenderTermsOfServiceHtml(supportEmail, siteOrigin);
             return Results.Content(html, "text/html; charset=utf-8");
         })
         .AllowAnonymous()
@@ -21,11 +35,273 @@ public static class PublicLegalEndpoints
         return app;
     }
 
-    internal static string RenderPrivacyPolicyHtml(string? supportEmail)
+    internal static string? ResolveSafeDisplayOrigin(HttpContext httpContext, MeetMeshOptions options)
     {
-        var contactHtml = !string.IsNullOrWhiteSpace(supportEmail) && EndpointHelpers.IsValidEmail(supportEmail)
-            ? $"If you have questions about this Privacy Policy or how your data is handled on this MeetMesh instance, contact the operator at <a href=\"mailto:{WebUtility.HtmlEncode(supportEmail)}\">{WebUtility.HtmlEncode(supportEmail)}</a>."
-            : "If you have questions about this Privacy Policy or wish to request account or data deletion on this self-hosted MeetMesh instance, please contact your MeetMesh instance administrator.";
+        var candidate = EndpointHelpers.ResolveBaseUrl(httpContext, options);
+        return NormalizeSafeOrigin(candidate);
+    }
+
+    internal static string? NormalizeSafeOrigin(string? rawOrigin)
+    {
+        if (string.IsNullOrWhiteSpace(rawOrigin))
+        {
+            return null;
+        }
+
+        if (!Uri.TryCreate(rawOrigin.Trim(), UriKind.Absolute, out var uri))
+        {
+            return null;
+        }
+
+        if (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp)
+        {
+            return null;
+        }
+
+        return uri.GetLeftPart(UriPartial.Authority);
+    }
+
+    private static string BuildContactHtml(string? supportEmail, string contextPhrase)
+    {
+        if (!string.IsNullOrWhiteSpace(supportEmail) && EndpointHelpers.IsValidEmail(supportEmail))
+        {
+            var encoded = WebUtility.HtmlEncode(supportEmail);
+            return $"<!--email_off-->If you have questions about {contextPhrase}, or wish to exercise your privacy rights or request assistance with account or data deletion, contact the operator at <a href=\"mailto:{encoded}\">{encoded}</a>.<!--/email_off-->";
+        }
+
+        return $"If you have questions about {contextPhrase}, or wish to exercise your privacy rights or request account or data deletion on this MeetMesh instance, please contact your MeetMesh instance administrator.";
+    }
+
+    private static string BuildSharedStyles() => """
+    :root {
+      color-scheme: dark;
+      font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: #020617;
+      color: #e2e8f0;
+      line-height: 1.7;
+    }
+    .topbar {
+      border-bottom: 1px solid #1e293b;
+      background: rgba(2, 6, 23, 0.92);
+      position: sticky;
+      top: 0;
+      z-index: 10;
+      backdrop-filter: blur(8px);
+    }
+    .topbar-inner {
+      max-width: 54rem;
+      margin: 0 auto;
+      padding: 0.85rem 1.5rem;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem;
+    }
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.5rem;
+      font-size: 0.95rem;
+      font-weight: 700;
+      color: #ffffff;
+      text-decoration: none;
+    }
+    .brand-badge {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 1.75rem;
+      height: 1.75rem;
+      border-radius: 0.5rem;
+      background: rgba(79, 70, 229, 0.22);
+      border: 1px solid rgba(99, 102, 241, 0.4);
+      color: #818cf8;
+      font-size: 0.8rem;
+      font-weight: 700;
+    }
+    .nav-links {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 1rem;
+      font-size: 0.85rem;
+    }
+    .nav-links a {
+      color: #94a3b8;
+      text-decoration: none;
+    }
+    .nav-links a:hover, .nav-links a[aria-current="page"] {
+      color: #ffffff;
+    }
+    .nav-cta {
+      padding: 0.35rem 0.8rem;
+      border-radius: 0.5rem;
+      background: #4f46e5;
+      color: #ffffff !important;
+      font-weight: 600;
+    }
+    .nav-cta:hover {
+      background: #6366f1;
+    }
+    main {
+      max-width: 54rem;
+      margin: 0 auto;
+      padding: 2.5rem 1.5rem 4rem;
+    }
+    header.doc-header {
+      margin-bottom: 2rem;
+      padding-bottom: 1.5rem;
+      border-bottom: 1px solid #1e293b;
+    }
+    h1 {
+      margin: 0;
+      font-size: 2rem;
+      line-height: 1.2;
+      color: #ffffff;
+    }
+    .subtitle {
+      margin: 0.6rem 0 0;
+      font-size: 0.95rem;
+      color: #94a3b8;
+    }
+    .meta {
+      margin-top: 0.85rem;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem 1.25rem;
+      font-size: 0.82rem;
+      color: #94a3b8;
+    }
+    .toc {
+      margin: 1.5rem 0 2rem;
+      padding: 1.1rem 1.25rem;
+      border-radius: 0.75rem;
+      background: #0f172a;
+      border: 1px solid #1e293b;
+    }
+    .toc-title {
+      margin: 0 0 0.6rem;
+      font-size: 0.8rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: #94a3b8;
+    }
+    .toc ol {
+      margin: 0;
+      padding-left: 1.25rem;
+      columns: 2;
+      column-gap: 2rem;
+      font-size: 0.88rem;
+    }
+    @media (max-width: 640px) {
+      .toc ol { columns: 1; }
+    }
+    .toc li { margin: 0.25rem 0; }
+    section {
+      margin-top: 2.25rem;
+      scroll-margin-top: 4.5rem;
+    }
+    h2 {
+      margin: 0 0 0.65rem;
+      font-size: 1.22rem;
+      color: #f8fafc;
+      padding-bottom: 0.35rem;
+      border-bottom: 1px solid rgba(30, 41, 59, 0.85);
+    }
+    h3 {
+      margin: 1.15rem 0 0.4rem;
+      font-size: 1rem;
+      color: #e2e8f0;
+    }
+    p, li {
+      color: #cbd5e1;
+      font-size: 0.95rem;
+    }
+    p { margin: 0.6rem 0; }
+    ul, ol {
+      padding-left: 1.35rem;
+      margin: 0.5rem 0;
+    }
+    li { margin: 0.4rem 0; }
+    code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 0.84em;
+      background: #0f172a;
+      border: 1px solid #1e293b;
+      border-radius: 0.35rem;
+      padding: 0.1rem 0.35rem;
+      color: #c7d2fe;
+      word-break: break-word;
+    }
+    .callout {
+      margin: 1rem 0;
+      padding: 1rem 1.2rem;
+      border-radius: 0.75rem;
+      background: rgba(49, 46, 129, 0.24);
+      border: 1px solid rgba(99, 102, 241, 0.4);
+    }
+    .callout p { margin: 0; color: #e0e7ff; }
+    .table-wrap {
+      overflow-x: auto;
+      margin: 1rem 0;
+      border-radius: 0.75rem;
+      border: 1px solid #1e293b;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.88rem;
+      background: #0f172a;
+    }
+    th, td {
+      text-align: left;
+      padding: 0.7rem 0.9rem;
+      border-bottom: 1px solid #1e293b;
+      vertical-align: top;
+      color: #cbd5e1;
+    }
+    th {
+      background: rgba(15, 23, 42, 0.95);
+      color: #f8fafc;
+      font-weight: 600;
+    }
+    tr:last-child td { border-bottom: none; }
+    a { color: #818cf8; }
+    a:hover { color: #a5b4fc; }
+    footer {
+      margin-top: 3rem;
+      padding-top: 1.25rem;
+      border-top: 1px solid #1e293b;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 0.75rem;
+      font-size: 0.85rem;
+      color: #64748b;
+    }
+    .footer-links {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 1rem;
+    }
+""";
+
+    internal static string RenderPrivacyPolicyHtml(string? supportEmail, string? siteOrigin = null)
+    {
+        var safeOrigin = NormalizeSafeOrigin(siteOrigin);
+        var originClause = safeOrigin is not null
+            ? $" (accessible at <a href=\"{WebUtility.HtmlEncode(safeOrigin)}\">{WebUtility.HtmlEncode(safeOrigin)}</a>)"
+            : string.Empty;
+        var originMeta = safeOrigin is not null
+            ? $"<span><strong>Service URL:</strong> {WebUtility.HtmlEncode(safeOrigin)}</span>"
+            : string.Empty;
+        var contactHtml = BuildContactHtml(supportEmail, "this Privacy Policy or how your data is handled on MeetMesh");
 
         return $$"""
 <!doctype html>
@@ -34,183 +310,474 @@ public static class PublicLegalEndpoints
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Privacy Policy — MeetMesh</title>
-  <meta name="description" content="Privacy Policy and Google API Services User Data Policy disclosures for MeetMesh." />
+  <meta name="description" content="Comprehensive Privacy Policy, GDPR disclosures, and Google API Services User Data Policy (Limited Use) compliance statement for MeetMesh." />
   <style>
-    :root {
-      color-scheme: dark;
-      font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-    }
-    body {
-      margin: 0;
-      background: #020617;
-      color: #e2e8f0;
-      line-height: 1.65;
-    }
-    main {
-      max-width: 48rem;
-      margin: 0 auto;
-      padding: 3rem 1.5rem 4rem;
-    }
-    header {
-      margin-bottom: 2rem;
-      padding-bottom: 1.25rem;
-      border-bottom: 1px solid #1e293b;
-    }
-    .brand {
-      display: inline-flex;
-      align-items: center;
-      gap: 0.5rem;
-      font-size: 0.875rem;
-      font-weight: 600;
-      color: #818cf8;
-      text-decoration: none;
-      margin-bottom: 0.75rem;
-    }
-    .brand:hover { text-decoration: underline; }
-    h1 {
-      margin: 0;
-      font-size: 1.875rem;
-      line-height: 1.2;
-      color: #ffffff;
-    }
-    .subtitle {
-      margin: 0.5rem 0 0;
-      font-size: 0.9rem;
-      color: #94a3b8;
-    }
-    section {
-      margin-top: 1.75rem;
-    }
-    h2 {
-      margin: 0 0 0.5rem;
-      font-size: 1.125rem;
-      color: #f8fafc;
-    }
-    p, li {
-      color: #cbd5e1;
-      font-size: 0.95rem;
-    }
-    ul {
-      padding-left: 1.25rem;
-      margin: 0.5rem 0;
-    }
-    li { margin: 0.35rem 0; }
-    code {
-      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-      font-size: 0.85em;
-      background: #0f172a;
-      border: 1px solid #1e293b;
-      border-radius: 0.35rem;
-      padding: 0.1rem 0.35rem;
-      color: #c7d2fe;
-    }
-    .callout {
-      margin-top: 1rem;
-      padding: 1rem 1.15rem;
-      border-radius: 0.75rem;
-      background: rgba(49, 46, 129, 0.22);
-      border: 1px solid rgba(99, 102, 241, 0.35);
-    }
-    a {
-      color: #818cf8;
-    }
-    a:hover {
-      color: #a5b4fc;
-    }
-    footer {
-      margin-top: 2.5rem;
-      padding-top: 1.25rem;
-      border-top: 1px solid #1e293b;
-      font-size: 0.85rem;
-      color: #64748b;
-    }
+{{BuildSharedStyles()}}
   </style>
 </head>
 <body>
+  <nav class="topbar" aria-label="Primary navigation">
+    <div class="topbar-inner">
+      <a class="brand" href="/">
+        <span class="brand-badge" aria-hidden="true">M</span>
+        <span>MeetMesh</span>
+      </a>
+      <div class="nav-links">
+        <a href="/">Home</a>
+        <a href="/privacy" aria-current="page">Privacy Policy</a>
+        <a href="/terms">Terms of Service</a>
+        <a class="nav-cta" href="/login">Sign in</a>
+      </div>
+    </div>
+  </nav>
+
   <main>
-    <header>
-      <a class="brand" href="/">&larr; Return to MeetMesh</a>
+    <header class="doc-header">
       <h1>MeetMesh Privacy Policy</h1>
-      <p class="subtitle">How MeetMesh accesses, uses, stores, and protects your account and Google Calendar data.</p>
+      <p class="subtitle">
+        How MeetMesh collects, accesses, uses, stores, shares, and protects your account information,
+        Google Calendar data, subscribed calendar feeds, and scheduling poll preferences.
+      </p>
+      <div class="meta">
+        <span><strong>Effective Date:</strong> {{PolicyEffectiveDate}}</span>
+        <span><strong>Last Updated:</strong> {{PolicyEffectiveDate}}</span>
+        {{originMeta}}
+      </div>
     </header>
 
-    <section>
-      <h2>1. Overview</h2>
+    <nav class="toc" aria-label="Table of contents">
+      <p class="toc-title">Contents</p>
+      <ol>
+        <li><a href="#introduction">Introduction &amp; Scope</a></li>
+        <li><a href="#data-collected">Information We Collect</a></li>
+        <li><a href="#how-we-use">How We Use Your Information</a></li>
+        <li><a href="#google-limited-use">Google API Services User Data Policy (Limited Use)</a></li>
+        <li><a href="#data-sharing">Data Sharing &amp; Third-Party Services</a></li>
+        <li><a href="#security">Data Storage &amp; Security Safeguards</a></li>
+        <li><a href="#retention-deletion">Data Retention, Revocation &amp; Deletion</a></li>
+        <li><a href="#privacy-rights">Your Privacy Rights (Including EU/EEA GDPR)</a></li>
+        <li><a href="#children">Children&rsquo;s Privacy</a></li>
+        <li><a href="#changes">Changes to This Privacy Policy</a></li>
+        <li><a href="#contact">Contact Information</a></li>
+      </ol>
+    </nav>
+
+    <section id="introduction">
+      <h2>1. Introduction &amp; Scope</h2>
       <p>
-        MeetMesh is a self-hosted, invite-only scheduling assistant that automatically syncs your calendar availability
-        onto external scheduling polls (such as LettuceMeet, Datumprikker, and Timeful). Connecting Google Calendar
-        is optional and initiated explicitly by each signed-in user.
+        This Privacy Policy explains how <strong>MeetMesh</strong>{{originClause}} and its operator collect,
+        access, use, store, share, and protect personal data when you visit the public website, sign in to an
+        invited MeetMesh workspace, or optionally connect Google Calendar or external iCalendar (<code>.ics</code>)
+        feeds.
+      </p>
+      <p>
+        MeetMesh is an invite-only calendar availability and scheduling poll auto-sync assistant. It compares
+        your calendar busy intervals, configured working hours, and meeting buffers against candidate time slots
+        on external scheduling polls (such as LettuceMeet, Datumprikker, and Timeful) so your poll availability
+        stays accurate automatically.
+      </p>
+      <p>
+        Connecting a Google account is completely optional and is initiated only when an authenticated user
+        explicitly clicks <strong>Connect Google Calendar</strong> and grants OAuth 2.0 consent. MeetMesh can
+        also be used solely with subscribed <code>.ics</code> / <code>webcal://</code> feeds without connecting
+        Google.
       </p>
     </section>
 
-    <section>
-      <h2>2. Google User Data Accessed</h2>
+    <section id="data-collected">
+      <h2>2. Information We Collect</h2>
+
+      <h3>2.1 Account &amp; Profile Information</h3>
+      <p>When an administrator invites you and you create or use a MeetMesh account, we collect and store:</p>
+      <ul>
+        <li><strong>Identity details:</strong> Your email address and display name.</li>
+        <li><strong>Authentication credentials &amp; security state:</strong> A one-way cryptographic password hash (<code>PBKDF2-HMAC-SHA256</code> with 210,000 iterations and a unique 16-byte random salt — plaintext passwords are never stored), a session revocation <code>SecurityStamp</code>, account role/active status, account creation and last-login timestamps, and failed-login lockout counters.</li>
+        <li><strong>One-time invite &amp; password-reset tokens:</strong> Stored exclusively as SHA-256 hashes along with expiry and consumption timestamps.</li>
+      </ul>
+
+      <h3>2.2 Google User Data Accessed via Google OAuth 2.0</h3>
       <p>
-        When you choose to connect your Google account, MeetMesh requests only the minimum read-only OAuth 2.0 scopes
-        needed for calendar availability synchronization:
+        When you choose to connect your Google account, MeetMesh requests only the minimum read-only OAuth 2.0
+        scopes necessary to synchronize calendar availability:
       </p>
       <ul>
-        <li><code>openid</code> and <code>email</code> — to identify and display which Google account is connected in your MeetMesh workspace.</li>
-        <li><code>https://www.googleapis.com/auth/calendar.readonly</code> — read-only access to list your Google Calendars, query free/busy intervals, read event start/end times and (when you configure event filters or open the schedule preview) event metadata such as summary, description, and location, and subscribe to Google Calendar push notifications when events change.</li>
+        <li>
+          <code>openid</code> and <code>email</code> — used solely to identify which Google account is linked
+          and display the connected Google email address inside your MeetMesh workspace.
+        </li>
+        <li>
+          <code>https://www.googleapis.com/auth/calendar.readonly</code> — strictly read-only access to the
+          Google Calendar API:
+          <ul>
+            <li><strong>Calendar list metadata (<code>CalendarList.list</code>):</strong> Calendar IDs, calendar titles (summaries), and primary-calendar indicators so you can select which calendars count toward busy conflicts.</li>
+            <li><strong>Free/busy availability (<code>Freebusy.query</code>):</strong> Busy start/end time intervals for selected calendars when no per-calendar text filter is configured.</li>
+            <li><strong>Calendar event metadata (<code>Events.list</code>):</strong> Event start and end timestamps, all-day indicators, free/busy transparency, cancellation status, and — when you configure per-calendar include/exclude regex filters or open the in-app calendar schedule preview — event summary (title), description, and location.</li>
+            <li><strong>Push notification watch channels (<code>Events.watch</code> &amp; <code>Channels.stop</code>):</strong> Channel IDs, resource IDs, verification tokens, and expiration timestamps used solely to receive real-time change pings from Google when events change.</li>
+          </ul>
+        </li>
       </ul>
       <p>
-        MeetMesh <strong>never</strong> creates, modifies, or deletes events or calendars in your Google account.
+        <strong>Read-only guarantee:</strong> MeetMesh requests no write scopes and <strong>never</strong>
+        creates, modifies, or deletes events, calendars, reminders, or attendees in your Google account.
+      </p>
+
+      <h3>2.3 Subscribed iCalendar (<code>.ics</code> / <code>webcal://</code>) Feeds</h3>
+      <p>
+        If you subscribe to external iCalendar feeds (such as Outlook, Apple iCloud, Fastmail, or Nextcloud),
+        we store the feed URL, your chosen label, and per-calendar filter rules (regex and all-day settings),
+        and fetch event intervals on demand to compute availability.
+      </p>
+
+      <h3>2.4 Scheduling Preferences &amp; Poll Configuration</h3>
+      <p>
+        To evaluate availability and update your configured polls, we store your IANA timezone, weekly working-hours
+        windows, pre- and post-meeting buffer durations, poll group inheritance rules, external poll URLs
+        (LettuceMeet, Datumprikker, Timeful), configured participant name and optional email, optional encrypted
+        poll-provider tokens, candidate slot snapshots, sync status/attempt logs, and any optional failure-alert
+        webhook URL you configure (such as Discord, Slack, or ntfy).
+      </p>
+
+      <h3>2.5 Strictly Necessary Cookies &amp; Operational Logs</h3>
+      <ul>
+        <li><code>meet-mesh.session</code> (<code>HttpOnly</code>, <code>Secure</code>, <code>SameSite=Lax</code>, 12-hour sliding expiration): Maintains your authenticated session and verifies your <code>SecurityStamp</code>.</li>
+        <li><code>meet-mesh.antiforgery</code> (<code>HttpOnly</code>, <code>Secure</code>, <code>SameSite=Lax</code>): Protects state-changing requests against cross-site request forgery (CSRF).</li>
+        <li><strong>Temporary OAuth state cookie:</strong> Short-lived <code>HttpOnly</code> nonce cookie used during Google OAuth authorization to prevent OAuth CSRF/state tampering.</li>
+        <li><strong>Operational &amp; security logs:</strong> IP addresses (used transiently for rate limiting and abuse prevention), HTTP status codes, and background sync error diagnostics.</li>
+      </ul>
+      <p>
+        MeetMesh uses <strong>no third-party advertising cookies, behavioral analytics trackers, or cross-site tracking pixels</strong>.
       </p>
     </section>
 
-    <section>
-      <h2>3. How We Use Your Data</h2>
+    <section id="how-we-use">
+      <h2>3. How We Use Your Information</h2>
+      <p>We use your personal data strictly to operate and secure the scheduling features you configure:</p>
       <ul>
-        <li>Determine whether candidate dates and times on your configured scheduling polls conflict with your calendar events, working hours, or buffer settings.</li>
-        <li>Display a unified calendar and poll schedule preview inside your authenticated MeetMesh workspace.</li>
-        <li>Receive real-time Google Calendar push notifications so your active scheduling polls stay up to date automatically.</li>
+        <li><strong>Availability calculation:</strong> Combine busy intervals from your selected Google Calendars and subscribed <code>.ics</code> feeds with your timezone, working hours, meeting buffers, and event filters to determine whether each candidate poll slot is <em>Available</em>, <em>If Needed / Maybe</em>, or <em>Unavailable</em>.</li>
+        <li><strong>Automated poll synchronization:</strong> Submit your computed availability choices to the specific external scheduling polls you add in MeetMesh.</li>
+        <li><strong>Unified schedule preview:</strong> Render your calendar events overlaid with your active scheduling polls inside your authenticated MeetMesh dashboard.</li>
+        <li><strong>Real-time calendar updates:</strong> Process Google Calendar push notifications so affected polls re-sync automatically when your schedule changes.</li>
+        <li><strong>Authentication, security &amp; diagnostics:</strong> Authenticate sign-ins, enforce per-IP rate limits and brute-force account lockouts, deliver optional failure webhook alerts you configure, and troubleshoot sync failures.</li>
       </ul>
     </section>
 
-    <section>
+    <section id="google-limited-use">
       <h2>4. Google API Services User Data Policy (Limited Use Disclosure)</h2>
       <div class="callout">
-        <p style="margin: 0;">
-          MeetMesh's use and transfer to any other app of information received from Google APIs will adhere to the
+        <p>
+          MeetMesh&rsquo;s use and transfer to any other app of information received from Google APIs will adhere
+          to the
           <a href="https://developers.google.com/terms/api-services-user-data-policy" target="_blank" rel="noopener noreferrer">Google API Services User Data Policy</a>,
           including the Limited Use requirements.
         </p>
       </div>
-      <p style="margin-top: 0.75rem;">
-        Specifically, MeetMesh does <strong>not</strong> sell Google user data, does <strong>not</strong> share Google
-        user data with third-party advertisers or data brokers, does <strong>not</strong> allow humans to read your
-        calendar data (except when explicitly requested for troubleshooting or required by law), and does
-        <strong>not</strong> use Google user data to develop, improve, or train generalized AI or machine learning models.
-      </p>
-    </section>
-
-    <section>
-      <h2>5. Data Storage, Security &amp; Transfers</h2>
+      <p>In strict compliance with Google&rsquo;s Limited Use requirements:</p>
       <ul>
-        <li><strong>Encrypted OAuth Tokens:</strong> Google OAuth refresh and access tokens are encrypted using ASP.NET Core Data Protection before being stored in this instance's PostgreSQL database (with AES-256-GCM key encryption at rest when configured).</li>
-        <li><strong>Minimal Retention of Calendar Events:</strong> Calendar event details are queried on demand and kept only in short-lived in-memory cache; MeetMesh does not permanently archive your Google Calendar event history in its database.</li>
-        <li><strong>Poll Submissions:</strong> Only your computed availability votes (Available, Maybe, or Unavailable) and the participant name/email you configure are submitted to the scheduling poll providers you explicitly add.</li>
+        <li><strong>No Sale or Advertising:</strong> MeetMesh does <strong>not</strong> sell, rent, or trade Google user data, and does <strong>not</strong> use Google user data for targeted advertising, personalized marketing, or data brokering.</li>
+        <li><strong>No Generalized AI / Machine Learning Training:</strong> MeetMesh does <strong>not</strong> use Google user data or Google Workspace API data to develop, improve, or train generalized artificial intelligence (AI) or machine learning (ML) models.</li>
+        <li><strong>No Unauthorized Human Reading:</strong> Humans do not access or read your Google Calendar data unless (a) you explicitly grant affirmative consent to investigate a specific technical issue you report, (b) access is necessary for security purposes such as investigating abuse, or (c) disclosure is required to comply with applicable law.</li>
+        <li><strong>Minimal, Purpose-Bound Transfers:</strong> Google user data is never transferred to third parties except as strictly necessary to provide the user-initiated scheduling poll sync feature (where only computed availability states — never raw Google event titles, descriptions, locations, or attendees — are submitted to poll providers), to operate secure hosting infrastructure, or to comply with applicable law.</li>
       </ul>
     </section>
 
-    <section>
-      <h2>6. Data Retention &amp; Revocation</h2>
+    <section id="data-sharing">
+      <h2>5. Data Sharing &amp; Third-Party Services</h2>
+      <p>We do not sell your personal information. Data is shared only in the following limited, transparent contexts:</p>
+      <ul>
+        <li>
+          <strong>External Scheduling Poll Providers (User-Initiated):</strong> When you register a poll URL
+          from LettuceMeet, Datumprikker, or Timeful, MeetMesh transmits <strong>only</strong> your computed
+          availability vote per candidate slot (<em>Available</em>, <em>Maybe / If Needed</em>, or
+          <em>Unavailable</em>) along with the participant name and optional email you configured for that poll.
+          Raw Google Calendar event titles, descriptions, locations, and attendees are <strong>never</strong>
+          sent to poll providers.
+        </li>
+        <li>
+          <strong>Optional Failure Alert Webhooks (User-Initiated):</strong> If you configure a Discord, Slack,
+          ntfy, or custom webhook URL under Settings, MeetMesh sends only sync failure notifications (poll title,
+          poll URL, and error summary — never calendar event contents or OAuth tokens).
+        </li>
+        <li>
+          <strong>Hosting &amp; Network Security Infrastructure:</strong> MeetMesh runs on managed/self-hosted
+          server infrastructure with PostgreSQL storage and HTTPS/TLS reverse-proxy protection (such as
+          Cloudflare) solely to deliver and secure the service.
+        </li>
+        <li>
+          <strong>Legal Obligations:</strong> We may disclose information only if required to do so by law or
+          valid legal process, or to protect the security and integrity of the service.
+        </li>
+      </ul>
+    </section>
+
+    <section id="security">
+      <h2>6. Data Storage &amp; Security Safeguards</h2>
+      <p>MeetMesh applies defense-in-depth security controls to protect your account and calendar data:</p>
+      <ul>
+        <li><strong>Encryption in Transit:</strong> All browser sessions, API requests, webhook callbacks, and Google Calendar API calls are encrypted using HTTPS/TLS, with HTTP Strict Transport Security (HSTS) enforced in production.</li>
+        <li><strong>Encrypted Token Storage at Rest:</strong> Google OAuth refresh and access tokens (as well as optional poll provider tokens) are encrypted using ASP.NET Core Data Protection before being stored in PostgreSQL. When configured with a production master key, persisted Data Protection keys are further encrypted at rest with AES-256-GCM (HKDF-SHA256 derived).</li>
+        <li><strong>Ephemeral Calendar Event Caching:</strong> Google Calendar event details and subscribed <code>.ics</code> payloads are queried on demand and held only in bounded, short-lived in-memory caches (5-minute TTL) to reduce API calls and latency. MeetMesh does <strong>not</strong> permanently archive your Google Calendar event history in its database.</li>
+        <li><strong>Password &amp; Session Hardening:</strong> Passwords are hashed with <code>PBKDF2-HMAC-SHA256</code> (210,000 iterations), protected by rate limiting and account lockout. Changing or resetting a password, or deleting an account, rotates/invalidates sessions immediately via <code>SecurityStamp</code> verification.</li>
+        <li><strong>Web &amp; Outbound Defenses:</strong> Strict Content-Security-Policy (CSP), CSRF origin and header checks, and DNS-pinning outbound SSRF validation protect against common web and network attacks.</li>
+      </ul>
+    </section>
+
+    <section id="retention-deletion">
+      <h2>7. Data Retention, Revocation &amp; Deletion</h2>
+      <p>We retain personal data only for as long as needed to provide the service you configured:</p>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Data Category</th>
+              <th>Retention Period</th>
+              <th>Deletion Method</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>Google OAuth tokens &amp; monitored calendar list</td>
+              <td>While your Google Calendar connection remains active</td>
+              <td>Deleted immediately when you disconnect Google Calendar or delete your account</td>
+            </tr>
+            <tr>
+              <td>Google Calendar events &amp; <code>.ics</code> payloads</td>
+              <td>In-memory cache only (up to 5 minutes); never permanently stored in PostgreSQL</td>
+              <td>Evicted automatically on TTL expiry, refresh, disconnect, or account deletion</td>
+            </tr>
+            <tr>
+              <td>Google Calendar push watch channels</td>
+              <td>~7-day Google channel lifetime (auto-renewed while enabled)</td>
+              <td>Stopped immediately via Google <code>Channels.stop</code> on calendar disable, disconnect, or account deletion</td>
+            </tr>
+            <tr>
+              <td>Account profile, settings, poll groups, polls &amp; sync history</td>
+              <td>While your MeetMesh account remains active</td>
+              <td>Permanently cascade-deleted immediately upon account deletion</td>
+            </tr>
+            <tr>
+              <td>One-time invite &amp; password-reset token hashes</td>
+              <td>72 hours (invites) or 24 hours (password resets)</td>
+              <td>Invalidated immediately on use/revocation and removed with account deletion</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>How to Revoke Access or Permanently Delete Your Data</h3>
+      <ul>
+        <li>
+          <strong>Disconnect Google Calendar (Self-Service):</strong> Sign in to MeetMesh and open
+          <strong>Calendar Sources &rarr; Google Calendar &rarr; Disconnect</strong> (or <strong>Settings &rarr; Calendars</strong>).
+          This immediately stops active Google push notification watches, clears cached calendar events, and
+          permanently deletes your stored Google OAuth tokens and monitored calendar records from PostgreSQL.
+        </li>
+        <li>
+          <strong>Revoke Access via Google:</strong> You can revoke MeetMesh&rsquo;s access at any time from your
+          <a href="https://myaccount.google.com/permissions" target="_blank" rel="noopener noreferrer">Google Account Third-Party Connections</a>
+          page.
+        </li>
+        <li>
+          <strong>Delete Your MeetMesh Account &amp; All Data (Self-Service):</strong> Sign in and open
+          <strong>Settings &rarr; Account &rarr; Delete Account</strong>, confirm your current password, and
+          permanently delete your account. MeetMesh immediately stops any active Google watch channels, clears
+          in-memory caches, revokes your session, and permanently deletes your user profile, settings, calendars,
+          poll groups, and poll history from the database.
+        </li>
+        <li>
+          <strong>Operator-Assisted Deletion:</strong> If you cannot sign in (or are the sole administrator of an
+          instance), contact the operator using the contact details below and we will fulfill your deletion
+          request promptly (within 30 days).
+        </li>
+      </ul>
+    </section>
+
+    <section id="privacy-rights">
+      <h2>8. Your Privacy Rights (Including EU/EEA GDPR)</h2>
       <p>
-        You remain in full control of your Google Calendar connection at all times:
+        Depending on your location — including if you are in the European Economic Area (EEA), the United
+        Kingdom, or Switzerland under the GDPR / UK GDPR — you have the following rights regarding your personal
+        data:
       </p>
       <ul>
-        <li>Inside MeetMesh, open <strong>Calendar Sources &rarr; Google Calendar &rarr; Disconnect</strong> to immediately stop active Google push watch channels and permanently delete your stored OAuth tokens and monitored calendar records from the database.</li>
-        <li>You may also revoke MeetMesh's access at any time from your <a href="https://myaccount.google.com/permissions" target="_blank" rel="noopener noreferrer">Google Account Third-Party Connections</a> page.</li>
+        <li><strong>Legal bases for processing:</strong> We process account and scheduling configuration data to provide the service you requested (performance of a contract), optional Google Calendar data strictly based on your explicit OAuth consent (which you may withdraw at any time), and security logs/rate limits under legitimate interest in protecting the service against abuse.</li>
+        <li><strong>Access &amp; review:</strong> View your profile, connected calendars, subscribed feeds, poll groups, and sync history directly inside your MeetMesh workspace, or request a copy from the operator.</li>
+        <li><strong>Rectification:</strong> Update your display name, password, calendar selections, filters, and scheduling preferences at any time inside MeetMesh.</li>
+        <li><strong>Erasure (&ldquo;Right to be Forgotten&rdquo;):</strong> Disconnect Google Calendar or permanently delete your entire account directly under <strong>Settings &rarr; Account</strong>, or submit a deletion request to the operator.</li>
+        <li><strong>Restriction, objection &amp; portability:</strong> Contact the operator to request restriction of processing, object to processing based on legitimate interest, or request an export of your stored data.</li>
+        <li><strong>Supervisory authority:</strong> If you are in the EEA/UK and believe your data protection rights have been infringed, you have the right to lodge a complaint with your local data protection authority.</li>
       </ul>
     </section>
 
-    <section>
-      <h2>7. Contact</h2>
+    <section id="children">
+      <h2>9. Children&rsquo;s Privacy</h2>
+      <p>
+        MeetMesh is not intended for or directed to individuals under the age of 16 (or the applicable age of
+        digital consent in your jurisdiction). We do not knowingly collect personal data from children. If you
+        believe a child has provided personal data to this MeetMesh instance, please contact the operator so the
+        data can be promptly removed.
+      </p>
+    </section>
+
+    <section id="changes">
+      <h2>10. Changes to This Privacy Policy</h2>
+      <p>
+        We may update this Privacy Policy from time to time to reflect changes in MeetMesh&rsquo;s features,
+        security practices, or applicable legal and Google API requirements. When we make changes, we will update
+        the <strong>Last Updated</strong> date at the top of this page. Continued use of MeetMesh after updates
+        take effect constitutes acknowledgment of the revised policy.
+      </p>
+    </section>
+
+    <section id="contact">
+      <h2>11. Contact Information</h2>
       <p>{{contactHtml}}</p>
     </section>
 
     <footer>
-      <a href="/">Back to MeetMesh</a>
+      <span>&copy; MeetMesh &middot; Updated {{PolicyEffectiveDate}}</span>
+      <div class="footer-links">
+        <a href="/">Home</a>
+        <a href="/terms">Terms of Service</a>
+        <a href="/login">Sign in</a>
+      </div>
+    </footer>
+  </main>
+</body>
+</html>
+""";
+    }
+
+    internal static string RenderTermsOfServiceHtml(string? supportEmail, string? siteOrigin = null)
+    {
+        var safeOrigin = NormalizeSafeOrigin(siteOrigin);
+        var originClause = safeOrigin is not null
+            ? $" (<a href=\"{WebUtility.HtmlEncode(safeOrigin)}\">{WebUtility.HtmlEncode(safeOrigin)}</a>)"
+            : string.Empty;
+        var originMeta = safeOrigin is not null
+            ? $"<span><strong>Service URL:</strong> {WebUtility.HtmlEncode(safeOrigin)}</span>"
+            : string.Empty;
+        var contactHtml = BuildContactHtml(supportEmail, "these Terms of Service");
+
+        return $$"""
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Terms of Service — MeetMesh</title>
+  <meta name="description" content="Terms of Service for using MeetMesh calendar and scheduling poll auto-sync." />
+  <style>
+{{BuildSharedStyles()}}
+  </style>
+</head>
+<body>
+  <nav class="topbar" aria-label="Primary navigation">
+    <div class="topbar-inner">
+      <a class="brand" href="/">
+        <span class="brand-badge" aria-hidden="true">M</span>
+        <span>MeetMesh</span>
+      </a>
+      <div class="nav-links">
+        <a href="/">Home</a>
+        <a href="/privacy">Privacy Policy</a>
+        <a href="/terms" aria-current="page">Terms of Service</a>
+        <a class="nav-cta" href="/login">Sign in</a>
+      </div>
+    </div>
+  </nav>
+
+  <main>
+    <header class="doc-header">
+      <h1>MeetMesh Terms of Service</h1>
+      <p class="subtitle">
+        Terms governing access to and use of MeetMesh and its optional calendar and scheduling poll integrations.
+      </p>
+      <div class="meta">
+        <span><strong>Effective Date:</strong> {{PolicyEffectiveDate}}</span>
+        <span><strong>Last Updated:</strong> {{PolicyEffectiveDate}}</span>
+        {{originMeta}}
+      </div>
+    </header>
+
+    <section id="acceptance">
+      <h2>1. Acceptance of Terms</h2>
+      <p>
+        By accessing or using <strong>MeetMesh</strong>{{originClause}}, you agree to these Terms of Service and
+        our <a href="/privacy">Privacy Policy</a>. If you do not agree, do not use the service.
+      </p>
+    </section>
+
+    <section id="accounts">
+      <h2>2. Invite-Only Accounts &amp; Security</h2>
+      <ul>
+        <li>Accounts on this MeetMesh instance are provisioned by invitation only. You are responsible for keeping your password confidential and for all activity performed under your account.</li>
+        <li>You must provide accurate account information and use a strong password meeting MeetMesh&rsquo;s security requirements.</li>
+        <li>Notify the operator promptly if you suspect unauthorized access to your account.</li>
+      </ul>
+    </section>
+
+    <section id="integrations">
+      <h2>3. Third-Party Calendar &amp; Poll Integrations</h2>
+      <ul>
+        <li><strong>Google Calendar (Optional, Read-Only):</strong> If you connect Google Calendar via OAuth 2.0, you authorize MeetMesh to read calendar metadata, free/busy intervals, event details needed for your configured filters/preview, and push change notifications solely to provide availability syncing. You may disconnect Google Calendar at any time inside MeetMesh or from your Google Account settings.</li>
+        <li><strong>Subscribed <code>.ics</code> Feeds &amp; External Polls:</strong> You are responsible for ensuring you have the right to connect any iCalendar feed URL or external scheduling poll (LettuceMeet, Datumprikker, Timeful) you add to MeetMesh, and for complying with those third-party providers&rsquo; respective terms.</li>
+        <li><strong>Automated Availability Submissions:</strong> MeetMesh submits availability votes on your behalf according to your configured calendar rules, working hours, and buffers. You remain responsible for verifying critical scheduling commitments.</li>
+      </ul>
+    </section>
+
+    <section id="acceptable-use">
+      <h2>4. Acceptable Use</h2>
+      <p>You agree not to misuse MeetMesh, including by:</p>
+      <ul>
+        <li>Attempting to bypass authentication, rate limits, SSRF protections, or access another user&rsquo;s data.</li>
+        <li>Using MeetMesh to spam, disrupt, or overload external scheduling poll platforms or calendar servers.</li>
+        <li>Submitting unlawful, abusive, or malicious URLs or payloads through calendar feeds, polls, or webhooks.</li>
+      </ul>
+    </section>
+
+    <section id="availability">
+      <h2>5. Service Availability &amp; Disclaimer</h2>
+      <p>
+        MeetMesh is open-source software (source available at
+        <a href="https://github.com/RubenBroere/meet-mesh" target="_blank" rel="noopener noreferrer">github.com/RubenBroere/meet-mesh</a>)
+        provided on an <strong>&ldquo;as is&rdquo;</strong> and <strong>&ldquo;as available&rdquo;</strong> basis
+        without warranties of any kind, express or implied. External poll providers or third-party calendar APIs
+        may change or experience downtime outside MeetMesh&rsquo;s control. To the fullest extent permitted by
+        applicable law, the operator is not liable for missed meetings, inaccurate third-party poll updates, or
+        indirect or consequential damages arising from use of the service.
+      </p>
+    </section>
+
+    <section id="termination">
+      <h2>6. Account Termination &amp; Self-Deletion</h2>
+      <p>
+        You may permanently delete your account and all associated data at any time from
+        <strong>Settings &rarr; Account &rarr; Delete Account</strong> (or by contacting the operator). The
+        operator reserves the right to suspend or terminate accounts that violate these Terms or pose a security
+        risk to the instance.
+      </p>
+    </section>
+
+    <section id="changes">
+      <h2>7. Changes to These Terms</h2>
+      <p>
+        We may update these Terms of Service periodically and reflect updates via the <strong>Last Updated</strong>
+        date above. Continued use of MeetMesh after changes take effect constitutes acceptance of the revised Terms.
+      </p>
+    </section>
+
+    <section id="contact">
+      <h2>8. Contact</h2>
+      <p>{{contactHtml}}</p>
+    </section>
+
+    <footer>
+      <span>&copy; MeetMesh &middot; Updated {{PolicyEffectiveDate}}</span>
+      <div class="footer-links">
+        <a href="/">Home</a>
+        <a href="/privacy">Privacy Policy</a>
+        <a href="/login">Sign in</a>
+      </div>
     </footer>
   </main>
 </body>

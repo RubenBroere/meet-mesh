@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../App';
 import { createQueryClient } from '../api/queryClient';
+import { AccountSettingsSection } from '../components/AccountSettingsSection';
 import { AdminUsersPanel } from '../components/AdminUsersPanel';
 import { parseHashToken } from '../components/TokenActionView';
 
@@ -19,7 +20,7 @@ describe('Built-in authentication & admin users UI', () => {
     expect(parseHashToken('#other=1')).toBeNull();
   });
 
-  it('renders email/password sign-in form when unauthenticated and surfaces invalid credentials error', async () => {
+  it('renders public landing page at `/` without a login form, navigates to `/login` on Sign in, and surfaces invalid credentials error', async () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation((input) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
       if (url.includes('/api/auth/me')) {
@@ -49,6 +50,18 @@ describe('Built-in authentication & admin users UI', () => {
         <App />
       </QueryClientProvider>,
     );
+
+    // Public landing page must NOT put a login form on `/`
+    expect(
+      screen.getByRole('heading', { name: /keep your scheduling polls automatically in sync/i }),
+    ).toBeInTheDocument();
+    expect(screen.queryByLabelText('Password')).not.toBeInTheDocument();
+
+    // Navigating via Sign in goes to `/login` and renders the login form
+    const [firstSignIn] = screen.getAllByRole('link', { name: /sign in/i });
+    expect(firstSignIn).toBeDefined();
+    fireEvent.click(firstSignIn!);
+    expect(window.location.pathname).toBe('/login');
 
     const emailInput = await screen.findByLabelText('Email');
     const passwordInput = screen.getByLabelText('Password');
@@ -184,6 +197,53 @@ describe('Built-in authentication & admin users UI', () => {
       expect(screen.getByLabelText('Generated action link')).toHaveValue(
         'https://meet-mesh.example.com/#invite=secret-token-value',
       ),
+    );
+  });
+
+  it('supports self-service account deletion with password confirmation dialog', async () => {
+    const onAccountDeleted = vi.fn();
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      if (url.endsWith('/api/auth/account/delete') && init?.method === 'POST') {
+        return Promise.resolve(
+          new Response(JSON.stringify({ deleted: true }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          }),
+        );
+      }
+
+      return Promise.resolve(new Response(JSON.stringify({}), { status: 200 }));
+    });
+
+    const client = createQueryClient();
+    render(
+      <QueryClientProvider client={client}>
+        <AccountSettingsSection
+          user={{
+            id: 'user-2',
+            email: 'bob@meet-mesh.local',
+            displayName: 'Bob Host',
+            isAdmin: false,
+          }}
+          onAccountDeleted={onAccountDeleted}
+        />
+      </QueryClientProvider>,
+    );
+
+    fireEvent.change(screen.getByLabelText('Confirm with Current Password'), {
+      target: { value: 'bob-dev-password' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /^delete account$/i }));
+
+    const dialog = await screen.findByRole('alertdialog');
+    expect(dialog).toHaveTextContent(/delete your meetmesh account/i);
+    fireEvent.click(screen.getByRole('button', { name: /permanently delete/i }));
+
+    await waitFor(() => expect(onAccountDeleted).toHaveBeenCalledTimes(1));
+    expect(fetchMock).toHaveBeenCalledWith(
+      expect.stringContaining('/api/auth/account/delete'),
+      expect.objectContaining({ method: 'POST' }),
     );
   });
 });

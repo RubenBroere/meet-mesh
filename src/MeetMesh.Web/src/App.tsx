@@ -17,6 +17,7 @@ import { setUnauthorizedHandler } from './api/mutator';
 import { invalidatePollsAndGroups, invalidateWorkspaceQueries } from './api/queryClient';
 import { AdminUsersPanel } from './components/AdminUsersPanel';
 import { FailureAlertsBanner } from './components/FailureAlertsBanner';
+import { LandingPage } from './components/LandingPage';
 import { LoginView } from './components/LoginView';
 import { PollsPanel } from './components/PollsPanel';
 import { CalendarSourcesDrawer } from './components/schedule/CalendarSourcesDrawer';
@@ -58,11 +59,20 @@ function mapOAuthErrorCode(rawCode: string): string {
   return OAUTH_ERROR_MESSAGES[rawCode] ?? 'Google Calendar connection failed. Please try again.';
 }
 
+function normalizePathname(rawPath: string): string {
+  const trimmed = rawPath.replace(/\/+$/, '');
+  return trimmed ? trimmed.toLowerCase() : '/';
+}
+
 export function App() {
   const appVersion = getAppVersionDisplay();
   const queryClient = useQueryClient();
+  const [pathname, setPathname] = useState<string>(() =>
+    normalizePathname(window.location.pathname),
+  );
   const [sessionExpiredNotice, setSessionExpiredNotice] = useState(false);
   const [passwordResetSuccessNotice, setPasswordResetSuccessNotice] = useState(false);
+  const [accountDeletedNotice, setAccountDeletedNotice] = useState(false);
   const [hashToken, setHashToken] = useState<ParsedHashToken | null>(() =>
     parseHashToken(window.location.hash),
   );
@@ -87,9 +97,35 @@ export function App() {
   });
   const [signingOut, setSigningOut] = useState(false);
 
+  const navigateTo = (targetPath: string, replace = false) => {
+    const normalized = normalizePathname(targetPath);
+    if (normalizePathname(window.location.pathname) !== normalized || window.location.search) {
+      if (replace) {
+        window.history.replaceState(null, '', normalized);
+      } else {
+        window.history.pushState(null, '', normalized);
+      }
+    }
+    setPathname(normalized);
+  };
+
+  useEffect(() => {
+    const onPopState = () => {
+      setPathname(normalizePathname(window.location.pathname));
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
   const meQuery = useGetMe();
   const auth = meQuery.data ?? null;
   const isAuthenticated = Boolean(auth?.authenticated && auth.user);
+
+  useEffect(() => {
+    if (isAuthenticated && normalizePathname(window.location.pathname) === '/login') {
+      window.history.replaceState(null, '', '/');
+    }
+  }, [isAuthenticated, pathname]);
 
   const pollsQuery = useGetPolls(
     { includeArchived: true },
@@ -164,6 +200,9 @@ export function App() {
     setUnauthorizedHandler(() => {
       queryClient.setQueryData(getGetMeQueryKey(), { authenticated: false });
       setSessionExpiredNotice(true);
+      setAccountDeletedNotice(false);
+      window.history.replaceState(null, '', '/login');
+      setPathname('/login');
     });
     return () => setUnauthorizedHandler(null);
   }, [queryClient]);
@@ -217,8 +256,20 @@ export function App() {
   const handleAuthenticated = (authState: AuthStateDto) => {
     setSessionExpiredNotice(false);
     setPasswordResetSuccessNotice(false);
+    setAccountDeletedNotice(false);
     queryClient.setQueryData(getGetMeQueryKey(), authState);
     void invalidateWorkspaceQueries(queryClient);
+    navigateTo('/', true);
+  };
+
+  const handleAccountDeleted = () => {
+    setSessionExpiredNotice(false);
+    setPasswordResetSuccessNotice(false);
+    setAccountDeletedNotice(true);
+    setActiveTab('calendar');
+    queryClient.clear();
+    queryClient.setQueryData(getGetMeQueryKey(), { authenticated: false });
+    navigateTo('/login', true);
   };
 
   const handleLogout = async () => {
@@ -231,9 +282,11 @@ export function App() {
     } finally {
       setSigningOut(false);
       setSessionExpiredNotice(false);
+      setAccountDeletedNotice(false);
       setActiveTab('calendar');
       queryClient.clear();
       queryClient.setQueryData(getGetMeQueryKey(), { authenticated: false });
+      navigateTo('/login', true);
     }
   };
 
@@ -268,54 +321,75 @@ export function App() {
         onPasswordResetCompleted={() => {
           clearHashFragment();
           setPasswordResetSuccessNotice(true);
+          setAccountDeletedNotice(false);
           queryClient.clear();
           queryClient.setQueryData(getGetMeQueryKey(), { authenticated: false });
+          navigateTo('/login', true);
         }}
-        onCancel={clearHashFragment}
+        onCancel={() => {
+          clearHashFragment();
+          navigateTo('/login', true);
+        }}
       />
     );
   }
 
-  if (meQuery.isError && !auth) {
-    const errMsg =
-      meQuery.error instanceof Error ? meQuery.error.message : 'Could not reach MeetMesh API.';
-    return (
-      <div role="alert" className="flex min-h-screen items-center justify-center p-6">
-        <div className="max-w-md rounded-xl border border-rose-500/30 bg-slate-900 p-6 text-center">
-          <h1 className="text-lg font-semibold text-white">MeetMesh Unavailable</h1>
-          <p className="mt-2 text-sm text-rose-300">{errMsg}</p>
-          <button
-            type="button"
-            onClick={() => void meQuery.refetch()}
-            className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-500"
-          >
-            <RefreshCw className="h-4 w-4" aria-hidden="true" />
-            Retry
-          </button>
+  const isLoginRoute = pathname === '/login';
+  const hasCalendarCallbackParams = Boolean(
+    new URLSearchParams(window.location.search).get('calendar') ||
+      new URLSearchParams(window.location.search).get('calendarError'),
+  );
+
+  if (!isAuthenticated) {
+    if (!isLoginRoute && !hasCalendarCallbackParams) {
+      return <LandingPage onSignIn={() => navigateTo('/login')} />;
+    }
+
+    if (meQuery.isError && !auth) {
+      const errMsg =
+        meQuery.error instanceof Error ? meQuery.error.message : 'Could not reach MeetMesh API.';
+      return (
+        <div role="alert" className="flex min-h-screen items-center justify-center p-6">
+          <div className="max-w-md rounded-xl border border-rose-500/30 bg-slate-900 p-6 text-center">
+            <h1 className="text-lg font-semibold text-white">MeetMesh Unavailable</h1>
+            <p className="mt-2 text-sm text-rose-300">{errMsg}</p>
+            <button
+              type="button"
+              onClick={() => void meQuery.refetch()}
+              className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-500"
+            >
+              <RefreshCw className="h-4 w-4" aria-hidden="true" />
+              Retry
+            </button>
+          </div>
         </div>
-      </div>
-    );
-  }
+      );
+    }
 
-  if (!auth) {
-    return (
-      <div
-        role="status"
-        className="flex min-h-screen items-center justify-center text-sm text-slate-400"
-      >
-        Loading MeetMesh…
-      </div>
-    );
-  }
+    if (!auth) {
+      return (
+        <div
+          role="status"
+          className="flex min-h-screen items-center justify-center text-sm text-slate-400"
+        >
+          Loading MeetMesh…
+        </div>
+      );
+    }
 
-  if (!auth.authenticated || !auth.user) {
     return (
       <LoginView
         sessionExpiredNotice={sessionExpiredNotice}
         passwordResetSuccessNotice={passwordResetSuccessNotice}
+        accountDeletedNotice={accountDeletedNotice}
         onAuthenticated={handleAuthenticated}
+        onNavigateHome={() => navigateTo('/')}
       />
     );
+  }
+
+  if (!auth?.user) {
+    return null;
   }
 
   const polls = pollsQuery.data ?? [];
@@ -583,6 +657,7 @@ export function App() {
               calendars={calendars}
               oauthError={oauthError}
               onDismissOAuthError={() => setOauthError(null)}
+              onAccountDeleted={handleAccountDeleted}
             />
           )}
 
@@ -594,12 +669,20 @@ export function App() {
 
       <footer className="border-t border-slate-900/80 py-3">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 sm:px-6">
-          <a
-            href="/privacy"
-            className="text-xs text-slate-500 underline-offset-2 transition hover:text-indigo-300 hover:underline"
-          >
-            Privacy Policy
-          </a>
+          <div className="flex items-center gap-4">
+            <a
+              href="/privacy"
+              className="text-xs text-slate-500 underline-offset-2 transition hover:text-indigo-300 hover:underline"
+            >
+              Privacy Policy
+            </a>
+            <a
+              href="/terms"
+              className="text-xs text-slate-500 underline-offset-2 transition hover:text-indigo-300 hover:underline"
+            >
+              Terms of Service
+            </a>
+          </div>
           <span
             className="text-xs text-slate-500"
             title={appVersion.title}
