@@ -20,7 +20,7 @@ RUN dotnet build src/MeetMesh.Api/MeetMesh.Api.csproj \
     --no-restore
 
 # Stage 2: Generate TypeScript DTOs/React Query hooks via Orval & build React + Vite SPA
-FROM node:24-alpine AS web-build
+FROM node:25-alpine AS web-build
 WORKDIR /src/web
 
 ARG APP_VERSION=0.0.0-dev
