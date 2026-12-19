@@ -298,10 +298,7 @@ export function formatCompactDateRange(
 ): string | null {
   const startKey = getDateKeyForInstant(startIso, timeZone);
   if (!startKey) {
-    const fallbackEndKey = getDateKeyForInstant(endIso, timeZone);
-    if (!fallbackEndKey) return null;
-    const { month, day } = parseDateKey(fallbackEndKey);
-    return `${MONTH_SHORT_NAMES[month - 1]} ${day}`;
+    return null;
   }
 
   const startParsed = parseDateKey(startKey);

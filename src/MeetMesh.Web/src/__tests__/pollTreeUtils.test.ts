@@ -63,7 +63,6 @@ function makePoll(
     earliestCandidateStartAt: null,
     latestCandidateEndAt: null,
     lastSyncedAt: '2026-12-10T08:00:00Z',
-    hasEvaluatedSlots: true,
     createdAt: '2026-12-10T07:00:00Z',
     updatedAt: '2026-12-10T08:00:00Z',
     latestAttempt: null,

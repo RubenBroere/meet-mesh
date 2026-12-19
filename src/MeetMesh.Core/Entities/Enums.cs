@@ -1,11 +1,5 @@
 namespace MeetMesh.Core.Entities;
 
-public enum BookingStatus
-{
-    Confirmed = 0,
-    Cancelled = 1
-}
-
 public enum PollProvider
 {
     LettuceMeet = 0,
@@ -68,8 +62,7 @@ public enum PollSlotVote
 public enum ScheduleEventSource
 {
     Google = 0,
-    Subscribed = 1,
-    Booking = 2
+    Subscribed = 1
 }
 
 public enum CalendarEventExclusionReason

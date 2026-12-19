@@ -78,29 +78,6 @@ internal static class EndpointHelpers
         return polls.Count;
     }
 
-    public static bool IsSafeLocalUrl(string? url)
-    {
-        if (string.IsNullOrWhiteSpace(url) || url[0] != '/')
-        {
-            return false;
-        }
-
-        if (url.Length > 1 && (url[1] == '/' || url[1] == '\\'))
-        {
-            return false;
-        }
-
-        foreach (var ch in url)
-        {
-            if (ch < 0x20 || ch == 0x7F)
-            {
-                return false;
-            }
-        }
-
-        return true;
-    }
-
     public static bool IsValidEmail(string email)
     {
         if (string.IsNullOrWhiteSpace(email) || email.Length > 320)

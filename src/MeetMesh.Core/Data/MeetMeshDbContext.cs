@@ -30,8 +30,6 @@ public sealed class MeetMeshDbContext(DbContextOptions<MeetMeshDbContext> option
     public DbSet<UserConnection> UserConnections => Set<UserConnection>();
     public DbSet<MonitoredCalendar> MonitoredCalendars => Set<MonitoredCalendar>();
     public DbSet<UserSettings> UserSettings => Set<UserSettings>();
-    public DbSet<BookingLink> BookingLinks => Set<BookingLink>();
-    public DbSet<Booking> Bookings => Set<Booking>();
     public DbSet<PollGroup> PollGroups => Set<PollGroup>();
     public DbSet<SyncedPoll> SyncedPolls => Set<SyncedPoll>();
     public DbSet<PollSyncAttempt> PollSyncAttempts => Set<PollSyncAttempt>();
@@ -42,8 +40,6 @@ public sealed class MeetMeshDbContext(DbContextOptions<MeetMeshDbContext> option
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
-
-        modelBuilder.HasPostgresExtension("btree_gist");
 
         modelBuilder.Entity<User>(e =>
         {
@@ -180,58 +176,6 @@ public sealed class MeetMeshDbContext(DbContextOptions<MeetMeshDbContext> option
                 .WithOne(u => u.Settings)
                 .HasForeignKey<UserSettings>(x => x.UserId)
                 .OnDelete(DeleteBehavior.Cascade);
-        });
-
-        modelBuilder.Entity<BookingLink>(e =>
-        {
-            e.ToTable("booking_links");
-            e.HasKey(x => x.Id);
-            e.Property(x => x.Id).HasColumnName("id");
-            e.Property(x => x.UserId).HasColumnName("user_id");
-            e.Property(x => x.Slug).HasColumnName("slug").HasMaxLength(120).IsRequired();
-            e.Property(x => x.Title).HasColumnName("title").HasMaxLength(200).IsRequired();
-            e.Property(x => x.AllowedDurations).HasColumnName("allowed_durations").IsRequired();
-            e.Property(x => x.BufferBeforeMinutes).HasColumnName("buffer_before_minutes");
-            e.Property(x => x.BufferAfterMinutes).HasColumnName("buffer_after_minutes");
-            e.Property(x => x.ExpiresAt).HasColumnName("expires_at");
-            e.Property(x => x.MaxUses).HasColumnName("max_uses");
-            e.Property(x => x.CurrentUses).HasColumnName("current_uses");
-            e.Property(x => x.IsActive).HasColumnName("is_active");
-            e.Property(x => x.CreatedAt).HasColumnName("created_at");
-            e.Property<uint>("xmin").IsRowVersion();
-
-            e.HasIndex(x => x.Slug).IsUnique();
-            e.HasIndex(x => x.UserId);
-            e.HasOne(x => x.User)
-                .WithMany(u => u.BookingLinks)
-                .HasForeignKey(x => x.UserId)
-                .OnDelete(DeleteBehavior.Cascade);
-        });
-
-        modelBuilder.Entity<Booking>(e =>
-        {
-            e.ToTable("bookings");
-            e.HasKey(x => x.Id);
-            e.Property(x => x.Id).HasColumnName("id");
-            e.Property(x => x.UserId).HasColumnName("user_id");
-            e.Property(x => x.BookingLinkId).HasColumnName("booking_link_id");
-            e.Property(x => x.GuestName).HasColumnName("guest_name").HasMaxLength(200).IsRequired();
-            e.Property(x => x.GuestEmail).HasColumnName("guest_email").HasMaxLength(320).IsRequired();
-            e.Property(x => x.DurationMinutes).HasColumnName("duration_minutes");
-            e.Property(x => x.TimeSlot).HasColumnName("time_slot").HasColumnType("tstzrange");
-            e.Property(x => x.Status).HasColumnName("status").HasConversion<string>().HasMaxLength(32);
-            e.Property(x => x.GoogleEventId).HasColumnName("google_event_id").HasMaxLength(256);
-            e.Property(x => x.CreatedAt).HasColumnName("created_at");
-
-            e.HasIndex(x => x.UserId);
-            e.HasOne(x => x.User)
-                .WithMany(u => u.Bookings)
-                .HasForeignKey(x => x.UserId)
-                .OnDelete(DeleteBehavior.Cascade);
-            e.HasOne(x => x.BookingLink)
-                .WithMany(l => l.Bookings)
-                .HasForeignKey(x => x.BookingLinkId)
-                .OnDelete(DeleteBehavior.Restrict);
         });
 
         var nullableWindowsConverter = new ValueConverter<List<DailyWorkingWindow>?, string?>(

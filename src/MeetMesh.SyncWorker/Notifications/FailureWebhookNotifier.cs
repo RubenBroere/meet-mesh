@@ -1,4 +1,3 @@
-using System.Net;
 using System.Net.Http.Json;
 using MeetMesh.Core.Entities;
 using MeetMesh.Core.Options;
@@ -156,7 +155,4 @@ public sealed class FailureWebhookNotifier(
             return (false, "Could not reach the webhook endpoint. Verify the URL, TLS certificate, and network availability.");
         }
     }
-
-    public static bool IsRestrictedAddress(IPAddress address) =>
-        OutboundUrlValidator.IsRestrictedAddress(address);
 }

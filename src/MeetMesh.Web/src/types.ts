@@ -129,8 +129,6 @@ export type {
   ValidateAuthTokenResponse,
 };
 
-export type AuthUser = AuthUserDto;
-export type AuthState = AuthStateDto;
 export type DayOfWeekName = IsoDayOfWeek;
 
 export type CalendarFilterConfig = Pick<

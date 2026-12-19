@@ -14,22 +14,6 @@ namespace MeetMesh.SyncWorker.Tests;
 
 public sealed class ConnectorAndNotifierTests
 {
-    [Theory]
-    [InlineData("127.0.0.1", true)]
-    [InlineData("10.0.0.5", true)]
-    [InlineData("172.16.0.1", true)]
-    [InlineData("192.168.1.10", true)]
-    [InlineData("169.254.169.254", true)]
-    [InlineData("::1", true)]
-    [InlineData("fc00::1", true)]
-    [InlineData("93.184.216.34", false)]
-    [InlineData("1.1.1.1", false)]
-    public void FailureWebhookNotifier_BlocksPrivateAndLoopbackIps(string ip, bool expectedRestricted)
-    {
-        var addr = IPAddress.Parse(ip);
-        Assert.Equal(expectedRestricted, FailureWebhookNotifier.IsRestrictedAddress(addr));
-    }
-
     [Fact]
     public async Task FailureWebhookNotifier_SendTestNotification_RejectsRedirectsAndSanitizesNetworkErrors()
     {
@@ -191,7 +175,7 @@ public sealed class ConnectorAndNotifierTests
             new Interval(Instant.FromUtc(2026, 12, 14, 9, 30), Instant.FromUtc(2026, 12, 14, 10, 0))
         };
 
-        var result = await connector.SyncAsync(new PollSyncContext(
+        var result = await connector.SyncAsync(CreateSyncContext(
             poll,
             settings,
             null,
@@ -265,7 +249,7 @@ public sealed class ConnectorAndNotifierTests
             RespectWorkingHours = false
         };
 
-        var result = await connector.SyncAsync(new PollSyncContext(
+        var result = await connector.SyncAsync(CreateSyncContext(
             poll,
             new UserSettings { UserId = poll.UserId, TimeZoneId = "UTC", WeeklyWindows = UserSettings.CreateDefaultWindows() },
             null,
@@ -336,7 +320,7 @@ public sealed class ConnectorAndNotifierTests
             RespectWorkingHours = true
         };
 
-        var result = await connector.SyncAsync(new PollSyncContext(
+        var result = await connector.SyncAsync(CreateSyncContext(
             poll,
             new UserSettings { UserId = poll.UserId, TimeZoneId = "UTC", WeeklyWindows = UserSettings.CreateDefaultWindows() },
             null,
@@ -421,7 +405,7 @@ public sealed class ConnectorAndNotifierTests
             RespectWorkingHours = true
         };
 
-        var result = await connector.SyncAsync(new PollSyncContext(
+        var result = await connector.SyncAsync(CreateSyncContext(
             poll,
             new UserSettings { UserId = poll.UserId, TimeZoneId = "UTC", WeeklyWindows = UserSettings.CreateDefaultWindows() },
             null,
@@ -503,7 +487,7 @@ public sealed class ConnectorAndNotifierTests
             RespectWorkingHours = true
         };
 
-        var result = await connector.SyncAsync(new PollSyncContext(
+        var result = await connector.SyncAsync(CreateSyncContext(
             poll,
             new UserSettings { UserId = poll.UserId, TimeZoneId = "UTC", WeeklyWindows = UserSettings.CreateDefaultWindows() },
             null,
@@ -580,7 +564,7 @@ public sealed class ConnectorAndNotifierTests
             RespectWorkingHours = true
         };
 
-        var result = await connector.SyncAsync(new PollSyncContext(
+        var result = await connector.SyncAsync(CreateSyncContext(
             poll,
             new UserSettings { UserId = poll.UserId, TimeZoneId = "UTC", WeeklyWindows = UserSettings.CreateDefaultWindows() },
             null,
@@ -645,7 +629,7 @@ public sealed class ConnectorAndNotifierTests
             RespectWorkingHours = true
         };
 
-        var result = await connector.SyncAsync(new PollSyncContext(
+        var result = await connector.SyncAsync(CreateSyncContext(
             poll,
             new UserSettings { UserId = poll.UserId, TimeZoneId = "UTC", WeeklyWindows = UserSettings.CreateDefaultWindows() },
             null,
@@ -679,7 +663,7 @@ public sealed class ConnectorAndNotifierTests
             ParticipantName = "Alice"
         };
 
-        var result = await connector.SyncAsync(new PollSyncContext(
+        var result = await connector.SyncAsync(CreateSyncContext(
             poll,
             new UserSettings { UserId = poll.UserId },
             null,
@@ -723,7 +707,7 @@ public sealed class ConnectorAndNotifierTests
             ParticipantName = "Alice"
         };
 
-        var result = await connector.SyncAsync(new PollSyncContext(
+        var result = await connector.SyncAsync(CreateSyncContext(
             poll,
             new UserSettings { UserId = poll.UserId },
             null,
@@ -804,7 +788,7 @@ public sealed class ConnectorAndNotifierTests
             WeeklyWindows = UserSettings.CreateDefaultWindows()
         };
 
-        var result = await connector.SyncAsync(new PollSyncContext(
+        var result = await connector.SyncAsync(CreateSyncContext(
             poll,
             settings,
             null,
@@ -843,7 +827,7 @@ public sealed class ConnectorAndNotifierTests
             ParticipantName = "Alice"
         };
 
-        var result = await connector.SyncAsync(new PollSyncContext(
+        var result = await connector.SyncAsync(CreateSyncContext(
             poll,
             new UserSettings { UserId = poll.UserId },
             null,
@@ -886,7 +870,7 @@ public sealed class ConnectorAndNotifierTests
             ParticipantName = "Alice"
         };
 
-        var result = await connector.SyncAsync(new PollSyncContext(
+        var result = await connector.SyncAsync(CreateSyncContext(
             poll,
             new UserSettings { UserId = poll.UserId },
             null,
@@ -965,7 +949,7 @@ public sealed class ConnectorAndNotifierTests
             new Interval(Instant.FromUtc(2026, 12, 14, 9, 30), Instant.FromUtc(2026, 12, 14, 10, 0))
         };
 
-        var result = await connector.SyncAsync(new PollSyncContext(
+        var result = await connector.SyncAsync(CreateSyncContext(
             poll,
             settings,
             null,
@@ -1051,7 +1035,7 @@ public sealed class ConnectorAndNotifierTests
             new Interval(Instant.FromUtc(2026, 12, 14, 14, 0), Instant.FromUtc(2026, 12, 14, 14, 30))
         };
 
-        var result = await connector.SyncAsync(new PollSyncContext(
+        var result = await connector.SyncAsync(CreateSyncContext(
             poll,
             settings,
             null,
@@ -1135,7 +1119,7 @@ public sealed class ConnectorAndNotifierTests
             new Interval(Instant.FromUtc(2026, 12, 14, 11, 0), Instant.FromUtc(2026, 12, 14, 12, 0))
         };
 
-        var result = await connector.SyncAsync(new PollSyncContext(
+        var result = await connector.SyncAsync(CreateSyncContext(
             poll,
             settings,
             null,
@@ -1207,12 +1191,12 @@ public sealed class ConnectorAndNotifierTests
             WeeklyWindows = UserSettings.CreateDefaultWindows()
         };
 
-        var result = await connector.SyncAsync(new PollSyncContext(
+        var result = await connector.SyncAsync(CreateSyncContext(
             poll,
             settings,
             null,
             (_, _) => Task.FromResult<IReadOnlyList<Interval>>([]),
-            PersistExternalResponseIdAsync: (id, _) =>
+            persistExternalResponseIdAsync: (id, _) =>
             {
                 persistedIds.Add(id);
                 return Task.CompletedTask;
@@ -1250,7 +1234,7 @@ public sealed class ConnectorAndNotifierTests
             ParticipantName = "Alice"
         };
 
-        var result = await connector.SyncAsync(new PollSyncContext(
+        var result = await connector.SyncAsync(CreateSyncContext(
             poll,
             new UserSettings { UserId = poll.UserId },
             "abc\r\nX-Injected: evil",
@@ -1301,7 +1285,7 @@ public sealed class ConnectorAndNotifierTests
             RespectWorkingHours = false
         };
 
-        var result = await connector.SyncAsync(new PollSyncContext(
+        var result = await connector.SyncAsync(CreateSyncContext(
             poll,
             new UserSettings { UserId = poll.UserId, TimeZoneId = "UTC", WeeklyWindows = UserSettings.CreateDefaultWindows() },
             null,
@@ -1364,7 +1348,7 @@ public sealed class ConnectorAndNotifierTests
             RespectWorkingHours = true
         };
 
-        var result = await connector.SyncAsync(new PollSyncContext(
+        var result = await connector.SyncAsync(CreateSyncContext(
             poll,
             new UserSettings { UserId = poll.UserId, TimeZoneId = "UTC", WeeklyWindows = UserSettings.CreateDefaultWindows() },
             null,
@@ -1424,7 +1408,7 @@ public sealed class ConnectorAndNotifierTests
             RespectWorkingHours = true
         };
 
-        var result = await connector.SyncAsync(new PollSyncContext(
+        var result = await connector.SyncAsync(CreateSyncContext(
             poll,
             new UserSettings { UserId = poll.UserId, TimeZoneId = "UTC", WeeklyWindows = UserSettings.CreateDefaultWindows() },
             "my-secret-session-value",
@@ -1464,7 +1448,7 @@ public sealed class ConnectorAndNotifierTests
             ParticipantName = "Alice"
         };
 
-        var result = await connector.SyncAsync(new PollSyncContext(
+        var result = await connector.SyncAsync(CreateSyncContext(
             poll,
             new UserSettings { UserId = poll.UserId },
             null,
@@ -1498,7 +1482,7 @@ public sealed class ConnectorAndNotifierTests
             ParticipantName = "Alice"
         };
 
-        var result = await connector.SyncAsync(new PollSyncContext(
+        var result = await connector.SyncAsync(CreateSyncContext(
             poll,
             new UserSettings { UserId = poll.UserId },
             null,
@@ -1538,7 +1522,7 @@ public sealed class ConnectorAndNotifierTests
             ParticipantName = "Alice"
         };
 
-        var result = await connector.SyncAsync(new PollSyncContext(
+        var result = await connector.SyncAsync(CreateSyncContext(
             poll,
             new UserSettings { UserId = poll.UserId },
             null,
@@ -1571,7 +1555,7 @@ public sealed class ConnectorAndNotifierTests
             ParticipantName = "Alice"
         };
 
-        var result = await connector.SyncAsync(new PollSyncContext(
+        var result = await connector.SyncAsync(CreateSyncContext(
             poll,
             new UserSettings { UserId = poll.UserId },
             null,
@@ -1644,13 +1628,13 @@ public sealed class ConnectorAndNotifierTests
             new Interval(Instant.FromUtc(2026, 12, 18, 10, 0), Instant.FromUtc(2026, 12, 18, 11, 0))
         };
 
-        var result = await connector.SyncAsync(new PollSyncContext(
+        var result = await connector.SyncAsync(CreateSyncContext(
             poll,
             settings,
             null,
             (_, _) => Task.FromResult<IReadOnlyList<Interval>>(busy),
-            EffectiveParticipantName: "Ruben Party",
-            EffectiveRespectWorkingHours: true));
+            participantName: "Ruben Party",
+            respectWorkingHours: true));
 
         Assert.Equal(PollSyncStatus.Synced, result.Status);
         Assert.Equal(1, result.SlotsEvaluated);
@@ -1659,6 +1643,27 @@ public sealed class ConnectorAndNotifierTests
         Assert.Contains("2026-12-18T00:00:00Z", postedBody!, StringComparison.Ordinal);
         Assert.Contains("\"name\":\"Ruben Party\"", postedBody!, StringComparison.Ordinal);
     }
+
+    private static PollSyncContext CreateSyncContext(
+        SyncedPoll poll,
+        UserSettings settings,
+        string? decryptedProviderToken,
+        Func<Interval, CancellationToken, Task<IReadOnlyList<Interval>>> fetchBusyIntervalsAsync,
+        string? participantName = null,
+        string? participantEmail = null,
+        bool? respectWorkingHours = null,
+        bool? markBufferOverlapAsMaybe = null,
+        Func<string, CancellationToken, Task>? persistExternalResponseIdAsync = null) =>
+        new(
+            poll,
+            settings,
+            decryptedProviderToken,
+            fetchBusyIntervalsAsync,
+            ParticipantName: participantName ?? poll.ParticipantName ?? string.Empty,
+            ParticipantEmail: participantEmail ?? poll.ParticipantEmail,
+            RespectWorkingHours: respectWorkingHours ?? poll.RespectWorkingHours ?? true,
+            MarkBufferOverlapAsMaybe: markBufferOverlapAsMaybe ?? poll.MarkBufferOverlapAsMaybe ?? false,
+            PersistExternalResponseIdAsync: persistExternalResponseIdAsync);
 
     private static HttpResponseMessage JsonResponse(string json, HttpStatusCode code = HttpStatusCode.OK) =>
         new(code) { Content = new StringContent(json, Encoding.UTF8, "application/json") };

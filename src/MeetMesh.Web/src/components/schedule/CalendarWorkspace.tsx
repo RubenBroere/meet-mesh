@@ -211,7 +211,14 @@ export function CalendarWorkspace({
   );
 
   const pollsMissingSlots = useMemo(
-    () => allPollsInLens.filter((p) => !p.hasSlotData && p.isEnabled),
+    () =>
+      allPollsInLens.filter(
+        (p) =>
+          !p.hasSlotData &&
+          p.isEnabled &&
+          p.syncStatus !== 'Pending' &&
+          p.syncStatus !== 'Syncing',
+      ),
     [allPollsInLens],
   );
 
@@ -303,7 +310,7 @@ export function CalendarWorkspace({
 
   const handleJumpToPoll = (poll: SchedulePollOverlayDto) => {
     const targetDateKey = getDateKeyForInstant(
-      poll.earliestSlotStart ?? poll.latestSlotEnd,
+      poll.earliestSlotStart,
       effectiveTimeZone,
     );
     if (targetDateKey) {
@@ -583,7 +590,7 @@ export function CalendarWorkspace({
                           poll.latestSlotEnd,
                           effectiveTimeZone,
                         );
-                        const canJump = Boolean(poll.earliestSlotStart ?? poll.latestSlotEnd);
+                        const canJump = Boolean(poll.earliestSlotStart);
                         return (
                           <div
                             key={poll.pollId}
@@ -767,7 +774,7 @@ export function CalendarWorkspace({
         </div>
       )}
 
-      {/* Legacy Polls Missing Cached Slots Hint */}
+      {/* Unsynced Polls Hint */}
       {pollsMissingSlots.length > 0 && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-800 bg-slate-900/60 px-3.5 py-2 text-xs text-slate-300">
           <span>

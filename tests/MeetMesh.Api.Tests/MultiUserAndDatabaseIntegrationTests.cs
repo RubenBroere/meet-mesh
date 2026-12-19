@@ -17,7 +17,6 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using NodaTime;
-using Npgsql;
 using Xunit;
 
 namespace MeetMesh.Api.Tests;
@@ -50,7 +49,6 @@ public sealed class MultiUserAndDatabaseIntegrationTests(MeetMeshWebApplicationF
         var checks = root.GetProperty("checks");
         Assert.Equal("Healthy", checks.GetProperty("postgresql").GetProperty("status").GetString());
         Assert.Equal("Healthy", checks.GetProperty("hangfire").GetProperty("status").GetString());
-        Assert.False(checks.TryGetProperty("keycloak", out _));
     }
 
     [Fact]
@@ -68,99 +66,6 @@ public sealed class MultiUserAndDatabaseIntegrationTests(MeetMeshWebApplicationF
 
         var aliceResp = await aliceClient.GetAsync("/hangfire");
         Assert.Equal(HttpStatusCode.OK, aliceResp.StatusCode);
-    }
-
-    [Fact]
-    public async Task BookingsExclusionConstraint_PreventsDoubleBookingSameHost_AllowsDifferentHostsAndCancelled()
-    {
-        using var scope = factory.Services.CreateScope();
-        var db = scope.ServiceProvider.GetRequiredService<MeetMeshDbContext>();
-        var now = SystemClock.Instance.GetCurrentInstant();
-
-        var hostA = new User
-        {
-            Email = $"hosta-{Guid.NewGuid():N}@meet-mesh.local",
-            DisplayName = "Host A",
-            PasswordHash = "test-hash",
-            SecurityStamp = "test-stamp-a",
-            CreatedAt = now
-        };
-        var hostB = new User
-        {
-            Email = $"hostb-{Guid.NewGuid():N}@meet-mesh.local",
-            DisplayName = "Host B",
-            PasswordHash = "test-hash",
-            SecurityStamp = "test-stamp-b",
-            CreatedAt = now
-        };
-        db.Users.AddRange(hostA, hostB);
-
-        var linkA = new BookingLink { User = hostA, Slug = $"slug-a-{Guid.NewGuid():N}", Title = "30m", CreatedAt = now };
-        var linkB = new BookingLink { User = hostB, Slug = $"slug-b-{Guid.NewGuid():N}", Title = "30m", CreatedAt = now };
-        db.BookingLinks.AddRange(linkA, linkB);
-        await db.SaveChangesAsync();
-
-        var slot1 = new Interval(Instant.FromUtc(2026, 12, 20, 10, 0), Instant.FromUtc(2026, 12, 20, 10, 30));
-        var overlappingSlot = new Interval(Instant.FromUtc(2026, 12, 20, 10, 15), Instant.FromUtc(2026, 12, 20, 10, 45));
-
-        db.Bookings.Add(new Booking
-        {
-            UserId = hostA.Id,
-            BookingLinkId = linkA.Id,
-            GuestName = "Guest 1",
-            GuestEmail = "g1@example.com",
-            DurationMinutes = 30,
-            TimeSlot = slot1,
-            Status = BookingStatus.Confirmed,
-            CreatedAt = now
-        });
-        await db.SaveChangesAsync();
-
-        // 1. Overlapping booking for DIFFERENT host (hostB) must succeed
-        db.Bookings.Add(new Booking
-        {
-            UserId = hostB.Id,
-            BookingLinkId = linkB.Id,
-            GuestName = "Guest B",
-            GuestEmail = "gb@example.com",
-            DurationMinutes = 30,
-            TimeSlot = overlappingSlot,
-            Status = BookingStatus.Confirmed,
-            CreatedAt = now
-        });
-        await db.SaveChangesAsync();
-
-        // 2. Overlapping CANCELLED booking for hostA must succeed
-        db.Bookings.Add(new Booking
-        {
-            UserId = hostA.Id,
-            BookingLinkId = linkA.Id,
-            GuestName = "Cancelled Guest",
-            GuestEmail = "cancel@example.com",
-            DurationMinutes = 30,
-            TimeSlot = overlappingSlot,
-            Status = BookingStatus.Cancelled,
-            CreatedAt = now
-        });
-        await db.SaveChangesAsync();
-
-        // 3. Overlapping CONFIRMED booking for hostA must violate PostgreSQL exclusion constraint 23P01
-        db.Bookings.Add(new Booking
-        {
-            UserId = hostA.Id,
-            BookingLinkId = linkA.Id,
-            GuestName = "Double Book Guest",
-            GuestEmail = "double@example.com",
-            DurationMinutes = 30,
-            TimeSlot = overlappingSlot,
-            Status = BookingStatus.Confirmed,
-            CreatedAt = now
-        });
-
-        var ex = await Assert.ThrowsAsync<DbUpdateException>(() => db.SaveChangesAsync());
-        var pgEx = Assert.IsType<PostgresException>(ex.InnerException);
-        Assert.Equal("23P01", pgEx.SqlState);
-        Assert.Equal("ex_bookings_user_interval_no_overlap", pgEx.ConstraintName);
     }
 
     [Fact]
@@ -747,10 +652,9 @@ public sealed class MultiUserAndDatabaseIntegrationTests(MeetMeshWebApplicationF
     }
 
     [Fact]
-    public async Task SecurityMiddleware_EnforcesSecurityHeaders_Csrf_OpenRedirect_AndApi404()
+    public async Task SecurityMiddleware_EnforcesSecurityHeaders_Csrf_AndApi404()
     {
         var alice = factory.CreateAuthenticatedClient("alice");
-        var anon = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
 
         // Security headers & unknown /api route -> 404 (not SPA HTML)
         var missingApiResp = await alice.GetAsync("/api/does-not-exist");
@@ -785,14 +689,6 @@ public sealed class MultiUserAndDatabaseIntegrationTests(MeetMeshWebApplicationF
         cookieNoXrwReq.Headers.Add("Cookie", "meet-mesh.session=fake-cookie-value");
         var cookieNoXrwResp = await alice.SendAsync(cookieNoXrwReq);
         Assert.Equal(HttpStatusCode.Forbidden, cookieNoXrwResp.StatusCode);
-
-        // Open redirect prevention on /api/auth/login
-        var openRedirectResp = await anon.GetAsync("/api/auth/login?returnUrl=/\\evil.com");
-        Assert.NotEqual(HttpStatusCode.OK, openRedirectResp.StatusCode);
-        if (openRedirectResp.Headers.Location is not null)
-        {
-            Assert.DoesNotContain("evil.com", openRedirectResp.Headers.Location.ToString(), StringComparison.OrdinalIgnoreCase);
-        }
     }
 
     [Fact]

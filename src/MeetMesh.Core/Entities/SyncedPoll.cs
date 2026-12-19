@@ -87,7 +87,7 @@ public sealed class SyncedPoll
     public Instant? ResolveLatestSlotEnd() =>
         LastEvaluatedSlots is { Count: > 0 }
             ? LastEvaluatedSlots.Max(s => s.End)
-            : LatestCandidateEndAt;
+            : null;
 }
 
 public sealed class PollSyncAttempt

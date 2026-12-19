@@ -222,7 +222,6 @@ describe('App navigation and de-jargoned UI', () => {
       earliestCandidateStartAt: '2027-02-17T18:00:00Z',
       latestCandidateEndAt: '2027-02-19T21:00:00Z',
       lastSyncedAt: '2026-12-14T08:00:00Z',
-      hasEvaluatedSlots: true,
       createdAt: '2026-12-14T07:00:00Z',
       updatedAt: '2026-12-14T08:00:00Z',
       latestAttempt: null,

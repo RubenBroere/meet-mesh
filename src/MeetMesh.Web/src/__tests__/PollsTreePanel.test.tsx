@@ -94,7 +94,6 @@ const workPoll: SyncedPollDto = {
   earliestCandidateStartAt: null,
   latestCandidateEndAt: null,
   lastSyncedAt: '2026-12-14T08:00:00Z',
-  hasEvaluatedSlots: true,
   createdAt: '2026-12-14T07:00:00Z',
   updatedAt: '2026-12-14T08:00:00Z',
   latestAttempt: null,

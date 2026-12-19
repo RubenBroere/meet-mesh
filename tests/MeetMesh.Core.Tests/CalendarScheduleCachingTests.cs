@@ -49,8 +49,7 @@ public sealed class CalendarScheduleCachingTests
         public Task SyncWatchChannelsAsync(Guid userId, Uri? webhookCallbackUrl, CancellationToken ct = default) => throw new NotImplementedException();
         public Task<int> RenewExpiringWatchesAsync(Guid? userId, Uri? webhookCallbackUrl, Duration renewBeforeExpiry, CancellationToken ct = default) => throw new NotImplementedException();
         public Task DisconnectAsync(Guid userId, CancellationToken ct = default) => throw new NotImplementedException();
-        public Task<IReadOnlyList<Interval>> GetBusyIntervalsAsync(Guid userId, Interval window, CancellationToken ct = default) => throw new NotImplementedException();
-        public Task<IReadOnlyList<Interval>> GetBusyIntervalsAsync(Guid userId, Interval window, string fallbackTimeZoneId, IReadOnlyList<GoogleCalendarQuery>? calendarQueries, CancellationToken ct = default) => throw new NotImplementedException();
+        public Task<IReadOnlyList<Interval>> GetBusyIntervalsAsync(Guid userId, Interval window, string fallbackTimeZoneId, IReadOnlyList<GoogleCalendarQuery> calendarQueries, CancellationToken ct = default) => throw new NotImplementedException();
     }
 
     private sealed class StubSubscribedCalendarService(
@@ -78,7 +77,7 @@ public sealed class CalendarScheduleCachingTests
 
         public Task<SubscribedCalendar> SubscribeAsync(Guid userId, string name, string rawFeedUrl, CancellationToken ct = default) => throw new NotImplementedException();
         public Task<SubscribedCalendar> RefreshAsync(Guid userId, Guid subscriptionId, CancellationToken ct = default) => throw new NotImplementedException();
-        public Task<IReadOnlyList<Interval>> GetBusyIntervalsAsync(Guid userId, Interval window, string fallbackTimeZoneId, IReadOnlyList<SubscribedCalendarQuery>? calendarQueries = null, CancellationToken ct = default) => throw new NotImplementedException();
+        public Task<IReadOnlyList<Interval>> GetBusyIntervalsAsync(Guid userId, Interval window, string fallbackTimeZoneId, IReadOnlyList<SubscribedCalendarQuery> calendarQueries, CancellationToken ct = default) => throw new NotImplementedException();
     }
 
     private sealed class StubHttpMessageHandler(

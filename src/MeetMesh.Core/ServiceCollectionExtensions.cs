@@ -14,8 +14,6 @@ namespace MeetMesh.Core;
 
 public static class ServiceCollectionExtensions
 {
-    public const string GoogleApiHttpClientName = "MeetMesh.GoogleApi";
-
     public static IServiceCollection AddMeetMeshCore(
         this IServiceCollection services,
         IConfiguration configuration,
@@ -60,11 +58,6 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IAvailabilityEngine, AvailabilityEngine>();
         services.AddSingleton<ITokenProtector, DataProtectionTokenProtector>();
         services.AddSingleton<IPasswordHashingService, PasswordHashingService>();
-
-        services.AddHttpClient(GoogleApiHttpClientName, client =>
-        {
-            client.Timeout = TimeSpan.FromSeconds(30);
-        });
 
         services.AddScoped<ICalendarProvider, GoogleCalendarProvider>();
 

@@ -73,7 +73,6 @@ public static class PollEndpoints
         Instant? EarliestCandidateStartAt,
         Instant? LatestCandidateEndAt,
         Instant? LastSyncedAt,
-        bool HasEvaluatedSlots,
         Instant CreatedAt,
         Instant UpdatedAt,
         PollAttemptSummaryDto? LatestAttempt);
@@ -725,7 +724,6 @@ public static class PollEndpoints
         poll.ResolveEarliestSlotStart(),
         poll.LatestCandidateEndAt,
         poll.LastSyncedAt,
-        poll.LastEvaluatedSlots is not null,
         poll.CreatedAt,
         poll.UpdatedAt,
         latestAttempt is null

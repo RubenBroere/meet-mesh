@@ -270,10 +270,23 @@ file sealed class TestPollConnector(
             context.Settings,
             context.RespectWorkingHours);
 
+        var supportsMaybe = Provider is PollProvider.Datumprikker or PollProvider.Timeful && context.MarkBufferOverlapAsMaybe;
         var available = evaluations.Count(e => e.Status == SlotEvaluationStatus.Available);
-        var maybe = Provider is PollProvider.Datumprikker or PollProvider.Timeful && context.MarkBufferOverlapAsMaybe
+        var maybe = supportsMaybe
             ? evaluations.Count(e => e.Status == SlotEvaluationStatus.BufferConflict)
             : 0;
+
+        var evaluatedSlots = PollSlotSnapshotBuilder.BuildMergedSlots(
+            evaluations.Select(e => new SyncedPollSlot(
+                e.Slot.Start,
+                e.Slot.End,
+                IsAllDay: false,
+                e.Status,
+                e.Status == SlotEvaluationStatus.Available
+                    ? PollSlotVote.Available
+                    : e.Status == SlotEvaluationStatus.BufferConflict && supportsMaybe
+                        ? PollSlotVote.Maybe
+                        : PollSlotVote.Unavailable)));
 
         return PollSyncResult.Success(
             evaluated: evaluations.Count,
@@ -281,6 +294,7 @@ file sealed class TestPollConnector(
             maybe: maybe,
             title: context.Poll.Title ?? $"{Provider} Poll ({context.Poll.ExternalPollId})",
             responseId: context.Poll.ExternalResponseId ?? $"test-resp-{context.Poll.ExternalPollId}",
-            latestEnd: candidates.Last().End);
+            latestEnd: candidates.Last().End,
+            evaluatedSlots: evaluatedSlots);
     }
 }

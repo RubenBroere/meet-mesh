@@ -49,10 +49,6 @@ public sealed record CalendarEventSnapshot(
     string CalendarKey,
     string CalendarName);
 
-public sealed record CalendarEventsFetchResult(
-    IReadOnlyList<CalendarEventSnapshot> Events,
-    IReadOnlyList<string> Warnings);
-
 public readonly record struct CalendarBucketFetchKey(string CalendarKey, Interval Bucket);
 
 public sealed record CalendarBucketEventsResult(
@@ -104,13 +100,8 @@ public interface ICalendarProvider
     Task<IReadOnlyList<Interval>> GetBusyIntervalsAsync(
         Guid userId,
         Interval window,
-        CancellationToken ct = default);
-
-    Task<IReadOnlyList<Interval>> GetBusyIntervalsAsync(
-        Guid userId,
-        Interval window,
         string fallbackTimeZoneId,
-        IReadOnlyList<GoogleCalendarQuery>? calendarQueries,
+        IReadOnlyList<GoogleCalendarQuery> calendarQueries,
         CancellationToken ct = default);
 
     Task<IReadOnlyDictionary<CalendarBucketFetchKey, CalendarBucketEventsResult>> GetCalendarEventsAsync(

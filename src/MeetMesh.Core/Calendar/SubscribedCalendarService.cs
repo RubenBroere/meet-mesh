@@ -29,7 +29,7 @@ public interface ISubscribedCalendarService
         Guid userId,
         Interval window,
         string fallbackTimeZoneId,
-        IReadOnlyList<SubscribedCalendarQuery>? calendarQueries = null,
+        IReadOnlyList<SubscribedCalendarQuery> calendarQueries,
         CancellationToken ct = default);
 
     Task<IReadOnlyDictionary<CalendarBucketFetchKey, CalendarBucketEventsResult>> GetCalendarEventsAsync(
@@ -180,41 +180,26 @@ public sealed class SubscribedCalendarService(
         Guid userId,
         Interval window,
         string fallbackTimeZoneId,
-        IReadOnlyList<SubscribedCalendarQuery>? calendarQueries = null,
+        IReadOnlyList<SubscribedCalendarQuery> calendarQueries,
         CancellationToken ct = default)
     {
-        List<(SubscribedCalendar Subscription, CalendarEventFilter Filter)> targets;
-        if (calendarQueries is null)
+        if (calendarQueries.Count == 0)
         {
-            var enabled = await db.SubscribedCalendars
-                .AsNoTracking()
-                .Where(s => s.UserId == userId && s.IsEnabled)
-                .ToListAsync(ct);
-
-            targets = enabled
-                .Select(s => (s, CalendarEventFilter.FromCalendar(s)))
-                .ToList();
+            return [];
         }
-        else
+
+        var targetIds = calendarQueries.Select(q => q.SubscriptionId).Distinct().ToList();
+        var subsById = await db.SubscribedCalendars
+            .AsNoTracking()
+            .Where(s => s.UserId == userId && targetIds.Contains(s.Id))
+            .ToDictionaryAsync(s => s.Id, ct);
+
+        var targets = new List<(SubscribedCalendar Subscription, CalendarEventFilter Filter)>();
+        foreach (var query in calendarQueries)
         {
-            if (calendarQueries.Count == 0)
+            if (subsById.TryGetValue(query.SubscriptionId, out var sub))
             {
-                return [];
-            }
-
-            var targetIds = calendarQueries.Select(q => q.SubscriptionId).Distinct().ToList();
-            var subsById = await db.SubscribedCalendars
-                .AsNoTracking()
-                .Where(s => s.UserId == userId && targetIds.Contains(s.Id))
-                .ToDictionaryAsync(s => s.Id, ct);
-
-            targets = [];
-            foreach (var query in calendarQueries)
-            {
-                if (subsById.TryGetValue(query.SubscriptionId, out var sub))
-                {
-                    targets.Add((sub, query.Filter));
-                }
+                targets.Add((sub, query.Filter));
             }
         }
 

@@ -240,7 +240,7 @@ export function App() {
   const handleViewPollInCalendar = (poll: SyncedPollDto) => {
     const timeZone = resolveSafeTimeZone(settings?.timeZoneId);
     const targetDateKey = getDateKeyForInstant(
-      poll.earliestCandidateStartAt ?? poll.latestCandidateEndAt,
+      poll.earliestCandidateStartAt,
       timeZone,
     );
     if (targetDateKey) {

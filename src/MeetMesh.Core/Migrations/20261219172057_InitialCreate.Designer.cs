@@ -13,8 +13,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace MeetMesh.Core.Migrations
 {
     [DbContext(typeof(MeetMeshDbContext))]
-    [Migration("20261211145229_AddPollGroupsAndCalendarEventFilters")]
-    partial class AddPollGroupsAndCalendarEventFilters
+    [Migration("20261219172057_InitialCreate")]
+    partial class InitialCreate
     {
         /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -24,133 +24,7 @@ namespace MeetMesh.Core.Migrations
                 .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
-            NpgsqlModelBuilderExtensions.HasPostgresExtension(modelBuilder, "btree_gist");
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
-
-            modelBuilder.Entity("MeetMesh.Core.Entities.Booking", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("uuid")
-                        .HasColumnName("id");
-
-                    b.Property<Guid>("BookingLinkId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("booking_link_id");
-
-                    b.Property<Instant>("CreatedAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("created_at");
-
-                    b.Property<int>("DurationMinutes")
-                        .HasColumnType("integer")
-                        .HasColumnName("duration_minutes");
-
-                    b.Property<string>("GoogleEventId")
-                        .HasMaxLength(256)
-                        .HasColumnType("character varying(256)")
-                        .HasColumnName("google_event_id");
-
-                    b.Property<string>("GuestEmail")
-                        .IsRequired()
-                        .HasMaxLength(320)
-                        .HasColumnType("character varying(320)")
-                        .HasColumnName("guest_email");
-
-                    b.Property<string>("GuestName")
-                        .IsRequired()
-                        .HasMaxLength(200)
-                        .HasColumnType("character varying(200)")
-                        .HasColumnName("guest_name");
-
-                    b.Property<string>("Status")
-                        .IsRequired()
-                        .HasMaxLength(32)
-                        .HasColumnType("character varying(32)")
-                        .HasColumnName("status");
-
-                    b.Property<Interval>("TimeSlot")
-                        .HasColumnType("tstzrange")
-                        .HasColumnName("time_slot");
-
-                    b.Property<Guid>("UserId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("user_id");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("BookingLinkId");
-
-                    b.HasIndex("UserId");
-
-                    b.ToTable("bookings", (string)null);
-                });
-
-            modelBuilder.Entity("MeetMesh.Core.Entities.BookingLink", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("uuid")
-                        .HasColumnName("id");
-
-                    b.PrimitiveCollection<int[]>("AllowedDurations")
-                        .IsRequired()
-                        .HasColumnType("integer[]")
-                        .HasColumnName("allowed_durations");
-
-                    b.Property<int>("BufferAfterMinutes")
-                        .HasColumnType("integer")
-                        .HasColumnName("buffer_after_minutes");
-
-                    b.Property<int>("BufferBeforeMinutes")
-                        .HasColumnType("integer")
-                        .HasColumnName("buffer_before_minutes");
-
-                    b.Property<Instant>("CreatedAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("created_at");
-
-                    b.Property<int>("CurrentUses")
-                        .HasColumnType("integer")
-                        .HasColumnName("current_uses");
-
-                    b.Property<Instant?>("ExpiresAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("expires_at");
-
-                    b.Property<bool>("IsActive")
-                        .HasColumnType("boolean")
-                        .HasColumnName("is_active");
-
-                    b.Property<int?>("MaxUses")
-                        .HasColumnType("integer")
-                        .HasColumnName("max_uses");
-
-                    b.Property<string>("Slug")
-                        .IsRequired()
-                        .HasMaxLength(120)
-                        .HasColumnType("character varying(120)")
-                        .HasColumnName("slug");
-
-                    b.Property<string>("Title")
-                        .IsRequired()
-                        .HasMaxLength(200)
-                        .HasColumnType("character varying(200)")
-                        .HasColumnName("title");
-
-                    b.Property<Guid>("UserId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("user_id");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("Slug")
-                        .IsUnique();
-
-                    b.HasIndex("UserId");
-
-                    b.ToTable("booking_links", (string)null);
-                });
 
             modelBuilder.Entity("MeetMesh.Core.Entities.MonitoredCalendar", b =>
                 {
@@ -232,6 +106,9 @@ namespace MeetMesh.Core.Migrations
                         .IsUnique()
                         .HasFilter("webhook_channel_id IS NOT NULL");
 
+                    b.HasIndex("WebhookExpiresAt")
+                        .HasFilter("webhook_expires_at IS NOT NULL");
+
                     b.HasIndex("UserConnectionId", "GoogleCalendarId")
                         .IsUnique();
 
@@ -291,6 +168,12 @@ namespace MeetMesh.Core.Migrations
                         .HasColumnType("character varying(200)")
                         .HasColumnName("participant_name_override");
 
+                    b.Property<int>("SortOrder")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0)
+                        .HasColumnName("sort_order");
+
                     b.Property<Instant>("UpdatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("updated_at");
@@ -313,8 +196,9 @@ namespace MeetMesh.Core.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("UserId", "Name")
-                        .IsUnique();
+                    b.HasIndex("UserId");
+
+                    b.HasIndex("UserId", "SortOrder");
 
                     b.ToTable("poll_groups", (string)null);
                 });
@@ -509,6 +393,10 @@ namespace MeetMesh.Core.Migrations
                         .HasColumnType("character varying(2000)")
                         .HasColumnName("last_error_message");
 
+                    b.Property<string>("LastEvaluatedSlots")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("last_evaluated_slots");
+
                     b.Property<Instant?>("LastSyncedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("last_synced_at");
@@ -551,6 +439,12 @@ namespace MeetMesh.Core.Migrations
                         .HasColumnType("boolean")
                         .HasColumnName("respect_working_hours");
 
+                    b.Property<int>("SortOrder")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0)
+                        .HasColumnName("sort_order");
+
                     b.Property<string>("SyncStatus")
                         .IsRequired()
                         .HasMaxLength(32)
@@ -570,11 +464,21 @@ namespace MeetMesh.Core.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("user_id");
 
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
                     b.HasKey("Id");
 
                     b.HasIndex("PollGroupId");
 
+                    b.HasIndex("IsEnabled", "SyncStatus");
+
                     b.HasIndex("UserId", "SyncStatus");
+
+                    b.HasIndex("UserId", "PollGroupId", "SortOrder");
 
                     b.HasIndex("UserId", "Provider", "ExternalPollId")
                         .IsUnique();
@@ -605,21 +509,126 @@ namespace MeetMesh.Core.Migrations
                         .HasColumnType("character varying(320)")
                         .HasColumnName("email");
 
-                    b.Property<string>("KeycloakSubject")
+                    b.Property<int>("FailedLoginCount")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0)
+                        .HasColumnName("failed_login_count");
+
+                    b.Property<bool>("IsActive")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true)
+                        .HasColumnName("is_active");
+
+                    b.Property<bool>("IsAdmin")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("is_admin");
+
+                    b.Property<Instant?>("LastLoginAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_login_at");
+
+                    b.Property<Instant?>("LockoutEnd")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("lockout_end");
+
+                    b.Property<string>("PasswordHash")
                         .IsRequired()
-                        .HasMaxLength(200)
-                        .HasColumnType("character varying(200)")
-                        .HasColumnName("keycloak_subject");
+                        .HasMaxLength(512)
+                        .HasColumnType("character varying(512)")
+                        .HasColumnName("password_hash");
+
+                    b.Property<string>("SecurityStamp")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("security_stamp");
 
                     b.HasKey("Id");
 
                     b.HasIndex("Email")
                         .IsUnique();
 
-                    b.HasIndex("KeycloakSubject")
+                    b.ToTable("users", (string)null);
+                });
+
+            modelBuilder.Entity("MeetMesh.Core.Entities.UserActionToken", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Instant?>("ConsumedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("consumed_at");
+
+                    b.Property<Instant>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid?>("CreatedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by_user_id");
+
+                    b.Property<string>("DisplayName")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("display_name");
+
+                    b.Property<string>("Email")
+                        .IsRequired()
+                        .HasMaxLength(320)
+                        .HasColumnType("character varying(320)")
+                        .HasColumnName("email");
+
+                    b.Property<Instant>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("expires_at");
+
+                    b.Property<bool>("IsAdmin")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("is_admin");
+
+                    b.Property<string>("Purpose")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("purpose");
+
+                    b.Property<Instant?>("RevokedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("revoked_at");
+
+                    b.Property<Guid?>("TargetUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("target_user_id");
+
+                    b.Property<string>("TokenHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("token_hash");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CreatedByUserId");
+
+                    b.HasIndex("ExpiresAt");
+
+                    b.HasIndex("TargetUserId");
+
+                    b.HasIndex("TokenHash")
                         .IsUnique();
 
-                    b.ToTable("users", (string)null);
+                    b.HasIndex("Purpose", "Email");
+
+                    b.ToTable("user_action_tokens", (string)null);
                 });
 
             modelBuilder.Entity("MeetMesh.Core.Entities.UserConnection", b =>
@@ -659,6 +668,12 @@ namespace MeetMesh.Core.Migrations
                     b.Property<Guid>("UserId")
                         .HasColumnType("uuid")
                         .HasColumnName("user_id");
+
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
 
                     b.HasKey("Id");
 
@@ -737,36 +752,6 @@ namespace MeetMesh.Core.Migrations
                     b.ToTable("data_protection_keys", (string)null);
                 });
 
-            modelBuilder.Entity("MeetMesh.Core.Entities.Booking", b =>
-                {
-                    b.HasOne("MeetMesh.Core.Entities.BookingLink", "BookingLink")
-                        .WithMany("Bookings")
-                        .HasForeignKey("BookingLinkId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-
-                    b.HasOne("MeetMesh.Core.Entities.User", "User")
-                        .WithMany("Bookings")
-                        .HasForeignKey("UserId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-
-                    b.Navigation("BookingLink");
-
-                    b.Navigation("User");
-                });
-
-            modelBuilder.Entity("MeetMesh.Core.Entities.BookingLink", b =>
-                {
-                    b.HasOne("MeetMesh.Core.Entities.User", "User")
-                        .WithMany("BookingLinks")
-                        .HasForeignKey("UserId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-
-                    b.Navigation("User");
-                });
-
             modelBuilder.Entity("MeetMesh.Core.Entities.MonitoredCalendar", b =>
                 {
                     b.HasOne("MeetMesh.Core.Entities.UserConnection", "UserConnection")
@@ -829,6 +814,23 @@ namespace MeetMesh.Core.Migrations
                     b.Navigation("User");
                 });
 
+            modelBuilder.Entity("MeetMesh.Core.Entities.UserActionToken", b =>
+                {
+                    b.HasOne("MeetMesh.Core.Entities.User", "CreatedByUser")
+                        .WithMany()
+                        .HasForeignKey("CreatedByUserId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("MeetMesh.Core.Entities.User", "TargetUser")
+                        .WithMany("ActionTokens")
+                        .HasForeignKey("TargetUserId")
+                        .OnDelete(DeleteBehavior.Cascade);
+
+                    b.Navigation("CreatedByUser");
+
+                    b.Navigation("TargetUser");
+                });
+
             modelBuilder.Entity("MeetMesh.Core.Entities.UserConnection", b =>
                 {
                     b.HasOne("MeetMesh.Core.Entities.User", "User")
@@ -851,11 +853,6 @@ namespace MeetMesh.Core.Migrations
                     b.Navigation("User");
                 });
 
-            modelBuilder.Entity("MeetMesh.Core.Entities.BookingLink", b =>
-                {
-                    b.Navigation("Bookings");
-                });
-
             modelBuilder.Entity("MeetMesh.Core.Entities.PollGroup", b =>
                 {
                     b.Navigation("Polls");
@@ -868,9 +865,7 @@ namespace MeetMesh.Core.Migrations
 
             modelBuilder.Entity("MeetMesh.Core.Entities.User", b =>
                 {
-                    b.Navigation("BookingLinks");
-
-                    b.Navigation("Bookings");
+                    b.Navigation("ActionTokens");
 
                     b.Navigation("Connection");
 

@@ -8,20 +8,11 @@ public sealed record PollSyncContext(
     UserSettings Settings,
     string? DecryptedProviderToken,
     Func<Interval, CancellationToken, Task<IReadOnlyList<Interval>>> FetchBusyIntervalsAsync,
-    string? EffectiveParticipantName = null,
-    string? EffectiveParticipantEmail = null,
-    bool? EffectiveRespectWorkingHours = null,
-    bool? EffectiveMarkBufferOverlapAsMaybe = null,
-    Func<string, CancellationToken, Task>? PersistExternalResponseIdAsync = null)
-{
-    public string ParticipantName => !string.IsNullOrWhiteSpace(EffectiveParticipantName)
-        ? EffectiveParticipantName
-        : Poll.ParticipantName ?? string.Empty;
-
-    public string? ParticipantEmail => EffectiveParticipantEmail ?? Poll.ParticipantEmail;
-    public bool RespectWorkingHours => EffectiveRespectWorkingHours ?? Poll.RespectWorkingHours ?? true;
-    public bool MarkBufferOverlapAsMaybe => EffectiveMarkBufferOverlapAsMaybe ?? Poll.MarkBufferOverlapAsMaybe ?? false;
-}
+    string ParticipantName,
+    string? ParticipantEmail,
+    bool RespectWorkingHours,
+    bool MarkBufferOverlapAsMaybe,
+    Func<string, CancellationToken, Task>? PersistExternalResponseIdAsync = null);
 
 public sealed record PollSyncResult(
     PollSyncStatus Status,

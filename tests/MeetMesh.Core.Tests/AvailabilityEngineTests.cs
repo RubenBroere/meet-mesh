@@ -99,42 +99,6 @@ public sealed class AvailabilityEngineTests
     }
 
     [Fact]
-    public void ComputeBookableStartTimes_SubtractsExpandedBusyAndSlicesDuration()
-    {
-        var monday = new LocalDate(2026, 12, 14);
-        var settings = CreateSettings("UTC", bufferBefore: 15, bufferAfter: 15);
-        settings.WeeklyWindows =
-        [
-            new DailyWorkingWindow { DayOfWeek = IsoDayOfWeek.Monday, Enabled = true, StartTime = "09:00", EndTime = "12:00" }
-        ];
-
-        // Busy 10:00–11:00 -> with 15m buffers blocks 09:45–11:15
-        // Open windows left: 09:00–09:45 (45m) and 11:15–12:00 (45m)
-        var busy = new[]
-        {
-            new Interval(monday.At(new LocalTime(10, 0)).InUtc().ToInstant(), monday.At(new LocalTime(11, 0)).InUtc().ToInstant())
-        };
-
-        var range = new Interval(
-            monday.At(new LocalTime(0, 0)).InUtc().ToInstant(),
-            monday.PlusDays(1).At(new LocalTime(0, 0)).InUtc().ToInstant());
-
-        var starts = _engine.ComputeBookableStartTimes(
-            range,
-            busy,
-            settings,
-            meetingDuration: Duration.FromMinutes(30),
-            stepInterval: Duration.FromMinutes(15));
-
-        // 09:00, 09:15 (from 09:00–09:45) and 11:15, 11:30 (from 11:15–12:00)
-        Assert.Equal(4, starts.Count);
-        Assert.Equal(monday.At(new LocalTime(9, 0)).InUtc().ToInstant(), starts[0]);
-        Assert.Equal(monday.At(new LocalTime(9, 15)).InUtc().ToInstant(), starts[1]);
-        Assert.Equal(monday.At(new LocalTime(11, 15)).InUtc().ToInstant(), starts[2]);
-        Assert.Equal(monday.At(new LocalTime(11, 30)).InUtc().ToInstant(), starts[3]);
-    }
-
-    [Fact]
     public void EvaluateCandidateSlots_MultipleWindowsPerDay_AllowsBothWindowsAndBlocksGap()
     {
         var monday = new LocalDate(2026, 12, 14);
@@ -343,7 +307,7 @@ public sealed class AvailabilityEngineTests
     }
 
     [Fact]
-    public void EvaluateCandidateSlots_IgnoresUnboundedBusyIntervalsAndRejectsUnboundedRange()
+    public void EvaluateCandidateSlots_IgnoresUnboundedBusyIntervals()
     {
         var monday = new LocalDate(2026, 12, 14);
         var candidate = new Interval(
@@ -354,9 +318,5 @@ public sealed class AvailabilityEngineTests
         var settings = CreateSettings("UTC", bufferBefore: 0, bufferAfter: 0);
         var results = _engine.EvaluateCandidateSlots([candidate], [unboundedBusy], settings, respectWorkingHours: true);
         Assert.Equal(SlotEvaluationStatus.Available, results[0].Status);
-
-        var emptyStarts = _engine.ComputeBookableStartTimes(
-            new Interval(null, null), [], settings, Duration.FromMinutes(30), Duration.FromMinutes(15));
-        Assert.Empty(emptyStarts);
     }
 }

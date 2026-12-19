@@ -28,20 +28,11 @@ public interface IAvailabilityEngine
         IEnumerable<DailyWorkingWindow> windows);
 
     IReadOnlyList<Interval> MergeIntervals(IEnumerable<Interval> intervals);
-
-    IReadOnlyList<Instant> ComputeBookableStartTimes(
-        Interval searchRange,
-        IReadOnlyList<Interval> busyIntervals,
-        UserSettings settings,
-        Duration meetingDuration,
-        Duration? stepInterval = null,
-        int? bufferBeforeOverride = null,
-        int? bufferAfterOverride = null);
 }
 
 public sealed class AvailabilityEngine : IAvailabilityEngine
 {
-    private const int MaxBookableSearchDays = 366;
+    private const int MaxCandidateSpanDays = 366;
     private static readonly LocalTimePattern TimePattern = LocalTimePattern.CreateWithInvariantCulture("HH:mm");
 
     internal readonly record struct ParsedWorkingWindow(
@@ -311,63 +302,6 @@ public sealed class AvailabilityEngine : IAvailabilityEngine
         return merged;
     }
 
-    public IReadOnlyList<Instant> ComputeBookableStartTimes(
-        Interval searchRange,
-        IReadOnlyList<Interval> busyIntervals,
-        UserSettings settings,
-        Duration meetingDuration,
-        Duration? stepInterval = null,
-        int? bufferBeforeOverride = null,
-        int? bufferAfterOverride = null)
-    {
-        if (!searchRange.HasStart || !searchRange.HasEnd ||
-            meetingDuration <= Duration.Zero ||
-            searchRange.Duration < meetingDuration)
-        {
-            return [];
-        }
-
-        if (searchRange.Duration > Duration.FromDays(MaxBookableSearchDays))
-        {
-            throw new ArgumentOutOfRangeException(
-                nameof(searchRange),
-                $"Search range cannot exceed {MaxBookableSearchDays} days.");
-        }
-
-        var step = stepInterval ?? Duration.FromMinutes(15);
-        if (step <= Duration.Zero)
-        {
-            step = meetingDuration;
-        }
-
-        var timeZone = ResolveTimeZone(settings.TimeZoneId);
-        var windowsByDay = BuildWindowLookup(settings.WeeklyWindows);
-
-        var bufferBefore = Duration.FromMinutes(Math.Max(0, bufferBeforeOverride ?? settings.BufferBeforeMinutes));
-        var bufferAfter = Duration.FromMinutes(Math.Max(0, bufferAfterOverride ?? settings.BufferAfterMinutes));
-
-        var expandedBusy = MergeIntervals(
-            busyIntervals
-                .Where(b => b.HasStart && b.HasEnd && b.End > b.Start)
-                .Select(b => new Interval(b.Start - bufferBefore, b.End + bufferAfter)));
-
-        var workingIntervals = BuildWorkingIntervalsInRange(searchRange, timeZone, windowsByDay);
-        var openIntervals = SubtractIntervals(workingIntervals, expandedBusy);
-
-        var starts = new List<Instant>();
-        foreach (var open in openIntervals)
-        {
-            var cursor = open.Start;
-            while (cursor + meetingDuration <= open.End)
-            {
-                starts.Add(cursor);
-                cursor += step;
-            }
-        }
-
-        return starts;
-    }
-
     private static DateTimeZone ResolveTimeZone(string? timeZoneId)
     {
         if (string.IsNullOrWhiteSpace(timeZoneId))
@@ -439,7 +373,7 @@ public sealed class AvailabilityEngine : IAvailabilityEngine
 
             // Cap per-candidate day expansion to avoid pathological multi-year single candidates
             var spanDays = Period.DaysBetween(startDate, endDate);
-            var boundedEnd = spanDays > MaxBookableSearchDays ? startDate.PlusDays(MaxBookableSearchDays) : endDate;
+            var boundedEnd = spanDays > MaxCandidateSpanDays ? startDate.PlusDays(MaxCandidateSpanDays) : endDate;
             for (var d = startDate; d <= boundedEnd; d = d.PlusDays(1))
             {
                 dates.Add(d);
@@ -517,93 +451,5 @@ public sealed class AvailabilityEngine : IAvailabilityEngine
         }
 
         return false;
-    }
-
-    private IReadOnlyList<Interval> BuildWorkingIntervalsInRange(
-        Interval searchRange,
-        DateTimeZone timeZone,
-        Dictionary<IsoDayOfWeek, List<ParsedWorkingWindow>> windowsByDay)
-    {
-        // Include startDate - 1 so overnight windows that began the previous evening cover early-morning slots
-        var startDate = searchRange.Start.InZone(timeZone).Date;
-        if (startDate > LocalDate.MinIsoValue)
-        {
-            startDate = startDate.PlusDays(-1);
-        }
-
-        var endDate = searchRange.End.InZone(timeZone).Date;
-        var rawIntervals = new List<Interval>();
-
-        for (var date = startDate; date <= endDate; date = date.PlusDays(1))
-        {
-            if (!windowsByDay.TryGetValue(date.DayOfWeek, out var windows))
-            {
-                continue;
-            }
-
-            foreach (var window in windows)
-            {
-                var winStart = timeZone.AtLeniently(date + window.Start).ToInstant();
-                var winEndDate = window.CrossesMidnight ? date.PlusDays(1) : date;
-                var winEnd = timeZone.AtLeniently(winEndDate + window.End).ToInstant();
-
-                if (winEnd <= winStart)
-                {
-                    continue;
-                }
-
-                var clampedStart = winStart < searchRange.Start ? searchRange.Start : winStart;
-                var clampedEnd = winEnd > searchRange.End ? searchRange.End : winEnd;
-
-                if (clampedEnd > clampedStart)
-                {
-                    rawIntervals.Add(new Interval(clampedStart, clampedEnd));
-                }
-            }
-        }
-
-        return MergeIntervals(rawIntervals);
-    }
-
-    private static IReadOnlyList<Interval> SubtractIntervals(
-        IReadOnlyList<Interval> openRanges,
-        IReadOnlyList<Interval> sortedBusy)
-    {
-        var result = new List<Interval>();
-
-        foreach (var open in openRanges)
-        {
-            var cursor = open.Start;
-            foreach (var busy in sortedBusy)
-            {
-                if (busy.End <= cursor)
-                {
-                    continue;
-                }
-
-                if (busy.Start >= open.End)
-                {
-                    break;
-                }
-
-                if (busy.Start > cursor)
-                {
-                    result.Add(new Interval(cursor, busy.Start));
-                }
-
-                cursor = busy.End > cursor ? busy.End : cursor;
-                if (cursor >= open.End)
-                {
-                    break;
-                }
-            }
-
-            if (cursor < open.End)
-            {
-                result.Add(new Interval(cursor, open.End));
-            }
-        }
-
-        return result;
     }
 }

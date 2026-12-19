@@ -161,7 +161,6 @@ public static class SettingsEndpoints
             TestWebhookRequest? request,
             ClaimsPrincipal principal,
             MeetMeshDbContext db,
-            ICalendarScheduleCache scheduleCache,
             IFailureWebhookNotifier webhookNotifier,
             IClock clock,
             CancellationToken ct) =>

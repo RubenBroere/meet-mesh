@@ -422,35 +422,6 @@ public sealed class CalendarScheduleService(
         var plan = CalendarQueryPlan.FromPollGroup(activeGroup);
         var evaluatedEvents = EvaluateEventsForLens(rawEvents, monitoredCalendars, subscribedCalendars, plan);
 
-        // Include confirmed local bookings overlapping the window
-        var localBookings = await db.Bookings
-            .AsNoTracking()
-            .Include(b => b.BookingLink)
-            .Where(b => b.UserId == userId &&
-                        b.Status == BookingStatus.Confirmed &&
-                        b.TimeSlot.Start < window.End &&
-                        window.Start < b.TimeSlot.End)
-            .ToListAsync(ct);
-
-        foreach (var booking in localBookings)
-        {
-            var bookingTitle = !string.IsNullOrWhiteSpace(booking.BookingLink?.Title)
-                ? $"{booking.BookingLink.Title} ({booking.GuestName})"
-                : $"Booking: {booking.GuestName}";
-
-            evaluatedEvents.Add(new ScheduleCalendarEventDto(
-                $"booking:{booking.Id:D}",
-                bookingTitle,
-                booking.TimeSlot.Start,
-                booking.TimeSlot.End,
-                IsAllDay: false,
-                ScheduleEventSource.Booking,
-                "meet-mesh-bookings",
-                "MeetMesh Bookings",
-                CountsAsBusy: true,
-                CalendarEventExclusionReason.None));
-        }
-
         evaluatedEvents.Sort((a, b) =>
         {
             var cmp = a.Start.CompareTo(b.Start);

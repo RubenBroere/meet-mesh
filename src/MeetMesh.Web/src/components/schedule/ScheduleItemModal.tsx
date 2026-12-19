@@ -108,11 +108,7 @@ function EventDetailBody({
 }) {
   const accent = getCalendarAccent(event.calendarKey);
   const sourceLabel =
-    event.source === 'Google'
-      ? 'Google Calendar'
-      : event.source === 'Subscribed'
-        ? 'ICS Feed'
-        : 'Booking';
+    event.source === 'Google' ? 'Google Calendar' : 'ICS Feed';
 
   return (
     <div className="space-y-4">

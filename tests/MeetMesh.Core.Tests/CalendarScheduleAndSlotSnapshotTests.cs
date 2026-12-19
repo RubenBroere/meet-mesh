@@ -153,7 +153,7 @@ public sealed class CalendarScheduleAndSlotSnapshotTests
     }
 
     [Fact]
-    public void SyncedPoll_ResolveSlotRangeBounds_ComputesMinStartMaxEndAndFallbacks()
+    public void SyncedPoll_ResolveSlotRangeBounds_ComputesMinStartMaxEnd_AndReturnsNullWhenUnsynced()
     {
         var t0 = Instant.FromUtc(2026, 12, 20, 18, 0);
         var t1 = Instant.FromUtc(2026, 12, 20, 20, 0);
@@ -174,15 +174,15 @@ public sealed class CalendarScheduleAndSlotSnapshotTests
         Assert.Equal(t2, populated.ResolveEarliestSlotStart());
         Assert.Equal(t1, populated.ResolveLatestSlotEnd());
 
-        var legacyFallback = new SyncedPoll
+        var unsynced = new SyncedPoll
         {
-            PollUrl = "https://timeful.app/e/legacy",
-            ExternalPollId = "legacy",
+            PollUrl = "https://timeful.app/e/unsynced",
+            ExternalPollId = "unsynced",
             LatestCandidateEndAt = t1,
             LastEvaluatedSlots = null
         };
 
-        Assert.Null(legacyFallback.ResolveEarliestSlotStart());
-        Assert.Equal(t1, legacyFallback.ResolveLatestSlotEnd());
+        Assert.Null(unsynced.ResolveEarliestSlotStart());
+        Assert.Null(unsynced.ResolveLatestSlotEnd());
     }
 }

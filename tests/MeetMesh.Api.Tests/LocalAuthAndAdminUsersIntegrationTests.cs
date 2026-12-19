@@ -1,8 +1,11 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using MeetMesh.Api.Auth;
 using MeetMesh.Api.Endpoints;
+using NodaTime;
+using NodaTime.Serialization.SystemTextJson;
 using Xunit;
 
 namespace MeetMesh.Api.Tests;
@@ -10,7 +13,15 @@ namespace MeetMesh.Api.Tests;
 [Collection(ApiIntegrationCollection.Name)]
 public sealed class LocalAuthAndAdminUsersIntegrationTests(MeetMeshWebApplicationFactory factory)
 {
-    private static readonly JsonSerializerOptions JsonOpts = new() { PropertyNameCaseInsensitive = true };
+    private static readonly JsonSerializerOptions JsonOpts = CreateJsonOptions();
+
+    private static JsonSerializerOptions CreateJsonOptions()
+    {
+        var opts = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
+        opts.ConfigureForNodaTime(DateTimeZoneProviders.Tzdb);
+        opts.Converters.Add(new JsonStringEnumConverter());
+        return opts;
+    }
 
     [Fact]
     public async Task LoginAndLogout_IssuesHttpOnlyCookie_AndClearsSessionOnLogout()

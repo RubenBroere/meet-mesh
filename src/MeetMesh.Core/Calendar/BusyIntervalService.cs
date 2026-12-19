@@ -71,17 +71,6 @@ public sealed class BusyIntervalService(
             results.AddRange(icsBusy);
         }
 
-        // 3. Confirmed local MeetMesh bookings overlapping the query window (pushed down to PostgreSQL)
-        var localBookings = await db.Bookings
-            .AsNoTracking()
-            .Where(b => b.UserId == userId &&
-                        b.Status == BookingStatus.Confirmed &&
-                        b.TimeSlot.Start < window.End &&
-                        window.Start < b.TimeSlot.End)
-            .Select(b => b.TimeSlot)
-            .ToListAsync(ct);
-
-        results.AddRange(localBookings);
         return results;
     }
 

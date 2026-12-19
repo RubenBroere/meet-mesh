@@ -431,48 +431,33 @@ public sealed class GoogleCalendarProvider(
         await db.SaveChangesAsync(ct);
     }
 
-    public Task<IReadOnlyList<Interval>> GetBusyIntervalsAsync(
-        Guid userId,
-        Interval window,
-        CancellationToken ct = default) =>
-        GetBusyIntervalsAsync(userId, window, "UTC", calendarQueries: null, ct);
-
     public async Task<IReadOnlyList<Interval>> GetBusyIntervalsAsync(
         Guid userId,
         Interval window,
         string fallbackTimeZoneId,
-        IReadOnlyList<GoogleCalendarQuery>? calendarQueries,
+        IReadOnlyList<GoogleCalendarQuery> calendarQueries,
         CancellationToken ct = default)
     {
-        var query = db.UserConnections.AsNoTracking();
-        if (calendarQueries is null)
+        if (calendarQueries.Count == 0)
         {
-            query = query.Include(c => c.MonitoredCalendars);
+            return [];
         }
 
-        var connection = await query.FirstOrDefaultAsync(c => c.UserId == userId, ct);
+        var connection = await db.UserConnections
+            .AsNoTracking()
+            .FirstOrDefaultAsync(c => c.UserId == userId, ct);
         if (connection is null)
         {
             return [];
         }
 
-        var effectiveQueries = calendarQueries ?? connection.MonitoredCalendars
-            .Where(c => c.IsEnabled)
-            .Select(c => new GoogleCalendarQuery(c.GoogleCalendarId, CalendarEventFilter.FromCalendar(c)))
-            .ToList();
-
-        if (effectiveQueries.Count == 0)
-        {
-            return [];
-        }
-
-        var unfilteredIds = effectiveQueries
+        var unfilteredIds = calendarQueries
             .Where(q => !q.Filter.RequiresEventMetadata)
             .Select(q => q.GoogleCalendarId)
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
 
-        var filteredQueries = effectiveQueries
+        var filteredQueries = calendarQueries
             .Where(q => q.Filter.RequiresEventMetadata)
             .ToList();
 

@@ -251,10 +251,10 @@ public sealed class PollSyncJob(
                         effectiveSettings.TimeZoneId,
                         queryPlan,
                         token),
-                    EffectiveParticipantName: poll.ResolveEffectiveParticipantName(poll.User),
-                    EffectiveParticipantEmail: poll.ResolveEffectiveParticipantEmail(poll.User),
-                    EffectiveRespectWorkingHours: poll.ResolveEffectiveRespectWorkingHours(),
-                    EffectiveMarkBufferOverlapAsMaybe: poll.ResolveEffectiveMarkBufferOverlapAsMaybe(),
+                    ParticipantName: poll.ResolveEffectiveParticipantName(poll.User),
+                    ParticipantEmail: poll.ResolveEffectiveParticipantEmail(poll.User),
+                    RespectWorkingHours: poll.ResolveEffectiveRespectWorkingHours(),
+                    MarkBufferOverlapAsMaybe: poll.ResolveEffectiveMarkBufferOverlapAsMaybe(),
                     PersistExternalResponseIdAsync: async (newResponseId, token) =>
                     {
                         var safeId = TruncateOrNull(newResponseId, MaxExternalResponseIdLength);
