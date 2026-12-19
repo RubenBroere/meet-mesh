@@ -24,6 +24,8 @@ public static class PollEndpoints
         string? ParticipantEmail = null,
         bool? RespectWorkingHours = null,
         bool? MarkBufferOverlapAsMaybe = null,
+        int? BufferBeforeMinutes = null,
+        int? BufferAfterMinutes = null,
         string? ProviderToken = null,
         Guid? PollGroupId = null);
 
@@ -32,6 +34,8 @@ public static class PollEndpoints
         string? ParticipantEmail = null,
         bool? RespectWorkingHours = null,
         bool? MarkBufferOverlapAsMaybe = null,
+        int? BufferBeforeMinutes = null,
+        int? BufferAfterMinutes = null,
         bool? IsEnabled = null,
         string? ProviderToken = null,
         Guid? PollGroupId = null,
@@ -40,7 +44,9 @@ public static class PollEndpoints
         bool ClearParticipantNameOverride = false,
         bool ClearParticipantEmailOverride = false,
         bool ClearRespectWorkingHoursOverride = false,
-        bool ClearMarkBufferOverlapAsMaybeOverride = false);
+        bool ClearMarkBufferOverlapAsMaybeOverride = false,
+        bool ClearBufferBeforeOverride = false,
+        bool ClearBufferAfterOverride = false);
 
     public sealed record ReorderPollsRequest(
         Guid? TargetPollGroupId,
@@ -64,6 +70,10 @@ public static class PollEndpoints
         bool HasRespectWorkingHoursOverride,
         bool MarkBufferOverlapAsMaybe,
         bool HasMarkBufferOverlapAsMaybeOverride,
+        int BufferBeforeMinutes,
+        bool HasBufferBeforeOverride,
+        int BufferAfterMinutes,
+        bool HasBufferAfterOverride,
         bool IsEnabled,
         int SortOrder,
         PollSyncStatus SyncStatus,
@@ -161,6 +171,11 @@ public static class PollEndpoints
                 return Results.BadRequest(new ApiErrorResponse(validationError));
             }
 
+            if (request.BufferBeforeMinutes is < 0 or > 180 || request.BufferAfterMinutes is < 0 or > 180)
+            {
+                return Results.BadRequest(new ApiErrorResponse("Buffer minutes must be between 0 and 180."));
+            }
+
             var user = await principal.GetRequiredCurrentUserAsync(db, clock, ct);
             var exists = await db.SyncedPolls.AnyAsync(
                 p => p.UserId == user.Id &&
@@ -226,6 +241,8 @@ public static class PollEndpoints
                     : tokenProtector.Protect(request.ProviderToken.Trim()),
                 RespectWorkingHours = respectWorkingHours,
                 MarkBufferOverlapAsMaybe = markBufferOverlapAsMaybe,
+                BufferBeforeMinutes = request.BufferBeforeMinutes,
+                BufferAfterMinutes = request.BufferAfterMinutes,
                 IsEnabled = true,
                 SortOrder = 0,
                 SyncStatus = PollSyncStatus.Pending,
@@ -272,6 +289,11 @@ public static class PollEndpoints
                 return Results.BadRequest(new ApiErrorResponse(validationError));
             }
 
+            if (request.BufferBeforeMinutes is < 0 or > 180 || request.BufferAfterMinutes is < 0 or > 180)
+            {
+                return Results.BadRequest(new ApiErrorResponse("Buffer minutes must be between 0 and 180."));
+            }
+
             var user = await principal.GetRequiredCurrentUserAsync(db, clock, ct);
             var poll = await db.SyncedPolls
                 .Include(p => p.PollGroup)
@@ -314,6 +336,8 @@ public static class PollEndpoints
                         poll.ParticipantEmail = null;
                         poll.RespectWorkingHours = null;
                         poll.MarkBufferOverlapAsMaybe = null;
+                        poll.BufferBeforeMinutes = null;
+                        poll.BufferAfterMinutes = null;
                     }
 
                     needsResync = true;
@@ -405,6 +429,34 @@ public static class PollEndpoints
                      poll.MarkBufferOverlapAsMaybe != request.MarkBufferOverlapAsMaybe.Value)
             {
                 poll.MarkBufferOverlapAsMaybe = request.MarkBufferOverlapAsMaybe.Value;
+                needsResync = true;
+            }
+
+            if (request.ClearBufferBeforeOverride)
+            {
+                if (poll.BufferBeforeMinutes is not null)
+                {
+                    poll.BufferBeforeMinutes = null;
+                    needsResync = true;
+                }
+            }
+            else if (request.BufferBeforeMinutes.HasValue && poll.BufferBeforeMinutes != request.BufferBeforeMinutes.Value)
+            {
+                poll.BufferBeforeMinutes = request.BufferBeforeMinutes.Value;
+                needsResync = true;
+            }
+
+            if (request.ClearBufferAfterOverride)
+            {
+                if (poll.BufferAfterMinutes is not null)
+                {
+                    poll.BufferAfterMinutes = null;
+                    needsResync = true;
+                }
+            }
+            else if (request.BufferAfterMinutes.HasValue && poll.BufferAfterMinutes != request.BufferAfterMinutes.Value)
+            {
+                poll.BufferAfterMinutes = request.BufferAfterMinutes.Value;
                 needsResync = true;
             }
 
@@ -619,6 +671,8 @@ public static class PollEndpoints
                         poll.ParticipantEmail = null;
                         poll.RespectWorkingHours = null;
                         poll.MarkBufferOverlapAsMaybe = null;
+                        poll.BufferBeforeMinutes = null;
+                        poll.BufferAfterMinutes = null;
                     }
 
                     poll.UpdatedAt = now;
@@ -698,44 +752,52 @@ public static class PollEndpoints
         return null;
     }
 
-    private static SyncedPollDto ToDto(SyncedPoll poll, User user, PollSyncAttempt? latestAttempt) => new(
-        poll.Id,
-        poll.PollGroupId,
-        poll.PollGroup?.Name,
-        poll.Provider,
-        poll.PollUrl,
-        poll.ExternalPollId,
-        poll.Title,
-        poll.ResolveEffectiveParticipantName(user),
-        poll.ResolveEffectiveParticipantEmail(user),
-        !string.IsNullOrWhiteSpace(poll.ParticipantName),
-        !string.IsNullOrWhiteSpace(poll.ParticipantEmail),
-        !string.IsNullOrEmpty(poll.EncryptedProviderToken),
-        poll.ResolveEffectiveRespectWorkingHours(),
-        poll.RespectWorkingHours.HasValue,
-        poll.ResolveEffectiveMarkBufferOverlapAsMaybe(),
-        poll.MarkBufferOverlapAsMaybe.HasValue,
-        poll.IsEnabled,
-        poll.SortOrder,
-        poll.SyncStatus,
-        poll.LastErrorCode,
-        poll.LastErrorMessage,
-        poll.ConsecutiveFailures,
-        poll.ResolveEarliestSlotStart(),
-        poll.LatestCandidateEndAt,
-        poll.LastSyncedAt,
-        poll.CreatedAt,
-        poll.UpdatedAt,
-        latestAttempt is null
-            ? null
-            : new PollAttemptSummaryDto(
-                latestAttempt.Id,
-                latestAttempt.StartedAt,
-                latestAttempt.CompletedAt,
-                latestAttempt.Status,
-                latestAttempt.SlotsEvaluated,
-                latestAttempt.SlotsMarkedAvailable,
-                latestAttempt.SlotsMarkedMaybe,
-                latestAttempt.ErrorCode,
-                latestAttempt.ErrorMessage));
+    private static SyncedPollDto ToDto(SyncedPoll poll, User user, PollSyncAttempt? latestAttempt)
+    {
+        var userSettings = user.Settings ?? new UserSettings { UserId = user.Id };
+        return new(
+            poll.Id,
+            poll.PollGroupId,
+            poll.PollGroup?.Name,
+            poll.Provider,
+            poll.PollUrl,
+            poll.ExternalPollId,
+            poll.Title,
+            poll.ResolveEffectiveParticipantName(user),
+            poll.ResolveEffectiveParticipantEmail(user),
+            !string.IsNullOrWhiteSpace(poll.ParticipantName),
+            !string.IsNullOrWhiteSpace(poll.ParticipantEmail),
+            !string.IsNullOrEmpty(poll.EncryptedProviderToken),
+            poll.ResolveEffectiveRespectWorkingHours(),
+            poll.RespectWorkingHours.HasValue,
+            poll.ResolveEffectiveMarkBufferOverlapAsMaybe(),
+            poll.MarkBufferOverlapAsMaybe.HasValue,
+            poll.ResolveEffectiveBufferBeforeMinutes(userSettings),
+            poll.BufferBeforeMinutes.HasValue,
+            poll.ResolveEffectiveBufferAfterMinutes(userSettings),
+            poll.BufferAfterMinutes.HasValue,
+            poll.IsEnabled,
+            poll.SortOrder,
+            poll.SyncStatus,
+            poll.LastErrorCode,
+            poll.LastErrorMessage,
+            poll.ConsecutiveFailures,
+            poll.ResolveEarliestSlotStart(),
+            poll.LatestCandidateEndAt,
+            poll.LastSyncedAt,
+            poll.CreatedAt,
+            poll.UpdatedAt,
+            latestAttempt is null
+                ? null
+                : new PollAttemptSummaryDto(
+                    latestAttempt.Id,
+                    latestAttempt.StartedAt,
+                    latestAttempt.CompletedAt,
+                    latestAttempt.Status,
+                    latestAttempt.SlotsEvaluated,
+                    latestAttempt.SlotsMarkedAvailable,
+                    latestAttempt.SlotsMarkedMaybe,
+                    latestAttempt.ErrorCode,
+                    latestAttempt.ErrorMessage));
+    }
 }

@@ -93,12 +93,24 @@ export function MonthCalendarGrid({
     }
 
     return rows.map((weekDays) => {
-      const dayMeta = weekDays.map((day) => ({
-        day,
-        hasWorkingHours:
-          getWorkingRangesForDay(day.dayOfWeekName, day.prevDayOfWeekName, workingWindows).length >
-          0,
-      }));
+      const dayMeta = weekDays.map((day) => {
+        const ranges = getWorkingRangesForDay(
+          day.dayOfWeekName,
+          day.prevDayOfWeekName,
+          workingWindows,
+        );
+        const workingState: 'Available' | 'Maybe' | 'None' = ranges.some(
+          (r) => r.availability === 'Available',
+        )
+          ? 'Available'
+          : ranges.some((r) => r.availability === 'Maybe')
+            ? 'Maybe'
+            : 'None';
+        return {
+          day,
+          workingState,
+        };
+      });
 
       const inputs: SpanningBarInput<MonthBarItem>[] = [];
 
@@ -198,15 +210,17 @@ export function MonthCalendarGrid({
               aria-hidden="true"
               className="pointer-events-none absolute inset-0 grid grid-cols-7 divide-x divide-slate-800/70"
             >
-              {dayMeta.map(({ day, hasWorkingHours }) => (
+              {dayMeta.map(({ day, workingState }) => (
                 <div
                   key={day.dateKey}
                   className={
                     !day.inCurrentMonth
                       ? 'bg-slate-950/90 opacity-50'
-                      : hasWorkingHours
+                      : workingState === 'Available'
                         ? 'bg-slate-900/40'
-                        : 'bg-slate-950/70'
+                        : workingState === 'Maybe'
+                          ? 'bg-amber-950/15'
+                          : 'bg-slate-950/70'
                   }
                 />
               ))}
@@ -215,7 +229,7 @@ export function MonthCalendarGrid({
             {/* Foreground: day headers, spanning bars, overflow footer */}
             <div className="relative z-10 flex flex-col pb-1.5">
               <div className="grid grid-cols-7">
-                {dayMeta.map(({ day, hasWorkingHours }) => (
+                {dayMeta.map(({ day, workingState }) => (
                   <div
                     key={day.dateKey}
                     className={`flex items-center justify-between px-1.5 pt-1.5 pb-1 ${
@@ -234,10 +248,14 @@ export function MonthCalendarGrid({
                     >
                       {day.day}
                     </button>
-                    {hasWorkingHours && day.inCurrentMonth && (
+                    {workingState !== 'None' && day.inCurrentMonth && (
                       <span
-                        className="h-1.5 w-1.5 rounded-full bg-slate-600"
-                        title="Working day"
+                        className={`h-1.5 w-1.5 rounded-full ${
+                          workingState === 'Maybe' ? 'bg-amber-400/80' : 'bg-slate-600'
+                        }`}
+                        title={
+                          workingState === 'Maybe' ? 'If needed working hours' : 'Working day'
+                        }
                         aria-hidden="true"
                       />
                     )}

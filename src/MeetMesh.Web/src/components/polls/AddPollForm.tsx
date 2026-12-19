@@ -3,11 +3,13 @@ import { useQueryClient } from '@tanstack/react-query';
 import { ChevronDown, ChevronUp, Plus, SlidersHorizontal } from 'lucide-react';
 import { invalidatePollsAndGroups } from '../../api/queryClient';
 import { useCreatePoll } from '../../generated/endpoints/polls/polls';
-import type { PollGroupDto } from '../../types';
+import type { PollGroupDto, UserSettingsDto } from '../../types';
 import { detectProvider, supportsBufferOverlapAsMaybe } from '../../utils/pollUrl';
+import { EventBufferFields, parseOptionalBufferText } from '../EventBufferFields';
 
 interface Props {
   pollGroups: PollGroupDto[];
+  settings?: UserSettingsDto | null;
   defaultName: string;
   defaultEmail: string;
   initialGroupId?: string;
@@ -17,6 +19,7 @@ interface Props {
 
 export function AddPollForm({
   pollGroups,
+  settings = null,
   defaultName,
   defaultEmail,
   initialGroupId = '',
@@ -33,6 +36,8 @@ export function AddPollForm({
   const [participantEmail, setParticipantEmail] = useState(defaultEmail);
   const [respectWorkingHours, setRespectWorkingHours] = useState(true);
   const [markBufferOverlapAsMaybe, setMarkBufferOverlapAsMaybe] = useState(false);
+  const [bufferBeforeText, setBufferBeforeText] = useState('');
+  const [bufferAfterText, setBufferAfterText] = useState('');
   const [providerToken, setProviderToken] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
@@ -50,6 +55,8 @@ export function AddPollForm({
   const handleGroupSelect = (nextGroupId: string) => {
     setSelectedGroupId(nextGroupId);
     setCustomizeGroupedPoll(false);
+    setBufferBeforeText('');
+    setBufferAfterText('');
     const group = pollGroups.find((g) => g.id === nextGroupId);
     if (group) {
       setRespectWorkingHours(group.defaultRespectWorkingHours);
@@ -64,14 +71,38 @@ export function AddPollForm({
     }
   };
 
+  const inheritedBufferBefore =
+    selectedGroup?.bufferBeforeMinutes ?? settings?.bufferBeforeMinutes ?? null;
+  const inheritedBufferAfter =
+    selectedGroup?.bufferAfterMinutes ?? settings?.bufferAfterMinutes ?? null;
+  const inheritedSourceLabel = selectedGroup ? selectedGroup.name : 'Global';
+
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
     setFormError(null);
+
+    const useGroupDefaults = selectedGroup !== null && !customizeGroupedPoll;
+    const shouldSendCustom = showOptions && (!selectedGroup || customizeGroupedPoll);
+
+    let bufferBeforeMinutes: number | null = null;
+    let bufferAfterMinutes: number | null = null;
+    if (shouldSendCustom && !useGroupDefaults) {
+      const beforeRes = parseOptionalBufferText(bufferBeforeText, 'Before event buffer');
+      if (beforeRes.error) {
+        setFormError(beforeRes.error);
+        return;
+      }
+      const afterRes = parseOptionalBufferText(bufferAfterText, 'After event buffer');
+      if (afterRes.error) {
+        setFormError(afterRes.error);
+        return;
+      }
+      bufferBeforeMinutes = beforeRes.value;
+      bufferAfterMinutes = afterRes.value;
+    }
+
     setSubmitting(true);
     try {
-      const useGroupDefaults = selectedGroup !== null && !customizeGroupedPoll;
-      const shouldSendCustom = showOptions && (!selectedGroup || customizeGroupedPoll);
-
       await createPollMutation.mutateAsync({
         data: {
           pollUrl,
@@ -85,11 +116,15 @@ export function AddPollForm({
               : supportsBufferOverlapAsMaybe(detected)
                 ? markBufferOverlapAsMaybe
                 : false,
+          bufferBeforeMinutes,
+          bufferAfterMinutes,
           providerToken: providerToken || undefined,
         },
       });
       setPollUrl('');
       setProviderToken('');
+      setBufferBeforeText('');
+      setBufferAfterText('');
       setCustomizeGroupedPoll(false);
       setShowOptions(false);
       await invalidatePollsAndGroups(queryClient);
@@ -267,6 +302,22 @@ export function AddPollForm({
                       Buffer overlap → If needed
                     </label>
                   )}
+                </div>
+
+                <div className="rounded-lg border border-slate-800/80 bg-slate-900/40 p-3">
+                  <EventBufferFields
+                    mode="inherit"
+                    compact
+                    beforeText={bufferBeforeText}
+                    afterText={bufferAfterText}
+                    inheritedBefore={inheritedBufferBefore}
+                    inheritedAfter={inheritedBufferAfter}
+                    inheritedSourceLabel={inheritedSourceLabel}
+                    onChange={(b, a) => {
+                      setBufferBeforeText(b);
+                      setBufferAfterText(a);
+                    }}
+                  />
                 </div>
               </>
             )}

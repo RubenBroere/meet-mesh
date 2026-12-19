@@ -1,13 +1,14 @@
 import { useDroppable } from '@dnd-kit/core';
 import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { AlertTriangle, ChevronDown, ChevronRight, Globe } from 'lucide-react';
-import type { PollGroupDto, SyncedPollDto } from '../../types';
+import type { PollGroupDto, SyncedPollDto, UserSettingsDto } from '../../types';
 import { toContainerDndId, toPollDndId, UNGROUPED_KEY } from './pollTreeUtils';
 import { SortablePollTreeItem } from './SortablePollTreeItem';
 
 interface Props {
   polls: SyncedPollDto[];
   allGroups: PollGroupDto[];
+  settings?: UserSettingsDto | null;
   isCollapsed: boolean;
   isPollDropTarget: boolean;
   isDraggingAnyPoll: boolean;
@@ -30,6 +31,7 @@ interface Props {
 export function UngroupedTreeNode({
   polls,
   allGroups,
+  settings = null,
   isCollapsed,
   isPollDropTarget,
   isDraggingAnyPoll,
@@ -141,6 +143,7 @@ export function UngroupedTreeNode({
                     isFirst={index === 0}
                     isLast={index === polls.length - 1}
                     pollGroups={allGroups}
+                    settings={settings}
                     defaultName={defaultName}
                     defaultEmail={defaultEmail}
                     isExpanded={expandedPollId === poll.id}

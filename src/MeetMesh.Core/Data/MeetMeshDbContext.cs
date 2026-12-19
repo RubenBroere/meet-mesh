@@ -259,6 +259,8 @@ public sealed class MeetMeshDbContext(DbContextOptions<MeetMeshDbContext> option
             e.Property(x => x.EncryptedProviderToken).HasColumnName("encrypted_provider_token");
             e.Property(x => x.RespectWorkingHours).HasColumnName("respect_working_hours");
             e.Property(x => x.MarkBufferOverlapAsMaybe).HasColumnName("mark_buffer_overlap_as_maybe");
+            e.Property(x => x.BufferBeforeMinutes).HasColumnName("buffer_before_minutes");
+            e.Property(x => x.BufferAfterMinutes).HasColumnName("buffer_after_minutes");
             e.Property(x => x.IsEnabled).HasColumnName("is_enabled");
             e.Property(x => x.SortOrder).HasColumnName("sort_order").HasDefaultValue(0);
             e.Property(x => x.SyncStatus).HasColumnName("sync_status").HasConversion<string>().HasMaxLength(32);

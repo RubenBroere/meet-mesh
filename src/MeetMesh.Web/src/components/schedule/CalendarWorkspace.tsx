@@ -102,6 +102,7 @@ export function CalendarWorkspace({
   const [view, setView] = useState<'week' | 'month'>('week');
   const [showIgnoredEvents, setShowIgnoredEvents] = useState(false);
   const [showUnavailablePollSlots, setShowUnavailablePollSlots] = useState(false);
+  const [showEventBuffers, setShowEventBuffers] = useState(true);
   const [hiddenPollIds, setHiddenPollIds] = useState<Set<string>>(new Set());
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [addPollOpen, setAddPollOpen] = useState(false);
@@ -203,7 +204,19 @@ export function CalendarWorkspace({
 
   const schedule = scheduleQuery.data ?? null;
   const effectiveTimeZone = resolveSafeTimeZone(schedule?.timeZoneId ?? settings?.timeZoneId);
-  const effectiveWindows = schedule?.effectiveWeeklyWindows ?? settings?.weeklyWindows ?? [];
+  const effectiveWindows = useMemo(
+    () => schedule?.effectiveWeeklyWindows ?? settings?.weeklyWindows ?? [],
+    [schedule?.effectiveWeeklyWindows, settings?.weeklyWindows],
+  );
+  const effectiveBufferBefore =
+    schedule?.bufferBeforeMinutes ?? settings?.bufferBeforeMinutes ?? 0;
+  const effectiveBufferAfter =
+    schedule?.bufferAfterMinutes ?? settings?.bufferAfterMinutes ?? 0;
+  const hasMaybeWorkingHours = useMemo(
+    () => effectiveWindows.some((w) => w.enabled && w.availability === 'Maybe'),
+    [effectiveWindows],
+  );
+  const hasActiveBuffers = effectiveBufferBefore > 0 || effectiveBufferAfter > 0;
   const allPollsInLens = useMemo(() => schedule?.polls ?? [], [schedule?.polls]);
   const visiblePolls = useMemo(
     () => allPollsInLens.filter((p) => !hiddenPollIds.has(p.pollId)),
@@ -331,6 +344,7 @@ export function CalendarWorkspace({
     onChangeLens('all');
     setShowIgnoredEvents(false);
     setShowUnavailablePollSlots(false);
+    setShowEventBuffers(true);
     setHiddenPollIds(new Set());
   };
 
@@ -554,6 +568,16 @@ export function CalendarWorkspace({
                       className="h-3.5 w-3.5 rounded border-slate-600 bg-slate-800 text-indigo-500"
                     />
                     Show unavailable poll slots
+                  </label>
+
+                  <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-200">
+                    <input
+                      type="checkbox"
+                      checked={showEventBuffers}
+                      onChange={(e) => setShowEventBuffers(e.target.checked)}
+                      className="h-3.5 w-3.5 rounded border-slate-600 bg-slate-800 text-indigo-500"
+                    />
+                    Show event buffers
                   </label>
                 </div>
 
@@ -841,6 +865,9 @@ export function CalendarWorkspace({
                 days={days}
                 timeZone={effectiveTimeZone}
                 workingWindows={effectiveWindows}
+                bufferBeforeMinutes={effectiveBufferBefore}
+                bufferAfterMinutes={effectiveBufferAfter}
+                showEventBuffers={showEventBuffers}
                 events={schedule?.events ?? []}
                 polls={visiblePolls}
                 showIgnoredEvents={showIgnoredEvents}
@@ -897,8 +924,26 @@ export function CalendarWorkspace({
         )}
         <span className="inline-flex items-center gap-1.5">
           <span className="h-2.5 w-2.5 rounded-xs bg-slate-800/60 ring-1 ring-slate-700" aria-hidden="true" />
-          Working hours
+          Working hours (Yes)
         </span>
+        {hasMaybeWorkingHours && (
+          <span className="inline-flex items-center gap-1.5">
+            <span
+              className="bg-hatch-maybe-subtle h-2.5 w-2.5 rounded-xs border border-amber-400/40"
+              aria-hidden="true"
+            />
+            Working hours (Maybe)
+          </span>
+        )}
+        {view === 'week' && showEventBuffers && hasActiveBuffers && (
+          <span className="inline-flex items-center gap-1.5">
+            <span
+              className="bg-hatch-buffer h-2.5 w-2.5 rounded-xs border border-dashed border-slate-500/60"
+              aria-hidden="true"
+            />
+            Event buffer ({effectiveBufferBefore}m / {effectiveBufferAfter}m)
+          </span>
+        )}
       </div>
 
       {/* Item Detail Modal */}
@@ -941,6 +986,7 @@ export function CalendarWorkspace({
             <AddPollForm
               compact
               pollGroups={pollGroups}
+              settings={settings}
               defaultName={defaultName}
               defaultEmail={defaultEmail}
               initialGroupId={

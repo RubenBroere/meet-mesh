@@ -32,12 +32,19 @@ public enum PollSyncErrorCode
     UnexpectedError = 10
 }
 
+public enum WorkingWindowAvailability
+{
+    Available = 0,
+    Maybe = 1
+}
+
 public enum SlotEvaluationStatus
 {
     Available = 0,
     BufferConflict = 1,
     BusyConflict = 2,
-    OutsideWorkingHours = 3
+    OutsideWorkingHours = 3,
+    WorkingHoursMaybe = 4
 }
 
 public enum CalendarEventFilterFields

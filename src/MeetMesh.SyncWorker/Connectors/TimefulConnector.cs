@@ -140,6 +140,7 @@ public sealed class TimefulConnector(
                             vote = PollSlotVote.Available;
                             break;
 
+                        case SlotEvaluationStatus.WorkingHoursMaybe:
                         case SlotEvaluationStatus.BufferConflict when context.MarkBufferOverlapAsMaybe:
                             ifNeededTimestamps.Add(candidate.SubmitTimestamp);
                             vote = PollSlotVote.Maybe;
@@ -177,6 +178,7 @@ public sealed class TimefulConnector(
                             vote = PollSlotVote.Available;
                             break;
 
+                        case SlotEvaluationStatus.WorkingHoursMaybe:
                         case SlotEvaluationStatus.BufferConflict when context.MarkBufferOverlapAsMaybe:
                             ifNeededTimestamps.Add(candidates[i].SubmitTimestamp);
                             vote = PollSlotVote.Maybe;

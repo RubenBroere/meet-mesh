@@ -28,7 +28,9 @@ export function pollHasCustomOverrides(poll: SyncedPollDto): boolean {
     poll.hasParticipantNameOverride ||
     poll.hasParticipantEmailOverride ||
     poll.hasRespectWorkingHoursOverride ||
-    poll.hasMarkBufferOverlapAsMaybeOverride
+    poll.hasMarkBufferOverlapAsMaybeOverride ||
+    poll.hasBufferBeforeOverride ||
+    poll.hasBufferAfterOverride
   );
 }
 
@@ -45,6 +47,11 @@ export function describePollOverrides(poll: SyncedPollDto): string[] {
   }
   if (poll.hasMarkBufferOverlapAsMaybeOverride) {
     labels.push(`Buffer overlap (${poll.markBufferOverlapAsMaybe ? 'mark as Maybe' : 'mark unavailable'})`);
+  }
+  if (poll.hasBufferBeforeOverride || poll.hasBufferAfterOverride) {
+    const beforeStr = poll.hasBufferBeforeOverride ? `${poll.bufferBeforeMinutes}m` : 'inherited';
+    const afterStr = poll.hasBufferAfterOverride ? `${poll.bufferAfterMinutes}m` : 'inherited';
+    labels.push(`Event buffers (${beforeStr} before / ${afterStr} after)`);
   }
   return labels;
 }
@@ -198,6 +205,8 @@ export function applyOptimisticPollReorder(
             hasParticipantEmailOverride: false,
             hasRespectWorkingHoursOverride: false,
             hasMarkBufferOverlapAsMaybeOverride: false,
+            hasBufferBeforeOverride: false,
+            hasBufferAfterOverride: false,
           }
         : {}),
     };

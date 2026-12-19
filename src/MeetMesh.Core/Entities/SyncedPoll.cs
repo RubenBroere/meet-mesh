@@ -20,6 +20,8 @@ public sealed class SyncedPoll
 
     public bool? RespectWorkingHours { get; set; }
     public bool? MarkBufferOverlapAsMaybe { get; set; }
+    public int? BufferBeforeMinutes { get; set; }
+    public int? BufferAfterMinutes { get; set; }
     public bool IsEnabled { get; set; } = true;
     public int SortOrder { get; set; }
 
@@ -78,6 +80,12 @@ public sealed class SyncedPoll
     public bool ResolveEffectiveMarkBufferOverlapAsMaybe() =>
         SupportsBufferOverlapAsMaybe(Provider) &&
         (MarkBufferOverlapAsMaybe ?? PollGroup?.DefaultMarkBufferOverlapAsMaybe ?? false);
+
+    public int ResolveEffectiveBufferBeforeMinutes(UserSettings settings) =>
+        BufferBeforeMinutes ?? PollGroup?.BufferBeforeMinutes ?? settings.BufferBeforeMinutes;
+
+    public int ResolveEffectiveBufferAfterMinutes(UserSettings settings) =>
+        BufferAfterMinutes ?? PollGroup?.BufferAfterMinutes ?? settings.BufferAfterMinutes;
 
     public Instant? ResolveEarliestSlotStart() =>
         LastEvaluatedSlots is { Count: > 0 }

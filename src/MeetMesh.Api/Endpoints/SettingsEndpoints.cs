@@ -13,7 +13,7 @@ namespace MeetMesh.Api.Endpoints;
 
 public static class SettingsEndpoints
 {
-    private const int MaxWeeklyWindowsCount = 50;
+    private const int MaxWeeklyWindowsCount = 250;
     private const int MaxFailureWebhookUrlLength = 2048;
 
     public sealed record UpdateSettingsRequest(

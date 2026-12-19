@@ -4,7 +4,9 @@ import {
   buildWeekDays,
   formatCompactDateRange,
   formatDateTimeRange,
+  formatEvaluationStatus,
   getDateKeyForInstant,
+  getEventBufferRangesForDay,
   getEventDateSpan,
   getTimedEventDaySlice,
   getWorkingRangesForDay,
@@ -13,7 +15,7 @@ import {
   packOverlappingBlocks,
   sliceIntervalToDayMinutes,
 } from '../components/schedule/scheduleUtils';
-import type { DailyWorkingWindow } from '../types';
+import type { DailyWorkingWindow, ScheduleCalendarEventDto } from '../types';
 
 describe('scheduleUtils', () => {
   it('builds a Monday-to-Sunday week around any anchor date', () => {
@@ -38,18 +40,106 @@ describe('scheduleUtils', () => {
 
   it('projects overnight working windows across midnight onto the following day', () => {
     const windows: DailyWorkingWindow[] = [
-      { dayOfWeek: 'Friday', enabled: true, startTime: '19:00', endTime: '02:00' },
-      { dayOfWeek: 'Saturday', enabled: true, startTime: '13:00', endTime: '17:00' },
+      {
+        dayOfWeek: 'Friday',
+        enabled: true,
+        startTime: '19:00',
+        endTime: '02:00',
+        availability: 'Available',
+      },
+      {
+        dayOfWeek: 'Saturday',
+        enabled: true,
+        startTime: '13:00',
+        endTime: '17:00',
+        availability: 'Maybe',
+      },
     ];
 
     const friday = getWorkingRangesForDay('Friday', 'Thursday', windows);
-    expect(friday).toEqual([{ startMin: 19 * 60, endMin: 24 * 60 }]);
+    expect(friday).toEqual([{ startMin: 19 * 60, endMin: 24 * 60, availability: 'Available' }]);
 
     const saturday = getWorkingRangesForDay('Saturday', 'Friday', windows);
     expect(saturday).toEqual([
-      { startMin: 0, endMin: 2 * 60 },
-      { startMin: 13 * 60, endMin: 17 * 60 },
+      { startMin: 0, endMin: 2 * 60, availability: 'Available' },
+      { startMin: 13 * 60, endMin: 17 * 60, availability: 'Maybe' },
     ]);
+  });
+
+  it('resolves overlapping Available and Maybe working windows in favor of Available', () => {
+    const windows: DailyWorkingWindow[] = [
+      {
+        dayOfWeek: 'Monday',
+        enabled: true,
+        startTime: '08:00',
+        endTime: '18:00',
+        availability: 'Maybe',
+      },
+      {
+        dayOfWeek: 'Monday',
+        enabled: true,
+        startTime: '09:00',
+        endTime: '17:00',
+        availability: 'Available',
+      },
+    ];
+
+    const monday = getWorkingRangesForDay('Monday', 'Sunday', windows);
+    expect(monday).toEqual([
+      { startMin: 8 * 60, endMin: 9 * 60, availability: 'Maybe' },
+      { startMin: 9 * 60, endMin: 17 * 60, availability: 'Available' },
+      { startMin: 17 * 60, endMin: 18 * 60, availability: 'Maybe' },
+    ]);
+  });
+
+  it('computes merged event buffer zones and subtracts overlapping busy events', () => {
+    const events: ScheduleCalendarEventDto[] = [
+      {
+        id: 'ev-1',
+        title: 'Standup',
+        start: '2026-12-14T09:00:00Z',
+        end: '2026-12-14T10:00:00Z',
+        isAllDay: false,
+        source: 'Google',
+        calendarKey: 'primary',
+        calendarName: 'Work',
+        countsAsBusy: true,
+        exclusionReason: 'None',
+      },
+      {
+        id: 'ev-2',
+        title: 'Back-to-back',
+        start: '2026-12-14T10:15:00Z',
+        end: '2026-12-14T11:00:00Z',
+        isAllDay: false,
+        source: 'Google',
+        calendarKey: 'primary',
+        calendarName: 'Work',
+        countsAsBusy: true,
+        exclusionReason: 'None',
+      },
+      {
+        id: 'ev-ignored',
+        title: 'Ignored',
+        start: '2026-12-14T14:00:00Z',
+        end: '2026-12-14T15:00:00Z',
+        isAllDay: false,
+        source: 'Google',
+        calendarKey: 'primary',
+        calendarName: 'Work',
+        countsAsBusy: false,
+        exclusionReason: 'FilteredOutByRule',
+      },
+    ];
+
+    const buffers = getEventBufferRangesForDay(events, '2026-12-14', 'UTC', 15, 10);
+    expect(buffers).toEqual([
+      { startMin: 8 * 60 + 45, endMin: 9 * 60 },
+      { startMin: 10 * 60, endMin: 10 * 60 + 15 },
+      { startMin: 11 * 60, endMin: 11 * 60 + 10 },
+    ]);
+
+    expect(formatEvaluationStatus('WorkingHoursMaybe')).toMatch(/if needed/i);
   });
 
   it('slices UTC intervals accurately into day minutes in UTC', () => {

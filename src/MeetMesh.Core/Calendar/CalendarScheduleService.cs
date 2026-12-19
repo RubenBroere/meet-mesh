@@ -484,7 +484,7 @@ public sealed class CalendarScheduleService(
                 slotsInWindow));
         }
 
-        var effectiveWindows = activeGroup is { UseCustomWorkingHours: true, WeeklyWindows.Count: > 0 }
+        var effectiveWindows = activeGroup is { UseCustomWorkingHours: true, WeeklyWindows: not null }
             ? activeGroup.WeeklyWindows
             : userSettings.WeeklyWindows;
 

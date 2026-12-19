@@ -245,6 +245,7 @@ public sealed partial class DatumprikkerConnector(
             var targetChoice = eval switch
             {
                 SlotEvaluationStatus.Available => DatumprikkerChoice.Yes,
+                SlotEvaluationStatus.WorkingHoursMaybe => DatumprikkerChoice.Maybe,
                 SlotEvaluationStatus.BufferConflict when context.MarkBufferOverlapAsMaybe => DatumprikkerChoice.Maybe,
                 _ => DatumprikkerChoice.No
             };
