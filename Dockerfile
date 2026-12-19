@@ -58,7 +58,7 @@ RUN dotnet publish src/MeetMesh.Api/MeetMesh.Api.csproj \
 
 # Stage 4: Single-container Playwright + .NET runtime (API + Hangfire + SPA)
 # Pinned to match Microsoft.Playwright 1.65.2 in Directory.Packages.props
-FROM mcr.microsoft.com/playwright/dotnet:v1.65.2-noble AS runtime
+FROM mcr.microsoft.com/playwright/dotnet:v1.66.1-noble AS runtime
 WORKDIR /app
 
 ARG APP_VERSION=0.0.0-dev
