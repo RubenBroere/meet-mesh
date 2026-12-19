@@ -1664,6 +1664,179 @@ public sealed class ConnectorAndNotifierTests
         Assert.Contains("\"name\":\"Ruben Party\"", postedBody!, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public async Task TimefulAndLettuceMeet_HandleMaybeWorkingHoursAndPerPollBufferResolution()
+    {
+        // 1. Verify PollSyncJob.ResolveEffectiveSettings precedence: Poll > PollGroup > Global
+        var globalSettings = new UserSettings
+        {
+            UserId = Guid.NewGuid(),
+            TimeZoneId = "UTC",
+            BufferBeforeMinutes = 15,
+            BufferAfterMinutes = 15,
+            WeeklyWindows =
+            [
+                new DailyWorkingWindow { DayOfWeek = IsoDayOfWeek.Monday, Enabled = true, StartTime = "09:00", EndTime = "17:00" }
+            ]
+        };
+        var group = new PollGroup
+        {
+            Name = "Custom Empty",
+            UseCustomWorkingHours = true,
+            WeeklyWindows = [],
+            BufferBeforeMinutes = 20,
+            BufferAfterMinutes = 25
+        };
+        var pollWithOverride = new SyncedPoll
+        {
+            UserId = globalSettings.UserId,
+            Provider = PollProvider.Timeful,
+            PollUrl = "https://timeful.app/e/tf-maybe",
+            ExternalPollId = "tf-maybe",
+            PollGroup = group,
+            BufferBeforeMinutes = 30,
+            BufferAfterMinutes = null
+        };
+
+        var resolved = MeetMesh.SyncWorker.Jobs.PollSyncJob.ResolveEffectiveSettings(globalSettings, pollWithOverride);
+        Assert.Equal(30, resolved.BufferBeforeMinutes); // Poll override wins
+        Assert.Equal(25, resolved.BufferAfterMinutes);  // PollGroup override wins over global
+        Assert.Empty(resolved.WeeklyWindows);           // Custom empty schedule does NOT fall back to global
+
+        // 2. Timeful submits WorkingHoursMaybe in ifNeeded even when MarkBufferOverlapAsMaybe is false
+        string? timefulPosted = null;
+        var timefulHandler = new StubHttpMessageHandler(async req =>
+        {
+            if (req.Method == HttpMethod.Get)
+            {
+                return JsonResponse("""
+                {
+                  "_id": "tf-maybe",
+                  "name": "Maybe Test",
+                  "type": "specific",
+                  "daysOnly": false,
+                  "hasSpecificTimes": true,
+                  "timeIncrement": 30,
+                  "times": [
+                    "2026-12-14T08:30:00Z",
+                    "2026-12-14T09:00:00Z"
+                  ]
+                }
+                """);
+            }
+            timefulPosted = await req.Content!.ReadAsStringAsync();
+            return JsonResponse("""{"ok":true}""");
+        });
+
+        var engine = new AvailabilityEngine();
+        var clock = new FakeClock(Instant.FromUtc(2026, 12, 10, 0, 0));
+        var timeful = new TimefulConnector(
+            new HttpClient(timefulHandler),
+            engine,
+            clock,
+            NullLogger<TimefulConnector>.Instance);
+
+        var threeStateSettings = new UserSettings
+        {
+            UserId = globalSettings.UserId,
+            TimeZoneId = "UTC",
+            BufferBeforeMinutes = 0,
+            BufferAfterMinutes = 0,
+            WeeklyWindows =
+            [
+                new DailyWorkingWindow
+                {
+                    DayOfWeek = IsoDayOfWeek.Monday,
+                    Enabled = true,
+                    StartTime = "08:00",
+                    EndTime = "09:00",
+                    Availability = WorkingWindowAvailability.Maybe
+                },
+                new DailyWorkingWindow
+                {
+                    DayOfWeek = IsoDayOfWeek.Monday,
+                    Enabled = true,
+                    StartTime = "09:00",
+                    EndTime = "10:00",
+                    Availability = WorkingWindowAvailability.Available
+                }
+            ]
+        };
+
+        var tfResult = await timeful.SyncAsync(CreateSyncContext(
+            pollWithOverride,
+            threeStateSettings,
+            null,
+            (_, _) => Task.FromResult<IReadOnlyList<Interval>>([]),
+            participantName: "Ruben",
+            respectWorkingHours: true,
+            markBufferOverlapAsMaybe: false));
+
+        Assert.Equal(PollSyncStatus.Synced, tfResult.Status);
+        Assert.Equal(1, tfResult.SlotsMarkedAvailable);
+        Assert.Equal(1, tfResult.SlotsMarkedMaybe);
+        Assert.Contains("\"availability\":[\"2026-12-14T09:00:00Z\"]", timefulPosted!, StringComparison.Ordinal);
+        Assert.Contains("\"ifNeeded\":[\"2026-12-14T08:30:00Z\"]", timefulPosted!, StringComparison.Ordinal);
+
+        // 3. LettuceMeet (binary provider) excludes WorkingHoursMaybe slots conservatively
+        string? lettucePosted = null;
+        var lettuceHandler = new StubHttpMessageHandler(async req =>
+        {
+            var body = await req.Content!.ReadAsStringAsync();
+            if (body.Contains("EventQuery", StringComparison.Ordinal))
+            {
+                return JsonResponse("""
+                {
+                  "data": {
+                    "event": {
+                      "id": "lm-maybe",
+                      "title": "Binary Poll",
+                      "type": "SPECIFIC_DATES",
+                      "pollStartTime": "08:00:00",
+                      "pollEndTime": "10:00:00",
+                      "timeZone": "UTC",
+                      "pollDates": ["2026-12-14"],
+                      "isScheduled": false,
+                      "pollResponses": []
+                    }
+                  }
+                }
+                """);
+            }
+            lettucePosted = body;
+            return JsonResponse("""{"data":{"createPollResponse":{"pollResponse":{"id":"resp-1"}}}}""");
+        });
+
+        var lettuce = new LettuceMeetConnector(
+            new HttpClient(lettuceHandler),
+            engine,
+            clock,
+            NullLogger<LettuceMeetConnector>.Instance);
+
+        var lmPoll = new SyncedPoll
+        {
+            UserId = globalSettings.UserId,
+            Provider = PollProvider.LettuceMeet,
+            PollUrl = "https://lettucemeet.com/l/lm-maybe",
+            ExternalPollId = "lm-maybe",
+            ParticipantName = "Ruben"
+        };
+
+        var lmResult = await lettuce.SyncAsync(CreateSyncContext(
+            lmPoll,
+            threeStateSettings,
+            null,
+            (_, _) => Task.FromResult<IReadOnlyList<Interval>>([]),
+            participantName: "Ruben",
+            respectWorkingHours: true));
+
+        Assert.Equal(PollSyncStatus.Synced, lmResult.Status);
+        Assert.Equal(2, lmResult.SlotsMarkedAvailable); // 09:00-09:30 and 09:30-10:00 only (not 08:00-09:00 Maybe)
+        Assert.Equal(0, lmResult.SlotsMarkedMaybe);
+        Assert.Contains("2026-12-14T09:00:00Z", lettucePosted!, StringComparison.Ordinal);
+        Assert.DoesNotContain("2026-12-14T08:00:00Z", lettucePosted!, StringComparison.Ordinal);
+    }
+
     private static PollSyncContext CreateSyncContext(
         SyncedPoll poll,
         UserSettings settings,

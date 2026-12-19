@@ -17,7 +17,7 @@ import {
 } from 'lucide-react';
 import { invalidatePollsAndGroups } from '../../api/queryClient';
 import { useCreatePoll } from '../../generated/endpoints/polls/polls';
-import type { PollGroupDto, SyncedPollDto } from '../../types';
+import type { PollGroupDto, SyncedPollDto, UserSettingsDto } from '../../types';
 import { detectProvider } from '../../utils/pollUrl';
 import { hasActiveCalendarFilter } from '../CalendarFilterEditor';
 import { getGroupDotColor } from '../schedule/scheduleUtils';
@@ -28,6 +28,7 @@ interface Props {
   group: PollGroupDto;
   polls: SyncedPollDto[];
   allGroups: PollGroupDto[];
+  settings?: UserSettingsDto | null;
   isCollapsed: boolean;
   isDeleting: boolean;
   isPollDropTarget: boolean;
@@ -55,6 +56,7 @@ export function PollGroupTreeNode({
   group,
   polls,
   allGroups,
+  settings = null,
   isCollapsed,
   isDeleting,
   isPollDropTarget,
@@ -427,6 +429,7 @@ export function PollGroupTreeNode({
                     isFirst={index === 0}
                     isLast={index === polls.length - 1}
                     pollGroups={allGroups}
+                    settings={settings}
                     defaultName={defaultName}
                     defaultEmail={defaultEmail}
                     isExpanded={expandedPollId === poll.id}

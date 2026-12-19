@@ -15,6 +15,7 @@ import {
   formatTimeRange,
   getCalendarAccent,
   getEarliestWorkingHour,
+  getEventBufferRangesForDay,
   getEventDateSpan,
   getGroupDotColor,
   getTimedEventDaySlice,
@@ -50,6 +51,9 @@ interface Props {
   days: CalendarDayInfo[];
   timeZone: string;
   workingWindows: DailyWorkingWindow[];
+  bufferBeforeMinutes?: number;
+  bufferAfterMinutes?: number;
+  showEventBuffers?: boolean;
   events: ScheduleCalendarEventDto[];
   polls: SchedulePollOverlayDto[];
   showIgnoredEvents: boolean;
@@ -62,6 +66,9 @@ export function WeekTimeGrid({
   days,
   timeZone,
   workingWindows,
+  bufferBeforeMinutes = 0,
+  bufferAfterMinutes = 0,
+  showEventBuffers = true,
   events,
   polls,
   showIgnoredEvents,
@@ -172,6 +179,16 @@ export function WeekTimeGrid({
         workingWindows,
       );
 
+      const eventBufferRanges = showEventBuffers
+        ? getEventBufferRangesForDay(
+            events,
+            day.dateKey,
+            timeZone,
+            bufferBeforeMinutes,
+            bufferAfterMinutes,
+          )
+        : [];
+
       const timedEventRaw: Array<{ item: TimedEventEntry; startMin: number; endMin: number }> = [];
 
       for (const ev of visibleEvents) {
@@ -208,11 +225,23 @@ export function WeekTimeGrid({
       return {
         day,
         workingRanges,
+        eventBufferRanges,
         timedEvents: packOverlappingBlocks(timedEventRaw),
         timedPollSlots: packOverlappingBlocks(timedPollRaw),
       };
     });
-  }, [days, timeZone, workingWindows, visibleEvents, polls, showUnavailablePollSlots]);
+  }, [
+    days,
+    timeZone,
+    workingWindows,
+    events,
+    visibleEvents,
+    polls,
+    showUnavailablePollSlots,
+    showEventBuffers,
+    bufferBeforeMinutes,
+    bufferAfterMinutes,
+  ]);
 
   const hasAnyAllDay = bannerLayout.bars.length > 0;
 
@@ -430,12 +459,32 @@ export function WeekTimeGrid({
                     className="relative border-r border-slate-800/70 bg-slate-950/75 last:border-r-0"
                     style={{ height: `${DAY_HEIGHT_PX}px` }}
                   >
-                    {/* Working-hours highlights */}
+                    {/* Working-hours highlights (Yes vs. Maybe) */}
                     {col.workingRanges.map((range, idx) => (
                       <div
                         key={idx}
                         aria-hidden="true"
-                        className="pointer-events-none absolute right-0 left-0 bg-slate-800/35"
+                        data-testid="working-hours-band"
+                        data-working-availability={range.availability}
+                        className={`pointer-events-none absolute right-0 left-0 ${
+                          range.availability === 'Maybe'
+                            ? 'bg-hatch-maybe-subtle border-y border-amber-400/20'
+                            : 'bg-slate-800/35'
+                        }`}
+                        style={{
+                          top: `${(range.startMin / 60) * HOUR_HEIGHT_PX}px`,
+                          height: `${((range.endMin - range.startMin) / 60) * HOUR_HEIGHT_PX}px`,
+                        }}
+                      />
+                    ))}
+
+                    {/* In-between-events buffer zones */}
+                    {col.eventBufferRanges.map((range, idx) => (
+                      <div
+                        key={`buf-${idx}`}
+                        aria-hidden="true"
+                        data-testid="event-buffer-band"
+                        className="bg-hatch-buffer pointer-events-none absolute right-0 left-0 z-[5] border-y border-dashed border-slate-500/35"
                         style={{
                           top: `${(range.startMin / 60) * HOUR_HEIGHT_PX}px`,
                           height: `${((range.endMin - range.startMin) / 60) * HOUR_HEIGHT_PX}px`,

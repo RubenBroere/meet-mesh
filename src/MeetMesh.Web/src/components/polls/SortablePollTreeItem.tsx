@@ -1,7 +1,7 @@
 import { useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { GripVertical } from 'lucide-react';
-import type { PollGroupDto, SyncedPollDto } from '../../types';
+import type { PollGroupDto, SyncedPollDto, UserSettingsDto } from '../../types';
 import { PollCard } from './PollCard';
 import { toPollDndId } from './pollTreeUtils';
 
@@ -11,6 +11,7 @@ interface Props {
   isFirst: boolean;
   isLast: boolean;
   pollGroups: PollGroupDto[];
+  settings?: UserSettingsDto | null;
   defaultName: string;
   defaultEmail: string;
   isExpanded: boolean;
@@ -32,6 +33,7 @@ export function SortablePollTreeItem({
   isFirst,
   isLast,
   pollGroups,
+  settings = null,
   defaultName,
   defaultEmail,
   isExpanded,
@@ -118,6 +120,7 @@ export function SortablePollTreeItem({
       <PollCard
         poll={poll}
         pollGroups={pollGroups}
+        settings={settings}
         defaultName={defaultName}
         defaultEmail={defaultEmail}
         isExpanded={isExpanded}

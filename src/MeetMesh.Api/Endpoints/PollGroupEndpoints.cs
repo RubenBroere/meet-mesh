@@ -17,7 +17,7 @@ public static class PollGroupEndpoints
 {
     private const int MaxCalendarRulesCount = 100;
     private const int MaxCalendarKeyLength = 320;
-    private const int MaxWeeklyWindowsCount = 50;
+    private const int MaxWeeklyWindowsCount = 250;
     private const int MaxBulkAssignPollsCount = 200;
     private const int MaxReorderGroupsCount = 200;
 
@@ -367,6 +367,8 @@ public static class PollGroupEndpoints
                     poll.ParticipantEmail = null;
                     poll.RespectWorkingHours = null;
                     poll.MarkBufferOverlapAsMaybe = null;
+                    poll.BufferBeforeMinutes = null;
+                    poll.BufferAfterMinutes = null;
                 }
 
                 poll.UpdatedAt = now;

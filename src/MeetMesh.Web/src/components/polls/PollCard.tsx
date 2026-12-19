@@ -17,7 +17,7 @@ import {
   Trash2,
   XCircle,
 } from 'lucide-react';
-import type { PollGroupDto, PollSyncStatus, SyncedPollDto } from '../../types';
+import type { PollGroupDto, PollSyncStatus, SyncedPollDto, UserSettingsDto } from '../../types';
 import { isSafeHttpUrl } from '../../utils/pollUrl';
 import { PollEditDrawer } from './PollEditDrawer';
 import { PollHistoryDrawer } from './PollHistoryDrawer';
@@ -25,6 +25,7 @@ import { PollHistoryDrawer } from './PollHistoryDrawer';
 interface Props {
   poll: SyncedPollDto;
   pollGroups: PollGroupDto[];
+  settings?: UserSettingsDto | null;
   defaultName: string;
   defaultEmail: string;
   isExpanded: boolean;
@@ -81,6 +82,7 @@ function StatusBadge({ status }: { status: PollSyncStatus }) {
 export function PollCard({
   poll,
   pollGroups,
+  settings = null,
   defaultName,
   defaultEmail,
   isExpanded,
@@ -101,12 +103,14 @@ export function PollCard({
 }: Props) {
   const safeUrl = isSafeHttpUrl(poll.pollUrl) ? poll.pollUrl : null;
   const pollLabel = poll.title ?? poll.externalPollId;
+  const hasBufferOverride = poll.hasBufferBeforeOverride || poll.hasBufferAfterOverride;
   const hasAnyOverride =
-    Boolean(poll.pollGroupId) &&
-    (poll.hasParticipantNameOverride ||
-      poll.hasParticipantEmailOverride ||
-      poll.hasRespectWorkingHoursOverride ||
-      poll.hasMarkBufferOverlapAsMaybeOverride);
+    (Boolean(poll.pollGroupId) &&
+      (poll.hasParticipantNameOverride ||
+        poll.hasParticipantEmailOverride ||
+        poll.hasRespectWorkingHoursOverride ||
+        poll.hasMarkBufferOverlapAsMaybeOverride)) ||
+    hasBufferOverride;
 
   return (
     <div
@@ -182,6 +186,11 @@ export function PollCard({
                   </span>
                 )}
                 {!poll.respectWorkingHours && <span>Calendar only</span>}
+                {hasBufferOverride && (
+                  <span>
+                    Buffers {poll.bufferBeforeMinutes}m / {poll.bufferAfterMinutes}m
+                  </span>
+                )}
                 {hasAnyOverride && <span className="text-amber-300/90">Custom overrides</span>}
               </div>
 
@@ -285,6 +294,7 @@ export function PollCard({
           <PollEditDrawer
             poll={poll}
             pollGroups={pollGroups}
+            settings={settings}
             defaultName={defaultName}
             defaultEmail={defaultEmail}
             onCancel={() => onToggleEdit(poll.id)}

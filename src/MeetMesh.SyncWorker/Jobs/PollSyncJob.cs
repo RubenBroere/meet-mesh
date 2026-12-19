@@ -164,7 +164,7 @@ public sealed class PollSyncJob(
         }
 
         var userSettings = poll.User.Settings ?? new UserSettings { UserId = poll.UserId };
-        var effectiveSettings = ResolveEffectiveSettings(userSettings, poll.PollGroup);
+        var effectiveSettings = ResolveEffectiveSettings(userSettings, poll);
         var queryPlan = CalendarQueryPlan.FromPollGroup(poll.PollGroup);
 
         // Acquire provider rate limit before writing Syncing/PollSyncAttempt so saturated queues never leave stale Syncing rows
@@ -326,14 +326,15 @@ public sealed class PollSyncJob(
         }
     }
 
-    private static UserSettings ResolveEffectiveSettings(UserSettings userSettings, PollGroup? group)
+    internal static UserSettings ResolveEffectiveSettings(UserSettings userSettings, SyncedPoll poll)
     {
-        if (group is null)
+        var group = poll.PollGroup;
+        if (group is null && !poll.BufferBeforeMinutes.HasValue && !poll.BufferAfterMinutes.HasValue)
         {
             return userSettings;
         }
 
-        var windows = group is { UseCustomWorkingHours: true, WeeklyWindows.Count: > 0 }
+        var windows = group is { UseCustomWorkingHours: true, WeeklyWindows: not null }
             ? group.WeeklyWindows
             : userSettings.WeeklyWindows;
 
@@ -342,8 +343,8 @@ public sealed class PollSyncJob(
             Id = userSettings.Id,
             UserId = userSettings.UserId,
             TimeZoneId = userSettings.TimeZoneId,
-            BufferBeforeMinutes = group.BufferBeforeMinutes ?? userSettings.BufferBeforeMinutes,
-            BufferAfterMinutes = group.BufferAfterMinutes ?? userSettings.BufferAfterMinutes,
+            BufferBeforeMinutes = poll.ResolveEffectiveBufferBeforeMinutes(userSettings),
+            BufferAfterMinutes = poll.ResolveEffectiveBufferAfterMinutes(userSettings),
             WeeklyWindows = windows,
             FailureWebhookUrl = userSettings.FailureWebhookUrl,
             UpdatedAt = userSettings.UpdatedAt

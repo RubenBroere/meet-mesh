@@ -62,6 +62,7 @@ import type {
   UserSettingsDto,
   ValidateAuthTokenRequest,
   ValidateAuthTokenResponse,
+  WorkingWindowAvailability,
 } from './generated/models';
 
 export type {
@@ -127,6 +128,7 @@ export type {
   UserSettingsDto,
   ValidateAuthTokenRequest,
   ValidateAuthTokenResponse,
+  WorkingWindowAvailability,
 };
 
 export type DayOfWeekName = IsoDayOfWeek;

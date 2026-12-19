@@ -11,6 +11,7 @@ import type {
 } from '../types';
 import { AccountSettingsSection } from './AccountSettingsSection';
 import { CalendarPanel } from './CalendarPanel';
+import { EventBufferFields } from './EventBufferFields';
 import { normalizeAndValidateWindows, WorkingWindowsEditor } from './WorkingWindowsEditor';
 
 type SettingsSection = 'availability' | 'calendars' | 'alerts' | 'account';
@@ -88,8 +89,6 @@ export function SettingsPanel({
 
   const tzInputId = useId();
   const tzListId = useId();
-  const bufferBeforeId = useId();
-  const bufferAfterId = useId();
   const webhookUrlId = useId();
 
   const tzOptions = useMemo(() => getSupportedTimeZones(settings.timeZoneId), [settings.timeZoneId]);
@@ -215,7 +214,7 @@ export function SettingsPanel({
                 Working Hours &amp; Buffers
               </h2>
 
-              <div className="mt-4 grid gap-4 sm:grid-cols-3">
+              <div className="mt-4 grid gap-4 md:grid-cols-[minmax(0,260px)_1fr]">
                 <div>
                   <label
                     htmlFor={tzInputId}
@@ -240,46 +239,20 @@ export function SettingsPanel({
                   </datalist>
                 </div>
 
-                <div>
-                  <label
-                    htmlFor={bufferBeforeId}
-                    className="mb-1 block text-xs font-medium text-slate-300"
-                  >
-                    Buffer Before (min)
-                  </label>
-                  <input
-                    id={bufferBeforeId}
-                    type="number"
-                    min={0}
-                    max={180}
-                    step={1}
-                    value={bufferBefore}
-                    onChange={(e) => setBufferBefore(Number(e.target.value))}
-                    className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
-                  />
-                </div>
-
-                <div>
-                  <label
-                    htmlFor={bufferAfterId}
-                    className="mb-1 block text-xs font-medium text-slate-300"
-                  >
-                    Buffer After (min)
-                  </label>
-                  <input
-                    id={bufferAfterId}
-                    type="number"
-                    min={0}
-                    max={180}
-                    step={1}
-                    value={bufferAfter}
-                    onChange={(e) => setBufferAfter(Number(e.target.value))}
-                    className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
+                <div className="rounded-lg border border-slate-800/80 bg-slate-950/40 p-3.5">
+                  <EventBufferFields
+                    mode="direct"
+                    beforeMinutes={bufferBefore}
+                    afterMinutes={bufferAfter}
+                    onChange={(nextBefore, nextAfter) => {
+                      setBufferBefore(nextBefore);
+                      setBufferAfter(nextAfter);
+                    }}
                   />
                 </div>
               </div>
 
-              <div className="mt-4">
+              <div className="mt-5">
                 <WorkingWindowsEditor windows={windows} onChange={setWindows} />
               </div>
             </section>

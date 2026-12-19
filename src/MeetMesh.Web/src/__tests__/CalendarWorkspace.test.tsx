@@ -11,7 +11,13 @@ const sampleSettings: UserSettingsDto = {
   bufferBeforeMinutes: 15,
   bufferAfterMinutes: 15,
   weeklyWindows: [
-    { dayOfWeek: 'Monday', enabled: true, startTime: '09:00', endTime: '17:00' },
+    {
+      dayOfWeek: 'Monday',
+      enabled: true,
+      startTime: '09:00',
+      endTime: '17:00',
+      availability: 'Available',
+    },
   ],
   failureWebhookUrl: null,
   updatedAt: '2026-12-14T00:00:00Z',
@@ -24,7 +30,13 @@ const sampleGroups: PollGroupDto[] = [
     description: null,
     useCustomWorkingHours: true,
     weeklyWindows: [
-      { dayOfWeek: 'Monday', enabled: true, startTime: '18:00', endTime: '23:00' },
+      {
+        dayOfWeek: 'Monday',
+        enabled: true,
+        startTime: '18:00',
+        endTime: '23:00',
+        availability: 'Available',
+      },
     ],
     bufferBeforeMinutes: null,
     bufferAfterMinutes: null,
@@ -583,5 +595,77 @@ describe('CalendarWorkspace', () => {
     const monthAlpesBars = screen.getAllByRole('button', { name: /Les Deux Alpes!!/i });
     expect(monthAlpesBars).toHaveLength(1);
     expect(monthAlpesBars[0]).toHaveAttribute('data-span-cols', '4');
+  });
+
+  it('renders distinct Yes and Maybe working-hours bands and toggleable event buffer zones on the week grid', async () => {
+    const scheduleWithMaybe: CalendarScheduleDto = {
+      ...sampleSchedule,
+      effectiveWeeklyWindows: [
+        {
+          dayOfWeek: 'Monday',
+          enabled: true,
+          startTime: '08:00',
+          endTime: '09:00',
+          availability: 'Maybe',
+        },
+        {
+          dayOfWeek: 'Monday',
+          enabled: true,
+          startTime: '09:00',
+          endTime: '17:00',
+          availability: 'Available',
+        },
+      ],
+    };
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(
+      async () =>
+        new Response(JSON.stringify(scheduleWithMaybe), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+    );
+
+    const client = createQueryClient();
+    render(
+      <QueryClientProvider client={client}>
+        <CalendarWorkspace
+          pollGroups={[]}
+          calendars={null}
+          settings={sampleSettings}
+          defaultName="Ruben"
+          defaultEmail="ruben@example.com"
+          retryingIds={new Set()}
+          lens="all"
+          anchorDateKey="2026-12-14"
+          highlightedPollId={null}
+          onChangeLens={vi.fn()}
+          onChangeAnchorDateKey={vi.fn()}
+          onHighlightPoll={vi.fn()}
+          onRetryPoll={vi.fn()}
+          onEditPoll={vi.fn()}
+          onOpenSources={vi.fn()}
+        />
+      </QueryClientProvider>,
+    );
+
+    await waitFor(() => expect(screen.getByText('Team Standup')).toBeInTheDocument());
+
+    const workingBands = screen.getAllByTestId('working-hours-band');
+    expect(
+      workingBands.some((el) => el.getAttribute('data-working-availability') === 'Available'),
+    ).toBe(true);
+    expect(
+      workingBands.some((el) => el.getAttribute('data-working-availability') === 'Maybe'),
+    ).toBe(true);
+
+    // Event buffer bands render before and after busy Team Standup (09:00-10:00 with 15m/15m buffers)
+    expect(screen.getAllByTestId('event-buffer-band').length).toBe(2);
+    expect(screen.getByText(/Event buffer \(15m \/ 15m\)/i)).toBeInTheDocument();
+
+    // Toggling "Show event buffers" off hides buffer bands
+    fireEvent.click(screen.getByRole('button', { name: /filters/i }));
+    fireEvent.click(screen.getByRole('checkbox', { name: /show event buffers/i }));
+    expect(screen.queryAllByTestId('event-buffer-band')).toHaveLength(0);
   });
 });

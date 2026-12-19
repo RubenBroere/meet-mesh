@@ -9,6 +9,7 @@ import type {
   UpsertPollGroupRequest,
   UserSettingsDto,
 } from '../../types';
+import { EventBufferFields, parseOptionalBufferText } from '../EventBufferFields';
 import { normalizeAndValidateWindows, WorkingWindowsEditor } from '../WorkingWindowsEditor';
 import { PollGroupCalendarRulesEditor } from './PollGroupCalendarRulesEditor';
 import {
@@ -28,16 +29,6 @@ interface Props {
   onSaved: (message: string) => Promise<void>;
 }
 
-function parseOptionalBuffer(raw: string, label: string): { value: number | null; error: string | null } {
-  const trimmed = raw.trim();
-  if (trimmed === '') return { value: null, error: null };
-  const parsed = Number(trimmed);
-  if (!Number.isInteger(parsed) || parsed < 0 || parsed > 180) {
-    return { value: null, error: `${label} must be a whole number between 0 and 180.` };
-  }
-  return { value: parsed, error: null };
-}
-
 export function PollGroupForm({
   editingGroupId,
   initialForm,
@@ -55,8 +46,6 @@ export function PollGroupForm({
 
   const nameId = useId();
   const descriptionId = useId();
-  const bufferBeforeId = useId();
-  const bufferAfterId = useId();
   const participantNameId = useId();
   const participantEmailId = useId();
 
@@ -94,13 +83,13 @@ export function PollGroupForm({
       return;
     }
 
-    const beforeRes = parseOptionalBuffer(form.bufferBeforeText, 'Buffer Before');
+    const beforeRes = parseOptionalBufferText(form.bufferBeforeText, 'Before event buffer');
     if (beforeRes.error) {
       setFormError(beforeRes.error);
       return;
     }
 
-    const afterRes = parseOptionalBuffer(form.bufferAfterText, 'Buffer After');
+    const afterRes = parseOptionalBufferText(form.bufferAfterText, 'After event buffer');
     if (afterRes.error) {
       setFormError(afterRes.error);
       return;
@@ -228,6 +217,7 @@ export function PollGroupForm({
             windows={form.weeklyWindows}
             onChange={(weeklyWindows) => setForm({ ...form, weeklyWindows })}
             copyFromWindows={settings?.weeklyWindows}
+            compactHeight
           />
         ) : (
           <p className="text-xs text-slate-400">Uses global working hours.</p>
@@ -238,44 +228,24 @@ export function PollGroupForm({
       <div className="space-y-4 rounded-lg border border-slate-800 bg-slate-950/40 p-4">
         <div className="flex items-center gap-2 text-sm font-semibold text-white">
           <UserCheck className="h-4 w-4 text-indigo-400" aria-hidden="true" />
-          Buffers &amp; Defaults
+          Event Buffers &amp; Defaults
         </div>
 
-        <div className="grid gap-4 sm:grid-cols-2 md:grid-cols-4">
-          <div>
-            <label htmlFor={bufferBeforeId} className="mb-1 block text-xs font-medium text-slate-300">
-              Buffer Before (min)
-            </label>
-            <input
-              id={bufferBeforeId}
-              type="number"
-              min={0}
-              max={180}
-              step={1}
-              value={form.bufferBeforeText}
-              onChange={(e) => setForm({ ...form, bufferBeforeText: e.target.value })}
-              placeholder={settings ? `Global (${settings.bufferBeforeMinutes})` : 'Inherit'}
-              className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white placeholder-slate-500 focus:border-indigo-500 focus:outline-none"
-            />
-          </div>
+        <div className="rounded-lg border border-slate-800/80 bg-slate-900/40 p-3.5">
+          <EventBufferFields
+            mode="inherit"
+            beforeText={form.bufferBeforeText}
+            afterText={form.bufferAfterText}
+            inheritedBefore={settings?.bufferBeforeMinutes ?? null}
+            inheritedAfter={settings?.bufferAfterMinutes ?? null}
+            inheritedSourceLabel="Global"
+            onChange={(bufferBeforeText, bufferAfterText) =>
+              setForm({ ...form, bufferBeforeText, bufferAfterText })
+            }
+          />
+        </div>
 
-          <div>
-            <label htmlFor={bufferAfterId} className="mb-1 block text-xs font-medium text-slate-300">
-              Buffer After (min)
-            </label>
-            <input
-              id={bufferAfterId}
-              type="number"
-              min={0}
-              max={180}
-              step={1}
-              value={form.bufferAfterText}
-              onChange={(e) => setForm({ ...form, bufferAfterText: e.target.value })}
-              placeholder={settings ? `Global (${settings.bufferAfterMinutes})` : 'Inherit'}
-              className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white placeholder-slate-500 focus:border-indigo-500 focus:outline-none"
-            />
-          </div>
-
+        <div className="grid gap-4 sm:grid-cols-2">
           <div>
             <label htmlFor={participantNameId} className="mb-1 block text-xs font-medium text-slate-300">
               Participant Name Override

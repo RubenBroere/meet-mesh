@@ -1352,6 +1352,96 @@ public sealed class MultiUserAndDatabaseIntegrationTests(MeetMeshWebApplicationF
         Assert.Equal(HttpStatusCode.NotFound, foreignTargetResp.StatusCode);
     }
 
+    [Fact]
+    public async Task ThreeStateWorkingHours_And_PerPollBufferOverrides_PersistAndInheritCorrectly()
+    {
+        var token = Guid.NewGuid().ToString("N")[..8];
+        using var client = factory.CreateAuthenticatedClient($"buffers-{token}");
+
+        // 1. Save 3-state working hours (Available + Maybe) via PUT /api/settings
+        var saveSettingsResp = await client.PutAsJsonAsync("/api/settings", new
+        {
+            timeZoneId = "UTC",
+            bufferBeforeMinutes = 10,
+            bufferAfterMinutes = 15,
+            weeklyWindows = new[]
+            {
+                new { dayOfWeek = "Monday", enabled = true, startTime = "08:00", endTime = "09:00", availability = "Maybe" },
+                new { dayOfWeek = "Monday", enabled = true, startTime = "09:00", endTime = "17:00", availability = "Available" }
+            },
+            failureWebhookUrl = (string?)null
+        });
+        Assert.Equal(HttpStatusCode.OK, saveSettingsResp.StatusCode);
+
+        var fetchedSettings = await client.GetFromJsonAsync<JsonElement>("/api/settings", JsonOpts);
+        var windows = fetchedSettings.GetProperty("weeklyWindows").EnumerateArray().ToList();
+        Assert.Equal(2, windows.Count);
+        Assert.Equal("Maybe", windows[0].GetProperty("availability").GetString());
+        Assert.Equal("Available", windows[1].GetProperty("availability").GetString());
+
+        // 2. Create a Poll Group with custom empty working hours ([]) and custom buffers (20/25)
+        var createGroupResp = await client.PostAsJsonAsync("/api/poll-groups", new
+        {
+            name = "Travel Meetings",
+            useCustomWorkingHours = true,
+            weeklyWindows = Array.Empty<object>(),
+            bufferBeforeMinutes = 20,
+            bufferAfterMinutes = 25,
+            defaultRespectWorkingHours = true,
+            defaultMarkBufferOverlapAsMaybe = true,
+            useCustomCalendarSelection = false,
+            calendarRules = Array.Empty<object>()
+        });
+        Assert.Equal(HttpStatusCode.Created, createGroupResp.StatusCode);
+        var groupJson = await createGroupResp.Content.ReadFromJsonAsync<JsonElement>(JsonOpts);
+        var groupId = groupJson.GetProperty("id").GetGuid();
+        Assert.Equal(0, groupJson.GetProperty("weeklyWindows").GetArrayLength());
+
+        // 3. Create a poll with per-poll buffer override (35 before, inherit after from global 15)
+        var createPollResp = await client.PostAsJsonAsync("/api/polls", new
+        {
+            pollUrl = $"https://timeful.app/e/buf{token}",
+            bufferBeforeMinutes = 35
+        });
+        Assert.Equal(HttpStatusCode.Created, createPollResp.StatusCode);
+        var createdPoll = await createPollResp.Content.ReadFromJsonAsync<JsonElement>(JsonOpts);
+        var pollId = createdPoll.GetProperty("id").GetGuid();
+        Assert.Equal(35, createdPoll.GetProperty("bufferBeforeMinutes").GetInt32());
+        Assert.True(createdPoll.GetProperty("hasBufferBeforeOverride").GetBoolean());
+        Assert.Equal(15, createdPoll.GetProperty("bufferAfterMinutes").GetInt32());
+        Assert.False(createdPoll.GetProperty("hasBufferAfterOverride").GetBoolean());
+
+        // 4. Reject invalid buffer value on PATCH
+        var badPatchResp = await client.PatchAsJsonAsync($"/api/polls/{pollId}", new
+        {
+            bufferBeforeMinutes = 999
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, badPatchResp.StatusCode);
+
+        // 5. Move poll to group keeping overrides -> before stays 35 (override), after inherits 25 from group
+        var moveKeepResp = await client.PatchAsJsonAsync($"/api/polls/{pollId}", new
+        {
+            pollGroupId = groupId,
+            keepPollOverrides = true
+        });
+        Assert.Equal(HttpStatusCode.OK, moveKeepResp.StatusCode);
+        var movedKeep = await moveKeepResp.Content.ReadFromJsonAsync<JsonElement>(JsonOpts);
+        Assert.Equal(35, movedKeep.GetProperty("bufferBeforeMinutes").GetInt32());
+        Assert.True(movedKeep.GetProperty("hasBufferBeforeOverride").GetBoolean());
+        Assert.Equal(25, movedKeep.GetProperty("bufferAfterMinutes").GetInt32());
+        Assert.False(movedKeep.GetProperty("hasBufferAfterOverride").GetBoolean());
+
+        // 6. Clear before override -> inherits 20 from group
+        var clearResp = await client.PatchAsJsonAsync($"/api/polls/{pollId}", new
+        {
+            clearBufferBeforeOverride = true
+        });
+        Assert.Equal(HttpStatusCode.OK, clearResp.StatusCode);
+        var cleared = await clearResp.Content.ReadFromJsonAsync<JsonElement>(JsonOpts);
+        Assert.Equal(20, cleared.GetProperty("bufferBeforeMinutes").GetInt32());
+        Assert.False(cleared.GetProperty("hasBufferBeforeOverride").GetBoolean());
+    }
+
     private sealed class LocalIcsFeedServer : IAsyncDisposable
     {
         private readonly HttpListener _listener = new();

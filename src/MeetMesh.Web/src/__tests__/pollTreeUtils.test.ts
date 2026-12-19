@@ -54,6 +54,10 @@ function makePoll(
     hasRespectWorkingHoursOverride: false,
     markBufferOverlapAsMaybe: false,
     hasMarkBufferOverlapAsMaybeOverride: false,
+    bufferBeforeMinutes: 15,
+    hasBufferBeforeOverride: false,
+    bufferAfterMinutes: 15,
+    hasBufferAfterOverride: false,
     isEnabled: true,
     sortOrder: 0,
     syncStatus: 'Synced',
@@ -116,11 +120,16 @@ describe('pollTreeUtils', () => {
       hasParticipantNameOverride: true,
       respectWorkingHours: false,
       hasRespectWorkingHoursOverride: true,
+      bufferBeforeMinutes: 30,
+      hasBufferBeforeOverride: true,
+      bufferAfterMinutes: 10,
+      hasBufferAfterOverride: true,
     });
     expect(pollHasCustomOverrides(customized)).toBe(true);
     expect(describePollOverrides(customized)).toEqual([
       'Participant name (Nick)',
       'Working hours (calendar only)',
+      'Event buffers (30m before / 10m after)',
     ]);
   });
 

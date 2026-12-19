@@ -42,6 +42,10 @@ const samplePoll: SyncedPollDto = {
   hasProviderToken: true,
   respectWorkingHours: true,
   markBufferOverlapAsMaybe: false,
+  bufferBeforeMinutes: 15,
+  hasBufferBeforeOverride: false,
+  bufferAfterMinutes: 15,
+  hasBufferAfterOverride: false,
   isEnabled: true,
   sortOrder: 0,
   syncStatus: 'Synced',
@@ -112,5 +116,46 @@ describe('PollEditDrawer', () => {
       }),
     );
     await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
+  });
+
+  it('allows setting split per-poll event buffers and clearing them back to inherited', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(JSON.stringify(samplePoll), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    );
+    const onSaved = vi.fn().mockResolvedValue(undefined);
+    const testQueryClient = createQueryClient();
+
+    render(
+      <QueryClientProvider client={testQueryClient}>
+        <PollEditDrawer
+          poll={samplePoll}
+          pollGroups={[sampleGroup]}
+          defaultName="Alice"
+          defaultEmail="alice@meet-mesh.local"
+          onCancel={vi.fn()}
+          onSaved={onSaved}
+        />
+      </QueryClientProvider>,
+    );
+
+    // Click quick preset 30m (sets both while linked)
+    fireEvent.click(screen.getByRole('button', { name: '30m' }));
+    // Unlink to split before / after and change after to 10
+    fireEvent.click(screen.getByRole('button', { name: /linked/i }));
+    fireEvent.change(screen.getByLabelText(/after event/i), { target: { value: '10' } });
+
+    fireEvent.click(screen.getByRole('button', { name: /save & re-sync/i }));
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    const [, init] = fetchMock.mock.calls[0]!;
+    expect(JSON.parse(String(init?.body))).toEqual(
+      expect.objectContaining({
+        bufferBeforeMinutes: 30,
+        bufferAfterMinutes: 10,
+      }),
+    );
   });
 });

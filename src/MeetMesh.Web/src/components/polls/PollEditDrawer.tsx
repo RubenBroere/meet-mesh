@@ -1,8 +1,14 @@
 import { useId, useState } from 'react';
 import { KeyRound, Save } from 'lucide-react';
 import { useUpdatePoll } from '../../generated/endpoints/polls/polls';
-import type { PollGroupDto, SyncedPollDto, UpdatePollRequest } from '../../types';
+import type {
+  PollGroupDto,
+  SyncedPollDto,
+  UpdatePollRequest,
+  UserSettingsDto,
+} from '../../types';
 import { supportsBufferOverlapAsMaybe } from '../../utils/pollUrl';
+import { EventBufferFields, parseOptionalBufferText } from '../EventBufferFields';
 
 interface OriginalOverrideSnapshot {
   participantName: string;
@@ -13,6 +19,8 @@ interface OriginalOverrideSnapshot {
   useCustomRespectWorkingHours: boolean;
   markBufferOverlapAsMaybe: boolean;
   useCustomMarkBufferOverlapAsMaybe: boolean;
+  bufferBeforeText: string;
+  bufferAfterText: string;
 }
 
 interface PollEditDraft extends OriginalOverrideSnapshot {
@@ -25,6 +33,7 @@ interface PollEditDraft extends OriginalOverrideSnapshot {
 interface Props {
   poll: SyncedPollDto;
   pollGroups: PollGroupDto[];
+  settings?: UserSettingsDto | null;
   defaultName: string;
   defaultEmail: string;
   onCancel: () => void;
@@ -43,12 +52,15 @@ function buildInitialSnapshot(poll: SyncedPollDto): OriginalOverrideSnapshot {
     useCustomMarkBufferOverlapAsMaybe: poll.pollGroupId
       ? poll.hasMarkBufferOverlapAsMaybeOverride
       : true,
+    bufferBeforeText: poll.hasBufferBeforeOverride ? String(poll.bufferBeforeMinutes) : '',
+    bufferAfterText: poll.hasBufferAfterOverride ? String(poll.bufferAfterMinutes) : '',
   };
 }
 
 export function PollEditDrawer({
   poll,
   pollGroups,
+  settings = null,
   defaultName,
   defaultEmail,
   onCancel,
@@ -75,11 +87,26 @@ export function PollEditDrawer({
     poll.hasParticipantNameOverride ||
     poll.hasParticipantEmailOverride ||
     poll.hasRespectWorkingHoursOverride ||
-    poll.hasMarkBufferOverlapAsMaybeOverride;
+    poll.hasMarkBufferOverlapAsMaybeOverride ||
+    poll.hasBufferBeforeOverride ||
+    poll.hasBufferAfterOverride;
 
   const supportsProviderToken = poll.provider === 'LettuceMeet' || poll.provider === 'Timeful';
   const prevGroupId = poll.pollGroupId ?? '';
   const groupChanged = draft.pollGroupId !== prevGroupId;
+  const activeTargetGroup = draft.pollGroupId
+    ? (pollGroups.find((g) => g.id === draft.pollGroupId) ?? null)
+    : null;
+  const inheritedBufferBefore =
+    activeTargetGroup?.bufferBeforeMinutes ?? settings?.bufferBeforeMinutes ?? null;
+  const inheritedBufferAfter =
+    activeTargetGroup?.bufferAfterMinutes ?? settings?.bufferAfterMinutes ?? null;
+  const inheritedBufferSourceLabel = activeTargetGroup
+    ? activeTargetGroup.bufferBeforeMinutes !== null ||
+      activeTargetGroup.bufferAfterMinutes !== null
+      ? activeTargetGroup.name
+      : 'Global'
+    : 'Global';
 
   const applyGroupDefaultsToDraft = (
     current: PollEditDraft,
@@ -117,6 +144,8 @@ export function PollEditDrawer({
       participantEmail: targetGroup.participantEmailOverride ?? defaultEmail,
       respectWorkingHours: targetGroup.defaultRespectWorkingHours,
       markBufferOverlapAsMaybe: targetGroup.defaultMarkBufferOverlapAsMaybe,
+      bufferBeforeText: '',
+      bufferAfterText: '',
     };
   };
 
@@ -140,6 +169,20 @@ export function PollEditDrawer({
 
       const shouldApplyFieldEdits = !groupChanged || draft.keepPollOverrides || !isGroupedAfter;
       if (shouldApplyFieldEdits) {
+        const beforeRes = parseOptionalBufferText(draft.bufferBeforeText, 'Before event buffer');
+        if (beforeRes.error) {
+          setError(beforeRes.error);
+          setSaving(false);
+          return;
+        }
+
+        const afterRes = parseOptionalBufferText(draft.bufferAfterText, 'After event buffer');
+        if (afterRes.error) {
+          setError(afterRes.error);
+          setSaving(false);
+          return;
+        }
+
         if (isGroupedAfter && !draft.useCustomParticipantName) {
           payload.clearParticipantNameOverride = true;
         } else {
@@ -164,6 +207,22 @@ export function PollEditDrawer({
           } else {
             payload.markBufferOverlapAsMaybe = draft.markBufferOverlapAsMaybe;
           }
+        }
+
+        if (beforeRes.value === null) {
+          if (poll.hasBufferBeforeOverride) {
+            payload.clearBufferBeforeOverride = true;
+          }
+        } else {
+          payload.bufferBeforeMinutes = beforeRes.value;
+        }
+
+        if (afterRes.value === null) {
+          if (poll.hasBufferAfterOverride) {
+            payload.clearBufferAfterOverride = true;
+          }
+        } else {
+          payload.bufferAfterMinutes = afterRes.value;
         }
       }
 
@@ -367,6 +426,21 @@ export function PollEditDrawer({
               )}
             </div>
           )}
+
+          <div className="border-t border-slate-800 pt-3 sm:col-span-2">
+            <EventBufferFields
+              mode="inherit"
+              compact
+              beforeText={draft.bufferBeforeText}
+              afterText={draft.bufferAfterText}
+              inheritedBefore={inheritedBufferBefore}
+              inheritedAfter={inheritedBufferAfter}
+              inheritedSourceLabel={inheritedBufferSourceLabel}
+              onChange={(bufferBeforeText, bufferAfterText) =>
+                setDraft({ ...draft, bufferBeforeText, bufferAfterText })
+              }
+            />
+          </div>
         </div>
       )}
 

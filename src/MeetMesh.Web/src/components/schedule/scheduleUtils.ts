@@ -3,7 +3,9 @@ import type {
   DailyWorkingWindow,
   DayOfWeekName,
   PollSlotVote,
+  ScheduleCalendarEventDto,
   SlotEvaluationStatus,
+  WorkingWindowAvailability,
 } from '../../types';
 
 export interface ZonedDateParts {
@@ -31,6 +33,10 @@ export interface CalendarDayInfo {
 export interface MinuteRange {
   startMin: number; // 0..1440
   endMin: number; // 0..1440
+}
+
+export interface TypedWorkingRange extends MinuteRange {
+  availability: WorkingWindowAvailability;
 }
 
 export interface PositionedBlock<T> {
@@ -423,38 +429,13 @@ function parseHhMmToMinutes(raw: string): number | null {
   return Number(match[1]) * 60 + Number(match[2]);
 }
 
-export function getWorkingRangesForDay(
-  dayOfWeek: DayOfWeekName,
-  prevDayOfWeek: DayOfWeekName,
-  windows: DailyWorkingWindow[],
-): MinuteRange[] {
-  const raw: MinuteRange[] = [];
-
-  for (const w of windows) {
-    if (!w.enabled) continue;
-    const startMin = parseHhMmToMinutes(w.startTime);
-    const endMin = parseHhMmToMinutes(w.endTime);
-    if (startMin === null || endMin === null || startMin === endMin) continue;
-
-    const crossesMidnight = endMin === 1440 || endMin < startMin;
-    if (w.dayOfWeek === dayOfWeek) {
-      if (crossesMidnight) {
-        raw.push({ startMin, endMin: 1440 });
-      } else {
-        raw.push({ startMin, endMin });
-      }
-    }
-
-    if (w.dayOfWeek === prevDayOfWeek && crossesMidnight && endMin < startMin && endMin > 0) {
-      raw.push({ startMin: 0, endMin });
-    }
-  }
-
-  if (raw.length === 0) return [];
-  raw.sort((a, b) => a.startMin - b.startMin || a.endMin - b.endMin);
-  const merged: MinuteRange[] = [raw[0]!];
-  for (let i = 1; i < raw.length; i++) {
-    const cur = raw[i]!;
+function mergeMinuteRanges(ranges: MinuteRange[]): MinuteRange[] {
+  const valid = ranges.filter((r) => r.endMin > r.startMin);
+  if (valid.length === 0) return [];
+  valid.sort((a, b) => a.startMin - b.startMin || a.endMin - b.endMin);
+  const merged: MinuteRange[] = [{ ...valid[0]! }];
+  for (let i = 1; i < valid.length; i++) {
+    const cur = valid[i]!;
     const last = merged[merged.length - 1]!;
     if (cur.startMin <= last.endMin) {
       last.endMin = Math.max(last.endMin, cur.endMin);
@@ -463,6 +444,130 @@ export function getWorkingRangesForDay(
     }
   }
   return merged;
+}
+
+function subtractMinuteRanges(
+  base: MinuteRange[],
+  subtract: MinuteRange[],
+): MinuteRange[] {
+  if (base.length === 0 || subtract.length === 0) return base;
+  const result: MinuteRange[] = [];
+
+  for (const b of base) {
+    let cursor = b.startMin;
+    for (const s of subtract) {
+      if (s.endMin <= cursor) continue;
+      if (s.startMin >= b.endMin) break;
+      if (s.startMin > cursor) {
+        result.push({ startMin: cursor, endMin: s.startMin });
+      }
+      cursor = Math.max(cursor, s.endMin);
+      if (cursor >= b.endMin) break;
+    }
+    if (cursor < b.endMin) {
+      result.push({ startMin: cursor, endMin: b.endMin });
+    }
+  }
+
+  return result;
+}
+
+export function getWorkingRangesForDay(
+  dayOfWeek: DayOfWeekName,
+  prevDayOfWeek: DayOfWeekName,
+  windows: DailyWorkingWindow[],
+): TypedWorkingRange[] {
+  const rawAvailable: MinuteRange[] = [];
+  const rawMaybe: MinuteRange[] = [];
+
+  for (const w of windows) {
+    if (!w.enabled) continue;
+    const startMin = parseHhMmToMinutes(w.startTime);
+    const endMin = parseHhMmToMinutes(w.endTime);
+    if (startMin === null || endMin === null || startMin === endMin) continue;
+
+    const target = w.availability === 'Maybe' ? rawMaybe : rawAvailable;
+    const crossesMidnight = endMin === 1440 || endMin < startMin;
+    if (w.dayOfWeek === dayOfWeek) {
+      if (crossesMidnight) {
+        target.push({ startMin, endMin: 1440 });
+      } else {
+        target.push({ startMin, endMin });
+      }
+    }
+
+    if (w.dayOfWeek === prevDayOfWeek && crossesMidnight && endMin < startMin && endMin > 0) {
+      target.push({ startMin: 0, endMin });
+    }
+  }
+
+  const mergedAvailable = mergeMinuteRanges(rawAvailable);
+  const mergedMaybe = subtractMinuteRanges(mergeMinuteRanges(rawMaybe), mergedAvailable);
+
+  const combined: TypedWorkingRange[] = [
+    ...mergedAvailable.map((r) => ({ ...r, availability: 'Available' as const })),
+    ...mergedMaybe.map((r) => ({ ...r, availability: 'Maybe' as const })),
+  ];
+  combined.sort((a, b) => a.startMin - b.startMin || a.endMin - b.endMin);
+  return combined;
+}
+
+export function getEventBufferRangesForDay(
+  events: ScheduleCalendarEventDto[],
+  dayDateKey: string,
+  timeZone: string,
+  bufferBeforeMinutes: number,
+  bufferAfterMinutes: number,
+): MinuteRange[] {
+  const safeBefore = Math.max(0, Math.floor(bufferBeforeMinutes));
+  const safeAfter = Math.max(0, Math.floor(bufferAfterMinutes));
+  if (safeBefore === 0 && safeAfter === 0) return [];
+
+  const beforeMs = safeBefore * 60_000;
+  const afterMs = safeAfter * 60_000;
+  const rawBuffers: MinuteRange[] = [];
+  const rawBusySlices: MinuteRange[] = [];
+
+  for (const ev of events) {
+    if (!ev.countsAsBusy || ev.isAllDay) continue;
+    const startMs = Date.parse(ev.start);
+    const endMs = Date.parse(ev.end);
+    if (Number.isNaN(startMs) || Number.isNaN(endMs) || endMs <= startMs) continue;
+
+    // Exclude >=24h banner-only spans from buffer halos on the 24-hour timed grid
+    const span = getEventDateSpan(ev.start, ev.end, timeZone);
+    if (!span || isBannerSpan(false, span)) continue;
+
+    const busySlice = sliceIntervalToDayMinutes(ev.start, ev.end, dayDateKey, timeZone);
+    if (busySlice) {
+      rawBusySlices.push(busySlice);
+    }
+
+    if (beforeMs > 0) {
+      const preSlice = sliceIntervalToDayMinutes(
+        new Date(startMs - beforeMs).toISOString(),
+        ev.start,
+        dayDateKey,
+        timeZone,
+      );
+      if (preSlice) rawBuffers.push(preSlice);
+    }
+
+    if (afterMs > 0) {
+      const postSlice = sliceIntervalToDayMinutes(
+        ev.end,
+        new Date(endMs + afterMs).toISOString(),
+        dayDateKey,
+        timeZone,
+      );
+      if (postSlice) rawBuffers.push(postSlice);
+    }
+  }
+
+  if (rawBuffers.length === 0) return [];
+  const mergedBuffers = mergeMinuteRanges(rawBuffers);
+  const mergedBusy = mergeMinuteRanges(rawBusySlices);
+  return subtractMinuteRanges(mergedBuffers, mergedBusy);
 }
 
 export function getEarliestWorkingHour(windows: DailyWorkingWindow[]): number {
@@ -822,6 +927,8 @@ export function formatEvaluationStatus(status: SlotEvaluationStatus): string {
   switch (status) {
     case 'Available':
       return 'Open & within working hours';
+    case 'WorkingHoursMaybe':
+      return "Within 'If needed' working hours";
     case 'BufferConflict':
       return 'Overlaps meeting buffer';
     case 'BusyConflict':

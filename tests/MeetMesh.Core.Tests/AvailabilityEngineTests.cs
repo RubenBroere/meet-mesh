@@ -319,4 +319,144 @@ public sealed class AvailabilityEngineTests
         var results = _engine.EvaluateCandidateSlots([candidate], [unboundedBusy], settings, respectWorkingHours: true);
         Assert.Equal(SlotEvaluationStatus.Available, results[0].Status);
     }
+
+    [Fact]
+    public void EvaluateCandidateSlots_ThreeStateWorkingHours_AppliesStrictPrecedence()
+    {
+        var monday = new LocalDate(2026, 12, 14);
+        var settings = CreateSettings("UTC", bufferBefore: 15, bufferAfter: 15);
+        settings.WeeklyWindows =
+        [
+            new DailyWorkingWindow
+            {
+                DayOfWeek = IsoDayOfWeek.Monday,
+                Enabled = true,
+                StartTime = "08:00",
+                EndTime = "09:00",
+                Availability = WorkingWindowAvailability.Maybe
+            },
+            new DailyWorkingWindow
+            {
+                DayOfWeek = IsoDayOfWeek.Monday,
+                Enabled = true,
+                StartTime = "09:00",
+                EndTime = "12:00",
+                Availability = WorkingWindowAvailability.Available
+            },
+            new DailyWorkingWindow
+            {
+                DayOfWeek = IsoDayOfWeek.Monday,
+                Enabled = true,
+                StartTime = "12:00",
+                EndTime = "13:00",
+                Availability = WorkingWindowAvailability.Maybe
+            }
+        ];
+
+        // Busy event at 08:30-09:00 -> buffer before covers 08:15-08:30 (inside Maybe), buffer after covers 09:00-09:15 (inside Yes)
+        var busy = new[]
+        {
+            new Interval(monday.At(new LocalTime(8, 30)).InUtc().ToInstant(), monday.At(new LocalTime(9, 0)).InUtc().ToInstant())
+        };
+
+        var candidates = new[]
+        {
+            // 07:30-08:00: outside working hours
+            new Interval(monday.At(new LocalTime(7, 30)).InUtc().ToInstant(), monday.At(new LocalTime(8, 0)).InUtc().ToInstant()),
+            // 08:00-08:15: clean Maybe working window
+            new Interval(monday.At(new LocalTime(8, 0)).InUtc().ToInstant(), monday.At(new LocalTime(8, 15)).InUtc().ToInstant()),
+            // 08:15-08:30: Maybe working window + buffer overlap -> BufferConflict (not WorkingHoursMaybe)
+            new Interval(monday.At(new LocalTime(8, 15)).InUtc().ToInstant(), monday.At(new LocalTime(8, 30)).InUtc().ToInstant()),
+            // 08:30-09:00: BusyConflict
+            new Interval(monday.At(new LocalTime(8, 30)).InUtc().ToInstant(), monday.At(new LocalTime(9, 0)).InUtc().ToInstant()),
+            // 09:30-10:00: clean Available
+            new Interval(monday.At(new LocalTime(9, 30)).InUtc().ToInstant(), monday.At(new LocalTime(10, 0)).InUtc().ToInstant()),
+            // 11:30-12:30: spans Yes + Maybe -> WorkingHoursMaybe
+            new Interval(monday.At(new LocalTime(11, 30)).InUtc().ToInstant(), monday.At(new LocalTime(12, 30)).InUtc().ToInstant()),
+            // 12:30-13:30: spans Maybe + No -> OutsideWorkingHours
+            new Interval(monday.At(new LocalTime(12, 30)).InUtc().ToInstant(), monday.At(new LocalTime(13, 30)).InUtc().ToInstant()),
+        };
+
+        var results = _engine.EvaluateCandidateSlots(candidates, busy, settings, respectWorkingHours: true);
+        Assert.Equal(SlotEvaluationStatus.OutsideWorkingHours, results[0].Status);
+        Assert.Equal(SlotEvaluationStatus.WorkingHoursMaybe, results[1].Status);
+        Assert.Equal(SlotEvaluationStatus.BufferConflict, results[2].Status);
+        Assert.Equal(SlotEvaluationStatus.BusyConflict, results[3].Status);
+        Assert.Equal(SlotEvaluationStatus.Available, results[4].Status);
+        Assert.Equal(SlotEvaluationStatus.WorkingHoursMaybe, results[5].Status);
+        Assert.Equal(SlotEvaluationStatus.OutsideWorkingHours, results[6].Status);
+    }
+
+    [Fact]
+    public void EvaluateWholeDay_HonorsThreeStateWindows()
+    {
+        var monday = new LocalDate(2026, 12, 14);
+        var tuesday = new LocalDate(2026, 12, 15);
+        var settings = CreateSettings("UTC", bufferBefore: 15, bufferAfter: 15);
+        settings.WeeklyWindows =
+        [
+            new DailyWorkingWindow
+            {
+                DayOfWeek = IsoDayOfWeek.Monday,
+                Enabled = true,
+                StartTime = "09:00",
+                EndTime = "12:00",
+                Availability = WorkingWindowAvailability.Available
+            },
+            new DailyWorkingWindow
+            {
+                DayOfWeek = IsoDayOfWeek.Monday,
+                Enabled = true,
+                StartTime = "14:00",
+                EndTime = "17:00",
+                Availability = WorkingWindowAvailability.Maybe
+            },
+            new DailyWorkingWindow
+            {
+                DayOfWeek = IsoDayOfWeek.Tuesday,
+                Enabled = true,
+                StartTime = "10:00",
+                EndTime = "12:00",
+                Availability = WorkingWindowAvailability.Maybe
+            }
+        ];
+
+        // Monday: free -> Available
+        Assert.Equal(SlotEvaluationStatus.Available, _engine.EvaluateWholeDay(monday, [], settings, respectWorkingHours: true));
+
+        // Monday: busy covers morning Yes window -> falls back to clear afternoon Maybe window
+        var morningBusy = new[]
+        {
+            new Interval(monday.At(new LocalTime(10, 0)).InUtc().ToInstant(), monday.At(new LocalTime(11, 0)).InUtc().ToInstant())
+        };
+        Assert.Equal(SlotEvaluationStatus.WorkingHoursMaybe, _engine.EvaluateWholeDay(monday, morningBusy, settings, respectWorkingHours: true));
+
+        // Tuesday: only Maybe window -> WorkingHoursMaybe when free, BufferConflict when meeting touches buffer
+        Assert.Equal(SlotEvaluationStatus.WorkingHoursMaybe, _engine.EvaluateWholeDay(tuesday, [], settings, respectWorkingHours: true));
+        var bufferTouching = new[]
+        {
+            new Interval(tuesday.At(new LocalTime(12, 5)).InUtc().ToInstant(), tuesday.At(new LocalTime(13, 0)).InUtc().ToInstant())
+        };
+        Assert.Equal(SlotEvaluationStatus.BufferConflict, _engine.EvaluateWholeDay(tuesday, bufferTouching, settings, respectWorkingHours: true));
+    }
+
+    [Fact]
+    public void ValidateWeeklyWindows_AllowsEmptyListAndRejectsInvalidAvailabilityEnum()
+    {
+        Assert.True(AvailabilityEngine.ValidateWeeklyWindows([], out var emptyErr));
+        Assert.Null(emptyErr);
+
+        Assert.False(AvailabilityEngine.ValidateWeeklyWindows(
+        [
+            new DailyWorkingWindow
+            {
+                DayOfWeek = IsoDayOfWeek.Monday,
+                Enabled = true,
+                StartTime = "09:00",
+                EndTime = "17:00",
+                Availability = (WorkingWindowAvailability)99
+            }
+        ], out var enumErr));
+        Assert.Contains("availability", enumErr!, StringComparison.OrdinalIgnoreCase);
+    }
 }

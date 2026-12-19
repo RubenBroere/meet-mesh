@@ -732,6 +732,7 @@ export function PollsPanel({
     <div className="space-y-5">
       <AddPollForm
         pollGroups={pollGroups}
+        settings={settings}
         defaultName={defaultName}
         defaultEmail={defaultEmail}
       />
@@ -865,6 +866,7 @@ export function PollsPanel({
                       group={group}
                       polls={groupPolls}
                       allGroups={pollGroups}
+                      settings={settings}
                       isCollapsed={collapsedGroups.has(group.id)}
                       isDeleting={deletingGroupId === group.id}
                       isPollDropTarget={isDraggingAnyPoll && overContainerKey === group.id}
@@ -902,6 +904,7 @@ export function PollsPanel({
                 <UngroupedTreeNode
                   polls={ungroupedPolls}
                   allGroups={pollGroups}
+                  settings={settings}
                   isCollapsed={collapsedGroups.has(UNGROUPED_KEY)}
                   isPollDropTarget={isDraggingAnyPoll && overContainerKey === UNGROUPED_KEY}
                   isDraggingAnyPoll={isDraggingAnyPoll}
