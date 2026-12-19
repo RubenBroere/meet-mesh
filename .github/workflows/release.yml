@@ -115,6 +115,9 @@ jobs:
   deploy:
     name: Deploy to Production
     needs: [publish]
+    permissions:
+      contents: read
+      packages: read
     uses: ./.github/workflows/deploy-reusable.yml
     secrets: inherit
     with:
