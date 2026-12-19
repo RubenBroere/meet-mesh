@@ -78,6 +78,48 @@ internal static class EndpointHelpers
         return polls.Count;
     }
 
+    /// <summary>
+    /// Re-enqueues enabled polls that were paused in ActionRequired due to Google Calendar
+    /// authorization or missing-calendar errors once the user connects or reconnects Google Calendar.
+    /// </summary>
+    public static async Task<int> RecoverCalendarAuthPollsAsync(
+        MeetMeshDbContext db,
+        IBackgroundJobClient backgroundJobs,
+        IClock clock,
+        Guid userId,
+        CancellationToken ct = default)
+    {
+        var polls = await db.SyncedPolls
+            .Where(p =>
+                p.UserId == userId &&
+                p.IsEnabled &&
+                p.SyncStatus == PollSyncStatus.ActionRequired &&
+                (p.LastErrorCode == PollSyncErrorCode.CalendarAuthFailed ||
+                 p.LastErrorCode == PollSyncErrorCode.CalendarNotConnected))
+            .ToListAsync(ct);
+
+        if (polls.Count == 0)
+        {
+            return 0;
+        }
+
+        var now = clock.GetCurrentInstant();
+        foreach (var poll in polls)
+        {
+            poll.SyncStatus = PollSyncStatus.Pending;
+            poll.UpdatedAt = now;
+        }
+
+        await db.SaveChangesAsync(ct);
+
+        foreach (var poll in polls)
+        {
+            backgroundJobs.Enqueue<IPollSyncJob>(job => job.SyncPollAsync(poll.Id, CancellationToken.None));
+        }
+
+        return polls.Count;
+    }
+
     public static bool IsValidEmail(string email)
     {
         if (string.IsNullOrWhiteSpace(email) || email.Length > 320)

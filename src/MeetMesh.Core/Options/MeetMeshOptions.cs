@@ -21,6 +21,9 @@ public sealed class MeetMeshOptions
     // One-time action token lifetimes
     public int InviteTokenExpiryHours { get; set; } = 72;
     public int PasswordResetTokenExpiryHours { get; set; } = 24;
+
+    // Optional contact email rendered on the public /privacy page (for Google OAuth verification)
+    public string? SupportEmail { get; set; }
 }
 
 public sealed class GoogleOAuthOptions
@@ -29,4 +32,10 @@ public sealed class GoogleOAuthOptions
 
     public string ClientId { get; set; } = string.Empty;
     public string ClientSecret { get; set; } = string.Empty;
+
+    public bool IsConfigured =>
+        !string.IsNullOrWhiteSpace(ClientId) && !string.IsNullOrWhiteSpace(ClientSecret);
+
+    public bool IsPartiallyConfigured =>
+        string.IsNullOrWhiteSpace(ClientId) != string.IsNullOrWhiteSpace(ClientSecret);
 }

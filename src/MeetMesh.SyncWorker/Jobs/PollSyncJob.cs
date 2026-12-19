@@ -275,6 +275,13 @@ public sealed class PollSyncJob(
             {
                 throw;
             }
+            catch (GoogleCalendarAuthException ex)
+            {
+                logger.LogWarning(ex, "Google Calendar authorization failed while syncing poll {PollId}; marking ActionRequired.", poll.Id);
+                result = PollSyncResult.ActionRequired(
+                    PollSyncErrorCode.CalendarAuthFailed,
+                    ex.Message);
+            }
             catch (Exception ex)
             {
                 logger.LogError(ex, "Unhandled exception while syncing poll {PollId}", poll.Id);

@@ -17,12 +17,16 @@ public sealed record SubscribedCalendarDto(
     string? LastError,
     Instant CreatedAt);
 
+public sealed class GoogleCalendarAuthException(string message, Exception? innerException = null)
+    : Exception(message, innerException);
+
 public sealed record CalendarConnectionSummary(
     bool IsConnected,
     string? GoogleEmail,
     Instant? ConnectedAt,
     IReadOnlyList<MonitoredCalendarDto> Calendars,
-    IReadOnlyList<SubscribedCalendarDto> Subscriptions);
+    IReadOnlyList<SubscribedCalendarDto> Subscriptions,
+    bool IsGoogleOAuthConfigured = true);
 
 public sealed record MonitoredCalendarDto(
     Guid Id,

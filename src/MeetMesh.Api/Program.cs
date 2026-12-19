@@ -211,6 +211,22 @@ if (!isDevOrTest && string.IsNullOrWhiteSpace(meetMeshConfig.DataProtectionMaste
         "Set MeetMesh__DataProtectionMasterKey in Production to encrypt keys with AES-256-GCM.");
 }
 
+var googleConfig = builder.Configuration.GetSection(GoogleOAuthOptions.SectionName).Get<GoogleOAuthOptions>()
+    ?? new GoogleOAuthOptions();
+
+if (googleConfig.IsPartiallyConfigured)
+{
+    app.Logger.LogWarning(
+        "Google OAuth is partially configured: both Google__ClientId and Google__ClientSecret must be set to enable Google Calendar connections.");
+}
+else if (!isDevOrTest &&
+         googleConfig.IsConfigured &&
+         !googleConfig.ClientId.Trim().EndsWith(".apps.googleusercontent.com", StringComparison.OrdinalIgnoreCase))
+{
+    app.Logger.LogWarning(
+        "Google__ClientId does not end with '.apps.googleusercontent.com'. Verify your Production Google OAuth Web Client ID.");
+}
+
 app.UseForwardedHeaders();
 
 app.UseExceptionHandler(exceptionApp =>
@@ -310,6 +326,7 @@ app.MapWebhookEndpoints();
 app.MapPollGroupEndpoints();
 app.MapPollEndpoints();
 app.MapSettingsEndpoints();
+app.MapPublicLegalEndpoints();
 
 // Return 404 ProblemDetails for nonexistent /api/* routes instead of serving SPA index.html
 app.Map("/api/{**slug}", () => Results.Problem(

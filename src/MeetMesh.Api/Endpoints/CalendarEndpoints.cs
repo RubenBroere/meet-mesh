@@ -45,6 +45,7 @@ public static class CalendarEndpoints
         group.MapGet("", async (
             ClaimsPrincipal principal,
             MeetMeshDbContext db,
+            IOptions<GoogleOAuthOptions> googleOptions,
             IClock clock,
             CancellationToken ct) =>
         {
@@ -61,9 +62,17 @@ public static class CalendarEndpoints
                 .Select(s => ToDto(s))
                 .ToListAsync(ct);
 
+            var isGoogleOAuthConfigured = googleOptions.Value.IsConfigured;
+
             if (connection is null)
             {
-                return Results.Ok(new CalendarConnectionSummary(false, null, null, [], subscriptions));
+                return Results.Ok(new CalendarConnectionSummary(
+                    false,
+                    null,
+                    null,
+                    [],
+                    subscriptions,
+                    isGoogleOAuthConfigured));
             }
 
             var calendars = connection.MonitoredCalendars
@@ -77,7 +86,8 @@ public static class CalendarEndpoints
                 connection.GoogleEmail,
                 connection.ConnectedAt,
                 calendars,
-                subscriptions));
+                subscriptions,
+                isGoogleOAuthConfigured));
         })
         .WithName("getCalendars")
         .WithSummary("Gets Google Calendar connection status, monitored calendars, and subscribed URL feeds.")
@@ -193,6 +203,7 @@ public static class CalendarEndpoints
             MeetMeshDbContext db,
             ICalendarProvider calendarProvider,
             ICalendarScheduleCache scheduleCache,
+            IBackgroundJobClient backgroundJobs,
             IDataProtectionProvider dataProtection,
             IOptions<MeetMeshOptions> options,
             ILoggerFactory loggerFactory,
@@ -252,6 +263,7 @@ public static class CalendarEndpoints
             {
                 await calendarProvider.CompleteAuthorizationAsync(user.Id, code, redirectUri, webhookUri, ct);
                 await scheduleCache.InvalidateUserAsync(user.Id, ct);
+                await EndpointHelpers.RecoverCalendarAuthPollsAsync(db, backgroundJobs, clock, user.Id, ct);
                 return Results.Redirect("/?calendar=connected");
             }
             catch (Exception ex)
@@ -280,6 +292,12 @@ public static class CalendarEndpoints
                 await scheduleCache.InvalidateUserAsync(user.Id, ct);
                 return Results.Ok(calendars.Select(ToMonitoredDto).ToList());
             }
+            catch (GoogleCalendarAuthException ex)
+            {
+                loggerFactory.CreateLogger("MeetMesh.Calendars")
+                    .LogWarning(ex, "Google Calendar authorization failed while refreshing calendar list for user {UserId}", user.Id);
+                return Results.Conflict(new ApiErrorResponse(ex.Message));
+            }
             catch (InvalidOperationException ex)
             {
                 return Results.BadRequest(new ApiErrorResponse(ex.Message));
@@ -299,6 +317,7 @@ public static class CalendarEndpoints
         .WithSummary("Refreshes the user's monitored Google Calendar list from Google.")
         .Produces<List<MonitoredCalendarDto>>(StatusCodes.Status200OK)
         .Produces<ApiErrorResponse>(StatusCodes.Status400BadRequest)
+        .Produces<ApiErrorResponse>(StatusCodes.Status409Conflict)
         .ProducesProblem(StatusCodes.Status502BadGateway);
 
         group.MapPut("/selection", async (
@@ -329,6 +348,12 @@ public static class CalendarEndpoints
                 await EndpointHelpers.EnqueueActivePollsAsync(db, backgroundJobs, clock, user.Id, ct: ct);
                 return Results.Ok(updated.Select(ToMonitoredDto).ToList());
             }
+            catch (GoogleCalendarAuthException ex)
+            {
+                loggerFactory.CreateLogger("MeetMesh.Calendars")
+                    .LogWarning(ex, "Google Calendar authorization failed while updating selection for user {UserId}", user.Id);
+                return Results.Conflict(new ApiErrorResponse(ex.Message));
+            }
             catch (InvalidOperationException ex)
             {
                 return Results.BadRequest(new ApiErrorResponse(ex.Message));
@@ -347,6 +372,7 @@ public static class CalendarEndpoints
         .WithSummary("Updates which Google calendars count toward busy conflicts and re-syncs active polls.")
         .Produces<List<MonitoredCalendarDto>>(StatusCodes.Status200OK)
         .Produces<ApiErrorResponse>(StatusCodes.Status400BadRequest)
+        .Produces<ApiErrorResponse>(StatusCodes.Status409Conflict)
         .ProducesProblem(StatusCodes.Status502BadGateway);
 
         group.MapPut("/google/{id:guid}/filter", async (
@@ -420,6 +446,12 @@ public static class CalendarEndpoints
                     ct);
                 return Results.Ok(new RenewWatchesResponse(renewed));
             }
+            catch (GoogleCalendarAuthException ex)
+            {
+                loggerFactory.CreateLogger("MeetMesh.Calendars")
+                    .LogWarning(ex, "Google Calendar authorization failed while renewing watch channels for user {UserId}", user.Id);
+                return Results.Conflict(new ApiErrorResponse(ex.Message));
+            }
             catch (Exception ex)
             {
                 loggerFactory.CreateLogger("MeetMesh.Calendars")
@@ -434,6 +466,7 @@ public static class CalendarEndpoints
         .WithName("renewWatches")
         .WithSummary("Renews Google Calendar push notification watch channels for the current user.")
         .Produces<RenewWatchesResponse>(StatusCodes.Status200OK)
+        .Produces<ApiErrorResponse>(StatusCodes.Status409Conflict)
         .ProducesProblem(StatusCodes.Status502BadGateway);
 
         group.MapDelete("/disconnect", async (

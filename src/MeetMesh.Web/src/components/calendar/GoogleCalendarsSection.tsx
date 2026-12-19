@@ -68,6 +68,7 @@ export function GoogleCalendarsSection({
 
   const [mountedAt] = useState(() => Date.now());
   const isAnyBusy = busyAction !== null;
+  const isGoogleOAuthConfigured = summary?.isGoogleOAuthConfigured ?? true;
   const needsWatchRenewal = Boolean(
     summary?.calendars.some(
       (c) =>
@@ -216,8 +217,9 @@ export function GoogleCalendarsSection({
         {!summary?.isConnected ? (
           <button
             type="button"
+            disabled={!isGoogleOAuthConfigured}
             onClick={handleConnectGoogle}
-            className="inline-flex shrink-0 items-center gap-2 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-indigo-500"
+            className="inline-flex shrink-0 items-center gap-2 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-indigo-500 disabled:cursor-not-allowed disabled:opacity-50"
           >
             <Calendar className="h-4 w-4" aria-hidden="true" />
             Connect Google
@@ -236,6 +238,18 @@ export function GoogleCalendarsSection({
               />
               Refresh
             </button>
+            {isGoogleOAuthConfigured && (
+              <button
+                type="button"
+                disabled={isAnyBusy}
+                onClick={handleConnectGoogle}
+                title="Re-authorize Google Calendar without removing your monitored calendars or event filters"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-500/40 bg-indigo-500/15 px-3 py-1.5 text-xs font-medium text-indigo-200 hover:bg-indigo-500/25 disabled:opacity-50"
+              >
+                <Calendar className="h-3.5 w-3.5" aria-hidden="true" />
+                Reconnect
+              </button>
+            )}
             {needsWatchRenewal && (
               <button
                 type="button"
@@ -259,6 +273,16 @@ export function GoogleCalendarsSection({
           </div>
         )}
       </div>
+
+      {!summary?.isConnected && !isGoogleOAuthConfigured && (
+        <div
+          role="status"
+          className="mt-4 rounded-lg border border-slate-700/80 bg-slate-950/60 px-3.5 py-2.5 text-xs text-slate-300"
+        >
+          Google OAuth is not configured on this server (<code>Google__ClientId</code> /{' '}
+          <code>Google__ClientSecret</code>). You can still subscribe to any iCalendar (<code>.ics</code>) URL below.
+        </div>
+      )}
 
       {oauthError && (
         <div

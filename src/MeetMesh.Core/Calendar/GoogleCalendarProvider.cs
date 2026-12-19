@@ -40,7 +40,7 @@ public sealed class GoogleCalendarProvider(
     public Uri BuildAuthorizationUrl(string state, Uri redirectUri)
     {
         var opts = googleOptions.Value;
-        if (string.IsNullOrWhiteSpace(opts.ClientId) || string.IsNullOrWhiteSpace(opts.ClientSecret))
+        if (!opts.IsConfigured)
         {
             throw new InvalidOperationException(
                 "Google OAuth credentials (Google:ClientId and Google:ClientSecret) are not configured.");
@@ -48,7 +48,7 @@ public sealed class GoogleCalendarProvider(
 
         var query = new Dictionary<string, string>
         {
-            ["client_id"] = opts.ClientId,
+            ["client_id"] = opts.ClientId.Trim(),
             ["redirect_uri"] = redirectUri.ToString(),
             ["response_type"] = "code",
             ["scope"] = string.Join(' ', Scopes),
@@ -382,6 +382,14 @@ public sealed class GoogleCalendarProvider(
             {
                 throw;
             }
+            catch (GoogleCalendarAuthException ex)
+            {
+                logger.LogWarning(ex, "Google Calendar authorization expired or was revoked while renewing watch channels for user {UserId}.", connection.UserId);
+                if (userId.HasValue)
+                {
+                    throw;
+                }
+            }
             catch (Exception ex)
             {
                 logger.LogError(ex, "Failed to renew Google Calendar watch channels for user {UserId}", connection.UserId);
@@ -575,6 +583,17 @@ public sealed class GoogleCalendarProvider(
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
             throw;
+        }
+        catch (GoogleCalendarAuthException ex)
+        {
+            logger.LogWarning(ex, "Google Calendar authorization failed for schedule view ({UserId})", userId);
+            foreach (var req in requests)
+            {
+                results[new CalendarBucketFetchKey(req.Calendar.GoogleCalendarId, req.Bucket)] =
+                    new CalendarBucketEventsResult([], ex.Message);
+            }
+
+            return results;
         }
         catch (Exception ex)
         {
@@ -812,11 +831,37 @@ public sealed class GoogleCalendarProvider(
         {
             ClientSecrets = new ClientSecrets
             {
-                ClientId = opts.ClientId,
-                ClientSecret = opts.ClientSecret
+                ClientId = opts.ClientId.Trim(),
+                ClientSecret = opts.ClientSecret.Trim()
             },
             Scopes = Scopes
         });
+    }
+
+    internal static bool IsPermanentOAuthError(TokenResponseException ex)
+    {
+        var error = ex.Error?.Error;
+        if (string.IsNullOrWhiteSpace(error))
+        {
+            return false;
+        }
+
+        return string.Equals(error, "invalid_grant", StringComparison.OrdinalIgnoreCase) ||
+               string.Equals(error, "unauthorized_client", StringComparison.OrdinalIgnoreCase) ||
+               string.Equals(error, "deleted_client", StringComparison.OrdinalIgnoreCase) ||
+               string.Equals(error, "invalid_client", StringComparison.OrdinalIgnoreCase);
+    }
+
+    internal static GoogleCalendarAuthException CreatePermanentOAuthException(TokenResponseException ex)
+    {
+        var error = ex.Error?.Error;
+        var message = string.Equals(error, "invalid_client", StringComparison.OrdinalIgnoreCase) ||
+                      string.Equals(error, "deleted_client", StringComparison.OrdinalIgnoreCase) ||
+                      string.Equals(error, "unauthorized_client", StringComparison.OrdinalIgnoreCase)
+            ? "Google OAuth client credentials are invalid or have changed on the server. Please check Google__ClientId/Google__ClientSecret and reconnect Google Calendar."
+            : "Google Calendar authorization expired or was revoked. Please reconnect Google Calendar in MeetMesh.";
+
+        return new GoogleCalendarAuthException(message, ex);
     }
 
     private static CalendarService CreateCalendarService(UserCredential credential)
@@ -833,10 +878,21 @@ public sealed class GoogleCalendarProvider(
         var flow = CreateFlow();
         try
         {
-            var refreshToken = tokenProtector.Unprotect(connection.EncryptedRefreshToken);
-            var accessToken = string.IsNullOrEmpty(connection.EncryptedAccessToken)
-                ? null
-                : tokenProtector.Unprotect(connection.EncryptedAccessToken);
+            string refreshToken;
+            string? accessToken;
+            try
+            {
+                refreshToken = tokenProtector.Unprotect(connection.EncryptedRefreshToken);
+                accessToken = string.IsNullOrEmpty(connection.EncryptedAccessToken)
+                    ? null
+                    : tokenProtector.Unprotect(connection.EncryptedAccessToken);
+            }
+            catch (CryptographicException ex)
+            {
+                throw new GoogleCalendarAuthException(
+                    "Stored Google Calendar credentials could not be decrypted. Please reconnect Google Calendar.",
+                    ex);
+            }
 
             var now = clock.GetCurrentInstant();
             var expiresIn = connection.AccessTokenExpiresAt.HasValue
@@ -853,7 +909,15 @@ public sealed class GoogleCalendarProvider(
 
             if (string.IsNullOrEmpty(accessToken) || !expiresIn.HasValue || expiresIn.Value < 120)
             {
-                token = await flow.RefreshTokenAsync(connection.UserId.ToString(), refreshToken, ct);
+                try
+                {
+                    token = await flow.RefreshTokenAsync(connection.UserId.ToString(), refreshToken, ct);
+                }
+                catch (TokenResponseException ex) when (IsPermanentOAuthError(ex))
+                {
+                    throw CreatePermanentOAuthException(ex);
+                }
+
                 token.IssuedUtc = now.ToDateTimeUtc();
 
                 var newEncryptedAccess = string.IsNullOrEmpty(token.AccessToken)

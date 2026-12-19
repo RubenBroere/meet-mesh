@@ -1,4 +1,4 @@
-import { AlertTriangle, ExternalLink, RefreshCw, ShieldAlert } from 'lucide-react';
+import { AlertTriangle, Calendar, ExternalLink, RefreshCw, ShieldAlert } from 'lucide-react';
 import type { SyncedPollDto } from '../types';
 import { isSafeHttpUrl } from '../utils/pollUrl';
 
@@ -6,9 +6,10 @@ interface Props {
   polls: SyncedPollDto[];
   retryingIds: Set<string>;
   onRetry: (pollId: string) => void;
+  onOpenSources?: () => void;
 }
 
-export function FailureAlertsBanner({ polls, retryingIds, onRetry }: Props) {
+export function FailureAlertsBanner({ polls, retryingIds, onRetry, onOpenSources }: Props) {
   const failingPolls = polls.filter(
     (p) => p.syncStatus === 'Failed' || p.syncStatus === 'ActionRequired',
   );
@@ -34,6 +35,9 @@ export function FailureAlertsBanner({ polls, retryingIds, onRetry }: Props) {
       <div className="space-y-3">
         {failingPolls.map((poll) => {
           const isActionRequired = poll.syncStatus === 'ActionRequired';
+          const isCalendarIssue =
+            poll.lastErrorCode === 'CalendarAuthFailed' ||
+            poll.lastErrorCode === 'CalendarNotConnected';
           const isRetrying = retryingIds.has(poll.id);
           const safeUrl = isSafeHttpUrl(poll.pollUrl) ? poll.pollUrl : null;
 
@@ -89,15 +93,29 @@ export function FailureAlertsBanner({ polls, retryingIds, onRetry }: Props) {
                 </p>
               </div>
 
-              <button
-                type="button"
-                disabled={isRetrying}
-                onClick={() => onRetry(poll.id)}
-                className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg bg-rose-600 px-3.5 py-2 text-sm font-medium text-white transition hover:bg-rose-500 disabled:opacity-50"
-              >
-                <RefreshCw className={`h-4 w-4 ${isRetrying ? 'animate-spin' : ''}`} aria-hidden="true" />
-                {isRetrying ? 'Retrying…' : 'Retry Sync'}
-              </button>
+              <div className="flex shrink-0 flex-wrap items-center gap-2">
+                {isCalendarIssue && onOpenSources && (
+                  <button
+                    type="button"
+                    onClick={onOpenSources}
+                    className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-2 text-sm font-medium text-white transition hover:bg-indigo-500"
+                  >
+                    <Calendar className="h-4 w-4" aria-hidden="true" />
+                    {poll.lastErrorCode === 'CalendarAuthFailed'
+                      ? 'Reconnect Calendar'
+                      : 'Manage Calendars'}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  disabled={isRetrying}
+                  onClick={() => onRetry(poll.id)}
+                  className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg bg-rose-600 px-3.5 py-2 text-sm font-medium text-white transition hover:bg-rose-500 disabled:opacity-50"
+                >
+                  <RefreshCw className={`h-4 w-4 ${isRetrying ? 'animate-spin' : ''}`} aria-hidden="true" />
+                  {isRetrying ? 'Retrying…' : 'Retry Sync'}
+                </button>
+              </div>
             </div>
           );
         })}

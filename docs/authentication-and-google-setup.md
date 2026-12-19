@@ -50,24 +50,48 @@ Each authenticated host connects their own Google account inside the MeetMesh da
 ### Creating Google Cloud Credentials
 1. Open the [Google Cloud Console](https://console.cloud.google.com/) and create or select a project.
 2. Enable the **Google Calendar API**.
-3. Configure the **OAuth consent screen** (External or Internal) and add scopes (least privilege — read-only):
+3. Configure the **Google Auth Platform** (Branding / Audience / Data Access) and add scopes (least privilege — read-only):
    - `openid`
    - `email`
    - `https://www.googleapis.com/auth/calendar.readonly`
-4. Under **Credentials → Create Credentials → OAuth client ID** (Web application), add the Authorized Redirect URI(s):
-   - Local (Vite hot-reload): `http://localhost:5173/api/calendars/callback`
-   - Local (Direct API): `http://localhost:5000/api/calendars/callback`
-   - Local (Docker Compose): `http://localhost:8080/api/calendars/callback`
-   - Production: `https://<your-domain>/api/calendars/callback`
+4. Under **Google Auth Platform → Clients → Create Client** (Web application), create **separate OAuth Client IDs** for local development vs. production:
+   - **Local Development client** (Authorized Redirect URIs):
+     - Local (Vite hot-reload): `http://localhost:5173/api/calendars/callback`
+     - Local (Direct API): `http://localhost:5000/api/calendars/callback`
+     - Local (Docker Compose): `http://localhost:8080/api/calendars/callback`
+   - **Production client** (Authorized Redirect URIs — **no `localhost` URIs**):
+     - Authorized JavaScript origin: `https://<your-domain>`
+     - Authorized redirect URI: `https://<your-domain>/api/calendars/callback`
 5. Set the environment variables on MeetMesh:
 
 ```env
 MeetMesh__PublicBaseUrl=https://meet-mesh.example.com
-Google__ClientId=<your-google-client-id>
-Google__ClientSecret=<your-google-client-secret>
+MeetMesh__SupportEmail=you@example.com
+Google__ClientId=<your-production-google-client-id>
+Google__ClientSecret=<your-production-google-client-secret>
 ```
 
 > **Local Dev Note:** In `Development`, `MeetMesh:PublicBaseUrl` is left empty by default so Google OAuth callbacks automatically match the active local origin (`http://localhost:5173` via Vite or `http://localhost:5000` directly). Set `MeetMesh__PublicBaseUrl` explicitly only if you want a fixed origin (for example, an HTTPS tunnel URL to test Google push webhooks locally).
+
+### Production Readiness: Testing Mode vs. In Production & App Verification
+
+1. **Why Separate Dev and Production OAuth Clients?**
+   - Do **not** reuse the same Client ID and Client Secret with both `http://localhost:*` and `https://<your-domain>` redirect URIs. Keeping a separate Production Web Client ID in the same GCP project (or a dedicated Production GCP project) isolates secrets, keeps `localhost` off production redirect lists, and prevents Google OAuth verification rejections.
+2. **Avoid the 7-Day Refresh Token Expiry Trap (`Testing` → `In Production`):**
+   - Because `https://www.googleapis.com/auth/calendar.readonly` is a **sensitive scope**, Google automatically **expires refresh tokens after 7 days** while the project's OAuth Audience is in **Testing** mode.
+   - Under **Google Auth Platform → Audience**, publish the app to **In Production**.
+   - **Important:** Any user who connected Google Calendar while the app was in **Testing** mode (or before rotating to a new Production Client ID) must click **Reconnect** under **Calendar Sources → Google Calendar** to issue a fresh long-lived refresh token. Reconnecting in place preserves all monitored calendars and per-calendar regex filters, and automatically resumes any polls paused in `ActionRequired` (`CalendarAuthFailed`).
+3. **Full Google OAuth App Verification (Removing the "Unverified App" Screen):**
+   - **Unverified `In Production` mode** works immediately for self-hosted / invite-only instances (<100 users) with no 7-day token expiry; invited users simply click **Advanced → Go to MeetMesh** once on initial consent.
+   - To remove the warning screen via **Google OAuth App Verification**:
+     1. **Verify your domain** in [Google Search Console](https://search.google.com/search-console) (DNS TXT record) using the same Google account that owns the GCP project.
+     2. **Configure Branding** in Google Auth Platform:
+        - App name: `MeetMesh`
+        - App home page: `https://<your-domain>/` (publicly displays MeetMesh's description and Privacy Policy link without requiring login)
+        - Privacy Policy link: `https://<your-domain>/privacy` (served directly as anonymous HTML by MeetMesh with the required Google API Services User Data Policy / Limited Use disclosure and optional `MeetMesh__SupportEmail`)
+        - Authorized domain: `<your-root-domain>` (never add `localhost`)
+     3. **Public visibility (Cloudflare Access note):** If your hostname sits behind a Cloudflare Access login policy, ensure `/`, `/privacy`, and `/api/webhooks/google` are publicly reachable (or remove Access login on the app hostname, since MeetMesh enforces its own invite-only authentication).
+     4. **Submit in Verification Center:** Provide a short unlisted YouTube demo video showing MeetMesh login → clicking **Connect Google** → the Google OAuth consent screen displaying your Production `client_id` in the URL bar and the `calendar.readonly` permission → calendar list & availability sync inside MeetMesh.
 
 ### Calendar Selection & Per-Calendar Event Filters
 - After connecting Google Calendar, MeetMesh fetches your paginated `CalendarList` so you can select which calendars count toward busy conflicts.

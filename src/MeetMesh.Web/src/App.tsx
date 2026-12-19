@@ -521,6 +521,7 @@ export function App() {
           polls={polls}
           retryingIds={retryingIds}
           onRetry={handleRetrySync}
+          onOpenSources={() => setSourcesDrawerOpen(true)}
         />
 
         {calendars && !hasAnyCalendarSource && (
@@ -592,7 +593,13 @@ export function App() {
       </main>
 
       <footer className="border-t border-slate-900/80 py-3">
-        <div className="mx-auto flex max-w-6xl items-center justify-end px-4 sm:px-6">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 sm:px-6">
+          <a
+            href="/privacy"
+            className="text-xs text-slate-500 underline-offset-2 transition hover:text-indigo-300 hover:underline"
+          >
+            Privacy Policy
+          </a>
           <span
             className="text-xs text-slate-500"
             title={appVersion.title}

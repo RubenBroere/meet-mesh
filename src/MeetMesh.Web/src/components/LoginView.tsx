@@ -57,9 +57,14 @@ export function LoginView({
           </div>
           <div>
             <h1 className="text-xl font-bold text-white">MeetMesh</h1>
-            <p className="text-xs text-slate-400">Calendar &amp; poll sync</p>
+            <p className="text-xs text-slate-400">Calendar &amp; poll auto-sync</p>
           </div>
         </div>
+
+        <p className="mb-5 text-xs leading-relaxed text-slate-400">
+          Invite-only calendar sync that reads your Google Calendar or <code className="text-slate-300">.ics</code>{' '}
+          availability (read-only) and mirrors it onto LettuceMeet, Datumprikker, and Timeful scheduling polls.
+        </p>
 
         {sessionExpiredNotice && (
           <div
@@ -133,14 +138,19 @@ export function LoginView({
         </form>
       </div>
 
-      <p
-        className="mt-5 text-xs text-slate-500"
-        title={appVersion.title}
-        data-testid="app-version"
-      >
-        MeetMesh {appVersion.label}
-        {appVersion.commit ? ` · ${appVersion.commit}` : ''}
-      </p>
+      <div className="mt-5 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-xs text-slate-500">
+        <span title={appVersion.title} data-testid="app-version">
+          MeetMesh {appVersion.label}
+          {appVersion.commit ? ` · ${appVersion.commit}` : ''}
+        </span>
+        <span aria-hidden="true">·</span>
+        <a
+          href="/privacy"
+          className="text-slate-400 underline-offset-2 transition hover:text-indigo-300 hover:underline"
+        >
+          Privacy Policy
+        </a>
+      </div>
     </div>
   );
 }

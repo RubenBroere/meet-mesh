@@ -80,6 +80,7 @@ MEETMESH_TAG=1.0.0 docker compose -f docker-compose.prod.yml up -d
 | --- | --- | --- | --- |
 | `ConnectionStrings__DefaultConnection` | Yes | — | PostgreSQL 17 connection string (`Host=...;Port=5432;Database=...;Username=...;Password=...`). |
 | `MeetMesh__PublicBaseUrl` | Yes | *(empty)* | Public HTTPS origin (e.g., `https://meet-mesh.example.com`). Required (`https://`) in Production for OAuth callbacks, CSRF origin checks, and Google push webhooks. |
+| `MeetMesh__SupportEmail` | No | *(empty)* | Optional operator contact email rendered on the public `/privacy` page (recommended when submitting for Google OAuth App Verification). |
 | `MeetMesh__DataProtectionMasterKey` | Recommended | *(empty)* | Strong random secret (`>= 32` chars) used with HKDF-SHA256 + AES-256-GCM to encrypt ASP.NET Core Data Protection keys at rest in PostgreSQL. Logs a startup warning in Production if unset. |
 | `MeetMesh__TrustedProxies__0` | No | *(loopback)* | Additional trusted reverse proxy IP addresses for `ForwardedHeaders`. |
 | `MeetMesh__TrustedNetworks__0` | No | *(RFC 1918)* | Additional trusted reverse proxy CIDRs (`IP/prefix`) for `ForwardedHeaders` (loopback + `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16` are trusted by default with `ForwardLimit=1`). |
