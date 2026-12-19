@@ -80,3 +80,9 @@ public enum CalendarEventExclusionReason
     FilteredOutByRule = 3,
     AllDayIgnored = 4
 }
+
+public enum UserActionTokenPurpose
+{
+    Invite = 0,
+    PasswordReset = 1
+}

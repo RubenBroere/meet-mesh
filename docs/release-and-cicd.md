@@ -93,7 +93,7 @@ sudo sshd -t && sudo systemctl reload ssh
 > Save the **private key** (`meet-mesh-deploy-key`) into GitHub Environment secrets (`SSH_PRIVATE_KEY`), then delete the temporary key files from disk.
 
 ### 1.4 Create Production `.env` on the Server
-Copy `.env.example` to `/opt/meet-mesh/.env` on the server and populate all production secrets (`POSTGRES_PASSWORD`, `MeetMesh__PublicBaseUrl`, `MeetMesh__DataProtectionMasterKey`, `Keycloak__Authority`, `Keycloak__ClientSecret`, and optional `Google__ClientId` / `Google__ClientSecret`):
+Copy `.env.example` to `/opt/meet-mesh/.env` on the server and populate all production secrets (`POSTGRES_PASSWORD`, `MeetMesh__PublicBaseUrl`, `MeetMesh__DataProtectionMasterKey`, initial `MeetMesh__BootstrapAdminEmail`/`MeetMesh__BootstrapAdminPassword` for first boot, and optional `Google__ClientId` / `Google__ClientSecret`):
 
 ```bash
 sudo -u deploy nano /opt/meet-mesh/.env

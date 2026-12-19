@@ -1,19 +1,22 @@
 import { useId, useMemo, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { Bell, Calendar, Clock, Globe, Save, Send } from 'lucide-react';
+import { Bell, Calendar, Clock, Globe, Save, Send, User } from 'lucide-react';
 import { invalidateSettingsAndPolls } from '../api/queryClient';
 import { useTestWebhook, useUpdateSettings } from '../generated/endpoints/settings/settings';
 import type {
+  AuthUserDto,
   CalendarConnectionSummary,
   DailyWorkingWindow,
   UserSettingsDto,
 } from '../types';
+import { AccountSettingsSection } from './AccountSettingsSection';
 import { CalendarPanel } from './CalendarPanel';
 import { normalizeAndValidateWindows, WorkingWindowsEditor } from './WorkingWindowsEditor';
 
-type SettingsSection = 'availability' | 'calendars' | 'alerts';
+type SettingsSection = 'availability' | 'calendars' | 'alerts' | 'account';
 
 interface Props {
+  user: AuthUserDto;
   settings: UserSettingsDto;
   calendars: CalendarConnectionSummary | null;
   oauthError: string | null;
@@ -59,6 +62,7 @@ function getSupportedTimeZones(currentTz: string): string[] {
 }
 
 export function SettingsPanel({
+  user,
   settings,
   calendars,
   oauthError,
@@ -160,6 +164,7 @@ export function SettingsPanel({
     { key: 'availability' as const, label: 'Availability', Icon: Clock },
     { key: 'calendars' as const, label: 'Calendars', Icon: Calendar },
     { key: 'alerts' as const, label: 'Alerts', Icon: Bell },
+    { key: 'account' as const, label: 'Account', Icon: User },
   ];
 
   return (
@@ -197,6 +202,8 @@ export function SettingsPanel({
           oauthError={oauthError}
           onDismissOAuthError={onDismissOAuthError}
         />
+      ) : section === 'account' ? (
+        <AccountSettingsSection user={user} />
       ) : (
         <form onSubmit={handleSave} className="space-y-5">
           {section === 'availability' && (

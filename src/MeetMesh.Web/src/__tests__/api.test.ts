@@ -49,7 +49,7 @@ describe('api mutator (customFetch)', () => {
     );
   });
 
-  it('invokes unauthorized handler on HTTP 401', async () => {
+  it('invokes unauthorized handler on HTTP 401 for workspace endpoints', async () => {
     const onUnauth = vi.fn();
     setUnauthorizedHandler(onUnauth);
 
@@ -62,5 +62,22 @@ describe('api mutator (customFetch)', () => {
 
     await expect(customFetch('/api/polls')).rejects.toMatchObject({ status: 401 });
     expect(onUnauth).toHaveBeenCalledTimes(1);
+  });
+
+  it('preserves server error message and skips unauthorized handler on /api/auth/login 401', async () => {
+    const onUnauth = vi.fn();
+    setUnauthorizedHandler(onUnauth);
+
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(JSON.stringify({ error: 'Invalid email or password.' }), {
+        status: 401,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    );
+
+    await expect(
+      customFetch('/api/auth/login', { method: 'POST', body: JSON.stringify({}) }),
+    ).rejects.toThrowError(new ApiError('Invalid email or password.', 401));
+    expect(onUnauth).not.toHaveBeenCalled();
   });
 });

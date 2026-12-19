@@ -15,23 +15,20 @@ docker compose up --build
 ### Pre-Seeded Local Dev Services & Accounts
 - **MeetMesh UI & API:** `http://localhost:8080`
 - **Dev API Docs (Scalar UI):** `http://localhost:8080/api-docs` (`ASPNETCORE_ENVIRONMENT=Development`)
-- **Keycloak Admin Console:** `http://localhost:8081` (`admin` / `admin`)
-- **Pre-seeded host accounts:**
-  - **`alice` / `alice`** — Admin (`meet-mesh-admin` role, has access to `/hangfire`)
-  - **`bob` / `bob`** — Standard host user (isolated workspace, `/hangfire` returns `403 Forbidden`)
+- **Pre-seeded host accounts (created automatically when the DB is empty in `Development`):**
+  - **`alice@meet-mesh.local` / `alice-dev-password`** — Admin (has access to the **Users** tab and `/hangfire`)
+  - **`bob@meet-mesh.local` / `bob-dev-password`** — Standard host user (isolated workspace, `/hangfire` returns `403 Forbidden`)
 - **Calendars in local dev:** Either connect Google Calendar via OAuth 2.0 (after setting `Google__ClientId` and `Google__ClientSecret`) or subscribe directly to any `.ics` / `webcal://` URL feed.
 
 ---
 
 ## 2. Local Development (Hot Reload)
 
-### Option A: VS Code Dev Container
-Open the repository in VS Code and choose **Reopen in Container**. `.devcontainer/docker-compose.yml` provisions the `.NET 10` SDK, Node.js 24, Playwright Chromium dependencies, PostgreSQL 17, and Keycloak automatically.
+Requires the **.NET 10 SDK**, **Node.js 24**, and **Docker Compose**.
 
-### Option B: Local SDKs + Docker PostgreSQL & Keycloak
-Start PostgreSQL and Keycloak:
+Start PostgreSQL:
 ```bash
-docker compose up -d db keycloak
+docker compose up -d db
 ```
 
 Run the backend API + embedded Hangfire worker (terminal 1, listens on `http://localhost:5000`):
@@ -39,7 +36,7 @@ Run the backend API + embedded Hangfire worker (terminal 1, listens on `http://l
 dotnet run --project src/MeetMesh.Api
 ```
 
-Run the Vite frontend dev server with `/api`, `/openapi`, `/api-docs`, `/hangfire`, and OIDC proxies (terminal 2):
+Run the Vite frontend dev server with `/api`, `/openapi`, `/api-docs`, and `/hangfire` proxies (terminal 2):
 ```bash
 cd src/MeetMesh.Web
 npm install
@@ -66,7 +63,7 @@ In **Production** (`ASPNETCORE_ENVIRONMENT=Production`), OpenAPI services and Sc
 ### Regenerating TypeScript DTOs & React Query Hooks (Orval)
 Generated TypeScript models and `@tanstack/react-query` v5 hooks live in `src/MeetMesh.Web/src/generated/` (which is **gitignored** so C# and TypeScript never drift in git).
 
-Whenever you modify C# endpoints or DTOs, regenerate the frontend client offline (**no running PostgreSQL, Keycloak, or API server required**):
+Whenever you modify C# endpoints or DTOs, regenerate the frontend client offline (**no running PostgreSQL or API server required**):
 
 ```bash
 cd src/MeetMesh.Web

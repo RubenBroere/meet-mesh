@@ -1,0 +1,189 @@
+import { QueryClientProvider } from '@tanstack/react-query';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { App } from '../App';
+import { createQueryClient } from '../api/queryClient';
+import { AdminUsersPanel } from '../components/AdminUsersPanel';
+import { parseHashToken } from '../components/TokenActionView';
+
+describe('Built-in authentication & admin users UI', () => {
+  afterEach(() => {
+    window.history.replaceState(null, '', '/');
+    vi.restoreAllMocks();
+  });
+
+  it('parses #invite= and #reset= hash tokens cleanly', () => {
+    expect(parseHashToken('#invite=abc-123')).toEqual({ kind: 'invite', token: 'abc-123' });
+    expect(parseHashToken('#reset=xyz_789')).toEqual({ kind: 'reset', token: 'xyz_789' });
+    expect(parseHashToken('')).toBeNull();
+    expect(parseHashToken('#other=1')).toBeNull();
+  });
+
+  it('renders email/password sign-in form when unauthenticated and surfaces invalid credentials error', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation((input) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      if (url.includes('/api/auth/me')) {
+        return Promise.resolve(
+          new Response(JSON.stringify({ authenticated: false }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          }),
+        );
+      }
+
+      if (url.includes('/api/auth/login')) {
+        return Promise.resolve(
+          new Response(JSON.stringify({ error: 'Invalid email or password.' }), {
+            status: 401,
+            headers: { 'Content-Type': 'application/json' },
+          }),
+        );
+      }
+
+      return Promise.resolve(new Response(JSON.stringify({}), { status: 200 }));
+    });
+
+    const client = createQueryClient();
+    render(
+      <QueryClientProvider client={client}>
+        <App />
+      </QueryClientProvider>,
+    );
+
+    const emailInput = await screen.findByLabelText('Email');
+    const passwordInput = screen.getByLabelText('Password');
+
+    fireEvent.change(emailInput, { target: { value: 'alice@meet-mesh.local' } });
+    fireEvent.change(passwordInput, { target: { value: 'wrong-password-1234' } });
+    fireEvent.click(screen.getByRole('button', { name: /sign in/i }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Invalid email or password.');
+  });
+
+  it('renders invite acceptance view from #invite= hash token and validates password length', async () => {
+    window.history.replaceState(null, '', '/#invite=demo-invite-token');
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation((input) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      if (url.includes('/api/auth/tokens/validate')) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              purpose: 'Invite',
+              email: 'friend@example.com',
+              displayName: 'Alex',
+              expiresAt: '2026-12-22T12:00:00Z',
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          ),
+        );
+      }
+
+      return Promise.resolve(
+        new Response(JSON.stringify({ authenticated: false }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      );
+    });
+
+    const client = createQueryClient();
+    render(
+      <QueryClientProvider client={client}>
+        <App />
+      </QueryClientProvider>,
+    );
+
+    expect(await screen.findByText('friend@example.com')).toBeInTheDocument();
+    expect(screen.getByLabelText('Display Name')).toHaveValue('Alex');
+
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'short' } });
+    fireEvent.change(screen.getByLabelText('Confirm Password'), { target: { value: 'short' } });
+    fireEvent.click(screen.getByRole('button', { name: /create account/i }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('at least 12 characters');
+  });
+
+  it('allows admins to generate one-time invite links and disables self-destructive actions', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      if (url.endsWith('/api/admin/users') && (!init?.method || init.method === 'GET')) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              users: [
+                {
+                  id: 'admin-1',
+                  email: 'alice@meet-mesh.local',
+                  displayName: 'Alice Admin',
+                  isAdmin: true,
+                  isActive: true,
+                  createdAt: '2026-12-10T10:00:00Z',
+                  lastLoginAt: '2026-12-19T10:00:00Z',
+                },
+                {
+                  id: 'user-2',
+                  email: 'bob@meet-mesh.local',
+                  displayName: 'Bob Host',
+                  isAdmin: false,
+                  isActive: true,
+                  createdAt: '2026-12-11T10:00:00Z',
+                  lastLoginAt: null,
+                },
+              ],
+              pendingInvites: [],
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          ),
+        );
+      }
+
+      if (url.endsWith('/api/admin/users/invites') && init?.method === 'POST') {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              invite: {
+                id: 'inv-1',
+                email: 'charlie@example.com',
+                displayName: 'Charlie',
+                isAdmin: false,
+                createdAt: '2026-12-19T12:00:00Z',
+                expiresAt: '2026-12-22T12:00:00Z',
+              },
+              inviteUrl: 'https://meet-mesh.example.com/#invite=secret-token-value',
+            }),
+            { status: 201, headers: { 'Content-Type': 'application/json' } },
+          ),
+        );
+      }
+
+      return Promise.resolve(new Response(JSON.stringify({}), { status: 200 }));
+    });
+
+    const client = createQueryClient();
+    render(
+      <QueryClientProvider client={client}>
+        <AdminUsersPanel currentUserId="admin-1" />
+      </QueryClientProvider>,
+    );
+
+    expect(await screen.findByText('Alice Admin')).toBeInTheDocument();
+    expect(screen.getByText('Bob Host')).toBeInTheDocument();
+
+    // Admin's own row should not expose a delete button
+    expect(screen.queryByRole('button', { name: 'Delete Alice Admin' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Delete Bob Host' })).toBeInTheDocument();
+
+    // Generate invite link
+    fireEvent.change(screen.getByLabelText('Email Address'), {
+      target: { value: 'charlie@example.com' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /generate invite/i }));
+
+    await waitFor(() =>
+      expect(screen.getByLabelText('Generated action link')).toHaveValue(
+        'https://meet-mesh.example.com/#invite=secret-token-value',
+      ),
+    );
+  });
+});

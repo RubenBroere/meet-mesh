@@ -219,7 +219,7 @@ wait_for_app_healthy() {
             else
               LAST_HEALTH_JSON="${body}"
               if [[ "${status}" == "Degraded" ]]; then
-                echo "[deploy] WARNING: /health reported 'Degraded' (e.g. external Keycloak discovery unreachable). Continuing because core services are healthy."
+                echo "[deploy] WARNING: /health reported 'Degraded'. Continuing because core services are healthy."
               fi
               return 0
             fi

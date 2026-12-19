@@ -14,10 +14,7 @@ using MeetMesh.SyncWorker;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.HttpOverrides;
-using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Diagnostics.HealthChecks;
-using Microsoft.Extensions.Options;
 using NodaTime;
 using NodaTime.Serialization.SystemTextJson;
 using Npgsql;
@@ -34,9 +31,6 @@ if (isOpenApiBuildGen && string.IsNullOrWhiteSpace(builder.Configuration.GetConn
     builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
     {
         ["ConnectionStrings:DefaultConnection"] = "Host=localhost;Port=5432;Database=meet_mesh_openapi;Username=meet_mesh;Password=meet_mesh",
-        ["Keycloak:Authority"] = "http://localhost:8081/realms/meet-mesh",
-        ["Keycloak:ClientSecret"] = "meet-mesh-dev-secret",
-        ["Keycloak:RequireHttpsMetadata"] = "false",
         ["MeetMesh:PublicBaseUrl"] = "http://localhost:5000"
     });
 }
@@ -58,24 +52,10 @@ if (builder.Environment.IsDevelopment() || isOpenApiBuildGen)
 
 var meetMeshConfig = builder.Configuration.GetSection(MeetMeshOptions.SectionName).Get<MeetMeshOptions>()
     ?? new MeetMeshOptions();
-var keycloakConfig = builder.Configuration.GetSection(KeycloakOptions.SectionName).Get<KeycloakOptions>()
-    ?? new KeycloakOptions();
 
-// Production startup security checks: fail fast on missing/default secrets or non-HTTPS origin
+// Production startup security checks: fail fast on non-HTTPS origin
 if (!isDevOrTest)
 {
-    if (string.IsNullOrWhiteSpace(keycloakConfig.Authority))
-    {
-        throw new InvalidOperationException("Keycloak:Authority is required in Production.");
-    }
-
-    if (string.IsNullOrWhiteSpace(keycloakConfig.ClientSecret) ||
-        string.Equals(keycloakConfig.ClientSecret, "meet-mesh-dev-secret", StringComparison.Ordinal))
-    {
-        throw new InvalidOperationException(
-            "Keycloak:ClientSecret must be set to a strong non-default secret in Production.");
-    }
-
     if (string.IsNullOrWhiteSpace(meetMeshConfig.PublicBaseUrl) ||
         !Uri.TryCreate(meetMeshConfig.PublicBaseUrl, UriKind.Absolute, out var publicUri) ||
         publicUri.Scheme != Uri.UriSchemeHttps)
@@ -176,8 +156,7 @@ builder.Services.AddRateLimiter(options =>
         disableRateLimiting
             ? RateLimitPartition.GetNoLimiter("disabled")
             : RateLimitPartition.GetFixedWindowLimiter(
-                httpContext.User.FindFirst(KeycloakAuthExtensions.MeetMeshUserIdClaim)?.Value
-                    ?? httpContext.User.FindFirst("sub")?.Value
+                httpContext.User.FindFirst(LocalAuthExtensions.MeetMeshUserIdClaim)?.Value
                     ?? httpContext.Connection.RemoteIpAddress?.ToString()
                     ?? "unknown",
                 _ => new FixedWindowRateLimiterOptions
@@ -194,7 +173,7 @@ var enableHangfireServer = !isOpenApiBuildGen &&
                            (builder.Configuration.GetValue<bool?>("MeetMesh:EnableHangfireServer") ?? true);
 builder.Services.AddMeetMeshSyncWorker(builder.Configuration, enableHangfireServer);
 
-builder.Services.AddMeetMeshKeycloakAuth(builder.Configuration, builder.Environment);
+builder.Services.AddMeetMeshAuth(builder.Environment);
 
 var connectionString = builder.Configuration.GetConnectionString("DefaultConnection");
 if (string.IsNullOrWhiteSpace(connectionString))
@@ -205,15 +184,9 @@ if (string.IsNullOrWhiteSpace(connectionString))
 var buildInfo = AppBuildInfo.FromAssembly(typeof(Program).Assembly);
 builder.Services.AddSingleton(buildInfo);
 
-builder.Services.AddHttpClient(KeycloakHealthCheck.HttpClientName, client =>
-{
-    client.Timeout = TimeSpan.FromSeconds(5);
-});
-
 builder.Services.AddHealthChecks()
     .AddNpgSql(connectionString, name: "postgresql")
-    .AddCheck<HangfireHealthCheck>("hangfire")
-    .AddCheck<KeycloakHealthCheck>("keycloak", failureStatus: HealthStatus.Degraded);
+    .AddCheck<HangfireHealthCheck>("hangfire");
 
 var app = builder.Build();
 
@@ -279,6 +252,9 @@ if (!isOpenApiBuildGen)
     // Auto-apply EF Core migrations on startup guarded by a PostgreSQL advisory lock
     await app.Services.ApplyMigrationsWithAdvisoryLockAsync();
 
+    // Seed initial admin (or dev accounts in Development) when the users table is empty
+    await app.Services.SeedInitialUsersAsync(app.Environment);
+
     if (enableHangfireServer)
     {
         app.Services.RegisterMeetMeshRecurringJobs(app.Configuration);
@@ -296,10 +272,9 @@ app.UseAntiforgery();
 
 if (!isOpenApiBuildGen)
 {
-    var keycloakOpts = app.Services.GetRequiredService<IOptions<KeycloakOptions>>();
     app.UseHangfireDashboard("/hangfire", new DashboardOptions
     {
-        Authorization = [new HangfireAdminAuthorizationFilter(keycloakOpts)],
+        Authorization = [new HangfireAdminAuthorizationFilter()],
         DashboardTitle = "MeetMesh Sync Queue",
         IgnoreAntiforgeryToken = false
     });
@@ -316,6 +291,7 @@ app.MapHealthChecks("/health", new HealthCheckOptions
         HealthResponseWriter.WriteJsonResponseAsync(httpContext, report, buildInfo)
 }).AllowAnonymous();
 app.MapAuthEndpoints();
+app.MapAdminUserEndpoints();
 app.MapCalendarEndpoints();
 app.MapWebhookEndpoints();
 app.MapPollGroupEndpoints();

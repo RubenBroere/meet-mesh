@@ -113,7 +113,7 @@ public sealed class ConnectorAndNotifierTests
     [InlineData("https://169.254.169.254/latest/meta-data/", false)]
     [InlineData("https://10.0.0.1/admin", false)]
     [InlineData("https://metadata.google.internal/computeMetadata/v1/", false)]
-    [InlineData("https://keycloak.local/realms/meet-mesh", false)]
+    [InlineData("https://internal.local/admin", false)]
     [InlineData("https://user:pass@datumprikker.nl/p/abc", false)]
     public void PlaywrightBrowserPool_IsAllowedBrowserRequestUrl_EnforcesHttpsAndBlocksInternalHosts(
         string url,

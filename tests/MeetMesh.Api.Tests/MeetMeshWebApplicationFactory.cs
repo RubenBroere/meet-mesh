@@ -1,15 +1,16 @@
-using System.Net;
 using System.Security.Claims;
-using System.Text;
 using System.Text.Encodings.Web;
-using MeetMesh.Api.Health;
+using MeetMesh.Api.Auth;
 using MeetMesh.Core.Availability;
+using MeetMesh.Core.Data;
 using MeetMesh.Core.Entities;
+using MeetMesh.Core.Security;
 using MeetMesh.SyncWorker.Connectors;
 using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
-using Microsoft.Extensions.Configuration;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
@@ -56,20 +57,25 @@ public sealed class MeetMeshWebApplicationFactory : WebApplicationFactory<Progra
         builder.UseSetting("MeetMesh:AllowPrivateFailureWebhooks", "true");
         builder.UseSetting("MeetMesh:AllowPrivateCalendarFeeds", "true");
         builder.UseSetting("MeetMesh:PublicBaseUrl", "http://localhost:8080");
-        builder.UseSetting("Keycloak:Authority", "http://localhost:8081/realms/meet-mesh");
-        builder.UseSetting("Keycloak:ClientId", "meet-mesh-api");
-        builder.UseSetting("Keycloak:ClientSecret", "meet-mesh-dev-secret");
-        builder.UseSetting("Keycloak:AdminRole", "meet-mesh-admin");
-        builder.UseSetting("Keycloak:RequireHttpsMetadata", "false");
 
         builder.ConfigureServices(services =>
         {
+            const string selectorScheme = "TestOrCookie";
             services.AddAuthentication(options =>
             {
-                options.DefaultAuthenticateScheme = TestAuthHandler.SchemeName;
-                options.DefaultChallengeScheme = TestAuthHandler.SchemeName;
-                options.DefaultForbidScheme = TestAuthHandler.SchemeName;
-            }).AddScheme<AuthenticationSchemeOptions, TestAuthHandler>(TestAuthHandler.SchemeName, _ => { });
+                options.DefaultScheme = selectorScheme;
+                options.DefaultAuthenticateScheme = selectorScheme;
+                options.DefaultChallengeScheme = selectorScheme;
+                options.DefaultForbidScheme = selectorScheme;
+            })
+            .AddPolicyScheme(selectorScheme, "Select TestAuth or Cookie", options =>
+            {
+                options.ForwardDefaultSelector = context =>
+                    context.Request.Headers.ContainsKey(TestAuthHandler.UserHeader)
+                        ? TestAuthHandler.SchemeName
+                        : CookieAuthenticationDefaults.AuthenticationScheme;
+            })
+            .AddScheme<AuthenticationSchemeOptions, TestAuthHandler>(TestAuthHandler.SchemeName, _ => { });
 
             services.RemoveAll<IPollConnector>();
             services.AddScoped<IPollConnector>(sp => new TestPollConnector(
@@ -84,13 +90,6 @@ public sealed class MeetMeshWebApplicationFactory : WebApplicationFactory<Progra
                 PollProvider.Timeful,
                 sp.GetRequiredService<IAvailabilityEngine>(),
                 sp.GetRequiredService<IClock>()));
-
-            services.AddHttpClient(KeycloakHealthCheck.HttpClientName)
-                .ConfigurePrimaryHttpMessageHandler(() => new StubHttpMessageHandler(
-                    _ => new HttpResponseMessage(HttpStatusCode.OK)
-                    {
-                        Content = new StringContent("""{"issuer":"http://localhost:8081/realms/meet-mesh"}""", Encoding.UTF8, "application/json")
-                    }));
         });
     }
 
@@ -103,62 +102,123 @@ public sealed class MeetMeshWebApplicationFactory : WebApplicationFactory<Progra
         client.DefaultRequestHeaders.Add(TestAuthHandler.UserHeader, userKey);
         return client;
     }
+
+    public HttpClient CreateCookieClient()
+    {
+        var client = CreateClient(new WebApplicationFactoryClientOptions
+        {
+            AllowAutoRedirect = false,
+            HandleCookies = true
+        });
+        client.DefaultRequestHeaders.Add("X-Requested-With", "XMLHttpRequest");
+        return client;
+    }
+
+    public async Task<User> SeedUserAsync(
+        string email,
+        string password,
+        string displayName,
+        bool isAdmin = false,
+        bool isActive = true)
+    {
+        using var scope = Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<MeetMeshDbContext>();
+        var hasher = scope.ServiceProvider.GetRequiredService<IPasswordHashingService>();
+        var clock = scope.ServiceProvider.GetRequiredService<IClock>();
+        var now = clock.GetCurrentInstant();
+
+        var user = new User
+        {
+            Email = email.Trim().ToLowerInvariant(),
+            DisplayName = displayName,
+            PasswordHash = hasher.HashPassword(password),
+            IsAdmin = isAdmin,
+            IsActive = isActive,
+            SecurityStamp = hasher.GenerateSecurityStamp(),
+            CreatedAt = now,
+            Settings = LocalAuthExtensions.CreateDefaultSettings(now)
+        };
+
+        db.Users.Add(user);
+        await db.SaveChangesAsync();
+        return user;
+    }
 }
 
 public sealed class TestAuthHandler(
     IOptionsMonitor<AuthenticationSchemeOptions> options,
     ILoggerFactory logger,
-    UrlEncoder encoder) : AuthenticationHandler<AuthenticationSchemeOptions>(options, logger, encoder)
+    UrlEncoder encoder,
+    MeetMeshDbContext db,
+    IPasswordHashingService hasher,
+    IClock clock) : AuthenticationHandler<AuthenticationSchemeOptions>(options, logger, encoder)
 {
     public const string SchemeName = "TestAuth";
     public const string UserHeader = "X-Test-User";
 
-    protected override Task<AuthenticateResult> HandleAuthenticateAsync()
+    protected override async Task<AuthenticateResult> HandleAuthenticateAsync()
     {
         if (!Request.Headers.TryGetValue(UserHeader, out var values) || string.IsNullOrWhiteSpace(values.FirstOrDefault()))
         {
-            return Task.FromResult(AuthenticateResult.NoResult());
+            return AuthenticateResult.NoResult();
         }
 
-        var userKey = values.First()!.ToLowerInvariant();
-        var claims = new List<Claim>();
+        var userKey = values.First()!.Trim().ToLowerInvariant();
+        var email = $"{userKey}@meet-mesh.local";
+        var isAdmin = userKey == "alice";
+        var displayName = userKey switch
+        {
+            "alice" => "Alice Admin",
+            "bob" => "Bob Host",
+            _ => userKey
+        };
 
-        if (userKey == "alice")
+        var user = await db.Users.FirstOrDefaultAsync(u => u.Email == email);
+        if (user is null)
         {
-            claims.Add(new Claim("sub", "kc-sub-alice"));
-            claims.Add(new Claim("email", "alice@meet-mesh.local"));
-            claims.Add(new Claim("name", "Alice Admin"));
-            claims.Add(new Claim(ClaimTypes.Role, "meet-mesh-admin"));
-            claims.Add(new Claim(ClaimTypes.Role, "meet-mesh-user"));
+            var now = clock.GetCurrentInstant();
+            user = new User
+            {
+                Email = email,
+                DisplayName = displayName,
+                PasswordHash = hasher.HashPassword($"test-password-{userKey}"),
+                IsAdmin = isAdmin,
+                IsActive = true,
+                SecurityStamp = hasher.GenerateSecurityStamp(),
+                CreatedAt = now,
+                Settings = LocalAuthExtensions.CreateDefaultSettings(now)
+            };
+            db.Users.Add(user);
+            try
+            {
+                await db.SaveChangesAsync();
+            }
+            catch (DbUpdateException)
+            {
+                db.Entry(user).State = EntityState.Detached;
+                user = await db.Users.FirstAsync(u => u.Email == email);
+            }
         }
-        else if (userKey == "bob")
+
+        var claims = new List<Claim>
         {
-            claims.Add(new Claim("sub", "kc-sub-bob"));
-            claims.Add(new Claim("email", "bob@meet-mesh.local"));
-            claims.Add(new Claim("name", "Bob Host"));
-            claims.Add(new Claim(ClaimTypes.Role, "meet-mesh-user"));
-        }
-        else
+            new(LocalAuthExtensions.MeetMeshUserIdClaim, user.Id.ToString()),
+            new(ClaimTypes.NameIdentifier, user.Id.ToString()),
+            new(ClaimTypes.Email, user.Email),
+            new(ClaimTypes.Name, user.DisplayName),
+            new(LocalAuthExtensions.SecurityStampClaim, user.SecurityStamp)
+        };
+
+        if (user.IsAdmin)
         {
-            claims.Add(new Claim("sub", $"kc-sub-{userKey}"));
-            claims.Add(new Claim("email", $"{userKey}@meet-mesh.local"));
-            claims.Add(new Claim("name", userKey));
+            claims.Add(new Claim(ClaimTypes.Role, LocalAuthExtensions.AdminRoleName));
         }
 
         var identity = new ClaimsIdentity(claims, SchemeName);
         var principal = new ClaimsPrincipal(identity);
         var ticket = new AuthenticationTicket(principal, SchemeName);
-        return Task.FromResult(AuthenticateResult.Success(ticket));
+        return AuthenticateResult.Success(ticket);
     }
-}
-
-public sealed class StubHttpMessageHandler(
-    Func<HttpRequestMessage, HttpResponseMessage> responder) : HttpMessageHandler
-{
-    protected override Task<HttpResponseMessage> SendAsync(
-        HttpRequestMessage request,
-        CancellationToken cancellationToken) =>
-        Task.FromResult(responder(request));
 }
 
 file sealed class TestPollConnector(

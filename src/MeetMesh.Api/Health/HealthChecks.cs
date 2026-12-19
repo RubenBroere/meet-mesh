@@ -2,9 +2,7 @@ using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Hangfire;
-using MeetMesh.Core.Options;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
-using Microsoft.Extensions.Options;
 
 namespace MeetMesh.Api.Health;
 
@@ -66,53 +64,6 @@ public sealed class HangfireHealthCheck(
         catch (Exception)
         {
             return Task.FromResult(HealthCheckResult.Unhealthy("Hangfire storage unreachable"));
-        }
-    }
-}
-
-public sealed class KeycloakHealthCheck(
-    IHttpClientFactory httpClientFactory,
-    IOptions<KeycloakOptions> keycloakOptions) : IHealthCheck
-{
-    public const string HttpClientName = "KeycloakHealthCheck";
-    private static readonly TimeSpan ProbeTimeout = TimeSpan.FromSeconds(3);
-
-    public async Task<HealthCheckResult> CheckHealthAsync(
-        HealthCheckContext context,
-        CancellationToken cancellationToken = default)
-    {
-        var options = keycloakOptions.Value;
-        var discoveryUrl = !string.IsNullOrWhiteSpace(options.MetadataAddress)
-            ? options.MetadataAddress.Trim()
-            : !string.IsNullOrWhiteSpace(options.Authority)
-                ? $"{options.Authority.Trim().TrimEnd('/')}/.well-known/openid-configuration"
-                : string.Empty;
-
-        if (string.IsNullOrWhiteSpace(discoveryUrl) || !Uri.TryCreate(discoveryUrl, UriKind.Absolute, out var uri))
-        {
-            return HealthCheckResult.Degraded("OIDC discovery URL is not configured");
-        }
-
-        using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        cts.CancelAfter(ProbeTimeout);
-
-        try
-        {
-            var client = httpClientFactory.CreateClient(HttpClientName);
-            using var request = new HttpRequestMessage(HttpMethod.Get, uri);
-            using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cts.Token);
-
-            return response.IsSuccessStatusCode
-                ? HealthCheckResult.Healthy()
-                : HealthCheckResult.Degraded($"OIDC discovery returned HTTP {(int)response.StatusCode}");
-        }
-        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
-        {
-            return HealthCheckResult.Degraded("OIDC discovery timed out");
-        }
-        catch (Exception)
-        {
-            return HealthCheckResult.Degraded("OIDC discovery unreachable");
         }
     }
 }

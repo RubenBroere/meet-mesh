@@ -38,9 +38,6 @@ public sealed class OpenApiDevOnlyTests(MeetMeshWebApplicationFactory factory)
             {
                 builder.UseEnvironment("Production");
                 builder.UseSetting("MeetMesh:PublicBaseUrl", "https://meet-mesh.example.com");
-                builder.UseSetting("Keycloak:Authority", "https://auth.example.com/realms/meet-mesh");
-                builder.UseSetting("Keycloak:ClientSecret", "prod-test-secret-not-default-value-123456");
-                builder.UseSetting("Keycloak:RequireHttpsMetadata", "false");
             });
 
             using var client = prodFactory.CreateClient(new WebApplicationFactoryClientOptions
@@ -88,6 +85,8 @@ public sealed class OpenApiDevOnlyTests(MeetMeshWebApplicationFactory factory)
             Assert.True(root.TryGetProperty("openapi", out _));
             var paths = root.GetProperty("paths");
             Assert.True(paths.TryGetProperty("/api/auth/me", out _));
+            Assert.True(paths.TryGetProperty("/api/auth/login", out _));
+            Assert.True(paths.TryGetProperty("/api/admin/users", out _));
             Assert.True(paths.TryGetProperty("/api/calendars", out _));
             Assert.True(paths.TryGetProperty("/api/poll-groups", out _));
             Assert.True(paths.TryGetProperty("/api/polls", out _));

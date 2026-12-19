@@ -69,6 +69,18 @@ function extractErrorMessage(body: unknown, status: number): string {
   return `Request failed with HTTP ${status}`;
 }
 
+const CREDENTIAL_AUTH_PATHS = [
+  '/api/auth/login',
+  '/api/auth/tokens/validate',
+  '/api/auth/invite/accept',
+  '/api/auth/reset-password/complete',
+  '/api/auth/account/change-password',
+];
+
+function isCredentialAuthUrl(url: string): boolean {
+  return CREDENTIAL_AUTH_PATHS.some((path) => url === path || url.endsWith(path));
+}
+
 export async function customFetch<T>(url: string, init?: RequestInit): Promise<T> {
   const { headers: _ignoredHeaders, signal: externalSignal, ...rest } = init ?? {};
   void _ignoredHeaders;
@@ -93,7 +105,7 @@ export async function customFetch<T>(url: string, init?: RequestInit): Promise<T
       signal: controller.signal,
     });
 
-    if (response.status === 401) {
+    if (response.status === 401 && !isCredentialAuthUrl(url)) {
       unauthorizedHandler?.();
       throw new ApiError('Your session has expired. Please sign in again.', 401);
     }

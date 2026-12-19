@@ -26,7 +26,7 @@ public static class OpenApiExtensions
                     Version = DocumentName,
                     Description =
                         "Development-only OpenAPI specification for MeetMesh. " +
-                        "Authenticated endpoints use the HttpOnly `meet-mesh.session` cookie issued by Keycloak OIDC, " +
+                        "Authenticated endpoints use the HttpOnly `meet-mesh.session` cookie issued by local sign-in, " +
                         "and state-changing `/api/*` mutations require the `X-Requested-With: XMLHttpRequest` CSRF header."
                 };
 

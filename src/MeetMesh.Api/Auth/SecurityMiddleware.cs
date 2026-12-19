@@ -69,7 +69,7 @@ public sealed class SecurityHeadersMiddleware(RequestDelegate next, IHostEnviron
 /// 1) Rejecting cross-site Sec-Fetch-Site headers,
 /// 2) Verifying Origin matches the app's own origin when present, and
 /// 3) Requiring X-Requested-With on cookie-authenticated API mutations
-///    (except /api/webhooks/* and top-level form POST /api/auth/logout, which uses ASP.NET Core Antiforgery).
+///    (except /api/webhooks/*).
 /// </summary>
 public sealed class CsrfProtectionMiddleware(
     RequestDelegate next,
@@ -116,24 +116,11 @@ public sealed class CsrfProtectionMiddleware(
             return;
         }
 
-        // 3. Top-level form POST to /api/auth/logout is validated by ASP.NET Core Antiforgery in the endpoint itself
-        var isFormLogout = context.Request.Path.Equals("/api/auth/logout", StringComparison.OrdinalIgnoreCase) &&
-                           context.Request.HasFormContentType;
-        if (isFormLogout)
-        {
-            await next(context);
-            return;
-        }
-
-        // 4. Require X-Requested-With on cookie-authenticated mutations
-        var isCookieAuth = context.Request.Cookies.ContainsKey(KeycloakAuthExtensions.SessionCookieName) ||
+        // 3. Require X-Requested-With on cookie-authenticated mutations
+        var isCookieAuth = context.Request.Cookies.ContainsKey(LocalAuthExtensions.SessionCookieName) ||
                            string.Equals(
                                context.User.Identity?.AuthenticationType,
                                CookieAuthenticationDefaults.AuthenticationScheme,
-                               StringComparison.OrdinalIgnoreCase) ||
-                           string.Equals(
-                               context.User.Identity?.AuthenticationType,
-                               "AuthenticationTypes.Federation",
                                StringComparison.OrdinalIgnoreCase);
 
         if (isCookieAuth)

@@ -25,9 +25,10 @@ public sealed class SyncedPollTests
     {
         var user = new User
         {
-            KeycloakSubject = "sub-1",
             DisplayName = "User Default",
-            Email = "user@meet-mesh.local"
+            Email = "user@meet-mesh.local",
+            PasswordHash = "test-hash",
+            SecurityStamp = "test-stamp"
         };
         var group = new PollGroup
         {

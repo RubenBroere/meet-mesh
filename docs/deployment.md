@@ -31,7 +31,7 @@ docker build \
 The container listens on port **`8080`** (`ASPNETCORE_URLS=http://+:8080`) and includes a built-in Docker `HEALTHCHECK` polling `GET http://localhost:8080/health`.
 
 ### Health & Version Endpoint (`GET /health`)
-`GET /health` returns a `Cache-Control: no-store` JSON payload containing build metadata (`version`, `commit`, `buildDate`) alongside integration checks (`postgresql`, `hangfire`, and `keycloak`):
+`GET /health` returns a `Cache-Control: no-store` JSON payload containing build metadata (`version`, `commit`, `buildDate`) alongside integration checks (`postgresql` and `hangfire`):
 
 ```json
 {
@@ -40,24 +40,23 @@ The container listens on port **`8080`** (`ASPNETCORE_URLS=http://+:8080`) and i
   "commit": "d7d67d4",
   "buildDate": "2026-12-15T15:00:00Z",
   "timestamp": "2026-12-15T15:30:00Z",
-  "totalDurationMs": 12.4,
+  "totalDurationMs": 5.2,
   "checks": {
     "postgresql": { "status": "Healthy", "durationMs": 2.9 },
-    "hangfire": { "status": "Healthy", "durationMs": 2.1 },
-    "keycloak": { "status": "Healthy", "durationMs": 7.2 }
+    "hangfire": { "status": "Healthy", "durationMs": 2.1 }
   }
 }
 ```
 
-- Returns HTTP **`200`** for `Healthy` or `Degraded` (e.g., if external Keycloak OIDC discovery is temporarily unreachable, so container orchestrators do not kill MeetMesh during a Keycloak restart).
+- Returns HTTP **`200`** for `Healthy` or `Degraded`.
 - Returns HTTP **`503`** for `Unhealthy` (PostgreSQL or Hangfire storage unavailable).
 
 ---
 
 ## Docker Compose: Local Dev vs Production
 
-- **`docker-compose.yml`** is tailored for local development (`ASPNETCORE_ENVIRONMENT=Development`, pre-seeded Keycloak dev realm, ports bound to `127.0.0.1`, builds from source).
-- **`docker-compose.prod.yml`** is hardened for production deployments: pulls a versioned GHCR image (`${MEETMESH_IMAGE}:${MEETMESH_TAG}`), requires strong secrets via `.env` (`POSTGRES_PASSWORD`, `Keycloak__ClientSecret`, `MeetMesh__PublicBaseUrl`, `Keycloak__Authority`, plus recommended `MeetMesh__DataProtectionMasterKey`), does not expose PostgreSQL externally, enforces `no-new-privileges`, rotates container logs (`10m` × 5 files), and sets memory and `/dev/shm` limits.
+- **`docker-compose.yml`** is tailored for local development (`ASPNETCORE_ENVIRONMENT=Development`, auto-seeded dev accounts, ports bound to `127.0.0.1`, builds from source).
+- **`docker-compose.prod.yml`** is hardened for production deployments: pulls a versioned GHCR image (`${MEETMESH_IMAGE}:${MEETMESH_TAG}`), requires strong secrets via `.env` (`POSTGRES_PASSWORD`, `MeetMesh__PublicBaseUrl`, plus initial `MeetMesh__BootstrapAdminEmail`/`Password` on first boot and recommended `MeetMesh__DataProtectionMasterKey`), does not expose PostgreSQL externally, enforces `no-new-privileges`, rotates container logs (`10m` × 5 files), and sets memory and `/dev/shm` limits.
 
 ```bash
 # Automated / safe deployment (pulls image, runs pg_dump backup, verifies /health, auto-rolls back on failure)
@@ -79,13 +78,11 @@ MEETMESH_TAG=1.0.0 docker compose -f docker-compose.prod.yml up -d
 | `MeetMesh__TrustedProxies__0` | No | *(loopback)* | Additional trusted reverse proxy IP addresses for `ForwardedHeaders`. |
 | `MeetMesh__TrustedNetworks__0` | No | *(RFC 1918)* | Additional trusted reverse proxy CIDRs (`IP/prefix`) for `ForwardedHeaders` (loopback + `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16` are trusted by default with `ForwardLimit=1`). |
 | `MeetMesh__AllowPrivateCalendarFeeds` | No | `false` | Keep `false` in production so SSRF validation enforces HTTPS (port 443), DNS-pinned connections, and blocks private/loopback/metadata IPs for subscribed `.ics` URLs. |
-| `Keycloak__Authority` | Yes | — | Public Keycloak realm issuer URL (e.g., `https://auth.example.com/realms/meet-mesh`). |
-| `Keycloak__MetadataAddress` | No | *(empty)* | Optional internal OIDC discovery URL if Keycloak runs on a private container network. |
-| `Keycloak__ClientId` | Yes | `meet-mesh-api` | Keycloak confidential client ID. |
-| `Keycloak__ClientSecret` | Yes | — | Keycloak confidential client secret (startup fails in Production if unset or set to the dev secret). |
-| `Keycloak__AdminRole` | No | `meet-mesh-admin` | Keycloak realm role required to access `/hangfire`. |
-| `Keycloak__RequireHttpsMetadata` | No | `true` | Keep `true` in production. |
-| `Keycloak__AllowVerifiedEmailRelink` | No | `false` | Keep `false` in production to prevent cross-subject email relinking unless deliberately migrating realms. |
+| `MeetMesh__BootstrapAdminEmail` | First boot | *(empty)* | Initial admin email seeded on startup when the `users` table is empty (ignored once any user exists). |
+| `MeetMesh__BootstrapAdminPassword` | First boot | *(empty)* | Initial admin password (12–128 chars) used only when the `users` table is empty. Safe to remove from `.env` after first boot. |
+| `MeetMesh__BootstrapAdminName` | No | `Admin` | Display name for the initial bootstrapped admin account. |
+| `MeetMesh__InviteTokenExpiryHours` | No | `72` | Lifetime (1–720 hours) for admin-generated one-time invite links. |
+| `MeetMesh__PasswordResetTokenExpiryHours` | No | `24` | Lifetime (1–168 hours) for admin-generated one-time password-reset links. |
 | `Google__ClientId` | Optional | — | Google Cloud OAuth 2.0 Web Client ID (optional if users only use subscribed `.ics` URL feeds). |
 | `Google__ClientSecret` | Optional | — | Google Cloud OAuth 2.0 Web Client Secret. |
 | `MeetMesh__MaxConcurrentBrowserJobs` | No | `2` | Caps simultaneous Playwright Chromium tabs to protect container RAM. |

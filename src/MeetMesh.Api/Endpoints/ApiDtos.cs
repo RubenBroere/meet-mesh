@@ -17,11 +17,76 @@ public sealed record AuthStateDto(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     AuthUserDto? User = null);
 
-public sealed record AntiforgeryTokenDto(
+public sealed record LoginRequest(
+    string Email,
+    string Password);
+
+public sealed record ValidateAuthTokenRequest(string Token);
+
+public sealed record ValidateAuthTokenResponse(
+    UserActionTokenPurpose Purpose,
+    string Email,
+    string? DisplayName,
+    Instant ExpiresAt);
+
+public sealed record AcceptInviteRequest(
     string Token,
-    string FormFieldName);
+    string DisplayName,
+    string Password);
+
+public sealed record CompletePasswordResetRequest(
+    string Token,
+    string NewPassword);
+
+public sealed record PasswordResetCompleteResponse(bool Reset);
+
+public sealed record UpdateAccountProfileRequest(string DisplayName);
+
+public sealed record ChangePasswordRequest(
+    string CurrentPassword,
+    string NewPassword);
+
+public sealed record ChangePasswordResponse(bool Changed);
 
 public sealed record LogoutResponse(bool SignedOut);
+
+public sealed record AdminUserDto(
+    Guid Id,
+    string Email,
+    string DisplayName,
+    bool IsAdmin,
+    bool IsActive,
+    Instant CreatedAt,
+    Instant? LastLoginAt);
+
+public sealed record PendingInviteDto(
+    Guid Id,
+    string Email,
+    string? DisplayName,
+    bool IsAdmin,
+    Instant CreatedAt,
+    Instant ExpiresAt);
+
+public sealed record AdminUsersOverviewDto(
+    List<AdminUserDto> Users,
+    List<PendingInviteDto> PendingInvites);
+
+public sealed record CreateInviteRequest(
+    string Email,
+    string? DisplayName = null,
+    bool IsAdmin = false);
+
+public sealed record CreateInviteResponse(
+    PendingInviteDto Invite,
+    string InviteUrl);
+
+public sealed record UpdateAdminUserRequest(
+    bool? IsAdmin = null,
+    bool? IsActive = null);
+
+public sealed record CreatePasswordResetResponse(
+    Instant ExpiresAt,
+    string ResetUrl);
 
 public sealed record RenewWatchesResponse(int Renewed);
 

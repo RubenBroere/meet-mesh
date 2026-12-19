@@ -101,8 +101,6 @@ jobs:
         env:
           POSTGRES_PASSWORD: ci-dummy-password
           MeetMesh__PublicBaseUrl: https://meet-mesh.example.com
-          Keycloak__Authority: https://auth.example.com/realms/meet-mesh
-          Keycloak__ClientSecret: ci-dummy-secret
         run: docker compose -f docker-compose.prod.yml config --quiet
 
   docker:

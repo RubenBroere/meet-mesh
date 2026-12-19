@@ -11,14 +11,6 @@ export default defineConfig({
         target: 'http://localhost:5000',
         changeOrigin: false,
       },
-      '/signin-oidc': {
-        target: 'http://localhost:5000',
-        changeOrigin: false,
-      },
-      '/signout-callback-oidc': {
-        target: 'http://localhost:5000',
-        changeOrigin: false,
-      },
       '/hangfire': {
         target: 'http://localhost:5000',
         changeOrigin: false,

@@ -1,5 +1,5 @@
 # Production Docker Compose template for self-hosting MeetMesh behind an HTTPS reverse proxy
-# (Traefik, Caddy, or Nginx). Supply all required secrets via your environment or a .env file.
+# (Traefik, Caddy, Nginx, or Cloudflare Tunnel). Supply secrets via your environment or a .env file.
 name: meet-mesh
 
 services:
@@ -29,13 +29,9 @@ services:
       MeetMesh__MaxConcurrentBrowserJobs: ${MeetMesh__MaxConcurrentBrowserJobs:-2}
       MeetMesh__PeriodicSyncIntervalMinutes: ${MeetMesh__PeriodicSyncIntervalMinutes:-30}
       MeetMesh__DataProtectionMasterKey: ${MeetMesh__DataProtectionMasterKey:-}
-      Keycloak__Authority: ${Keycloak__Authority:?Keycloak__Authority is required}
-      Keycloak__MetadataAddress: ${Keycloak__MetadataAddress:-}
-      Keycloak__ClientId: ${Keycloak__ClientId:-meet-mesh-api}
-      Keycloak__ClientSecret: ${Keycloak__ClientSecret:?Keycloak__ClientSecret is required}
-      Keycloak__AdminRole: ${Keycloak__AdminRole:-meet-mesh-admin}
-      Keycloak__RequireHttpsMetadata: ${Keycloak__RequireHttpsMetadata:-true}
-      Keycloak__AllowVerifiedEmailRelink: ${Keycloak__AllowVerifiedEmailRelink:-false}
+      MeetMesh__BootstrapAdminEmail: ${MeetMesh__BootstrapAdminEmail:-}
+      MeetMesh__BootstrapAdminPassword: ${MeetMesh__BootstrapAdminPassword:-}
+      MeetMesh__BootstrapAdminName: ${MeetMesh__BootstrapAdminName:-Admin}
       Google__ClientId: ${Google__ClientId:-}
       Google__ClientSecret: ${Google__ClientSecret:-}
 

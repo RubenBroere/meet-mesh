@@ -13,9 +13,11 @@ This document covers the cross-cutting HTTP conventions, security rules, and ope
 
 ## Authentication & Multi-Tenant Isolation
 
-- All authenticated `/api/*` endpoints rely on the `HttpOnly`, `SameSite=Lax` session cookie (`meet-mesh.session`) issued after Keycloak OIDC sign-in (`GET /api/auth/login`).
+- All authenticated `/api/*` endpoints rely on the `HttpOnly`, `SameSite=Lax` session cookie (`meet-mesh.session`) issued after local email/password sign-in (`POST /api/auth/login`) or invite acceptance (`POST /api/auth/invite/accept`).
+- Every cookie-authenticated request validates the user's `IsActive` status and `SecurityStamp` against PostgreSQL so password changes, resets, role changes, or disabling a user revoke sessions immediately.
 - Every database query is strictly scoped to the authenticated user's `UserId`; accessing another user's resource returns `404 Not Found`.
-- Public API routes are limited to `GET /api/auth/login`, `GET /api/auth/me` (returns `{ authenticated: false }` when anonymous), `POST /api/webhooks/google`, and `GET /health`.
+- Public API routes are limited to `GET /api/auth/me` (returns `{ authenticated: false }` when anonymous), `POST /api/auth/login`, `POST /api/auth/tokens/validate`, `POST /api/auth/invite/accept`, `POST /api/auth/reset-password/complete`, `POST /api/webhooks/google`, and `GET /health`.
+- Admin user management routes live under `/api/admin/users/*` and require the `admin` role (`403 Forbidden` for standard users).
 
 ---
 
@@ -26,7 +28,6 @@ State-changing requests (`POST`, `PUT`, `PATCH`, `DELETE`) under `/api/*` (exclu
 1. **`Sec-Fetch-Site` check:** Cross-site browser requests are rejected with `403 Forbidden`.
 2. **`Origin` check:** When present, `Origin` must match the current request origin or `MeetMesh:PublicBaseUrl`.
 3. **Custom header check:** Cookie-authenticated API mutations must include `X-Requested-With: XMLHttpRequest` (sent automatically by the React frontend's custom fetch mutator in `src/MeetMesh.Web/src/api/mutator.ts`).
-4. **Top-level form logout:** `POST /api/auth/logout` with form content validates an ASP.NET Core anti-forgery token fetched from `GET /api/auth/antiforgery` so Keycloak RP-initiated logout redirects cleanly.
 
 ---
 
@@ -36,7 +37,7 @@ ASP.NET Core fixed-window rate limiting returns `429 Too Many Requests` (`applic
 
 | Policy | Limit | Applied To |
 | --- | --- | --- |
-| `auth` | 30 req/min per IP | `GET /api/auth/login` |
+| `auth` | 30 req/min per IP | `POST /api/auth/login`, `/api/auth/tokens/validate`, `/api/auth/invite/accept`, `/api/auth/reset-password/complete`, `/api/auth/account/change-password` |
 | `webhook` | 120 req/min per IP | `POST /api/webhooks/google` |
 | `expensive` | 30 req/min per user | Manual poll retries, Google calendar refresh / watch renewal, `.ics` subscription create & sync, and test webhook sends |
 
@@ -56,4 +57,4 @@ ASP.NET Core fixed-window rate limiting returns `429 Too Many Requests` (`applic
 | --- | --- | --- | --- |
 | `POST` | `/api/webhooks/google` | Channel Token + Resource ID | Verifies `X-Goog-Channel-ID`, constant-time `X-Goog-Channel-Token`, `X-Goog-Resource-ID`, and channel expiry; enqueues affected active polls. |
 | `GET` | `/health` | Public | Liveness and PostgreSQL connectivity health check (`200 Healthy`). |
-| `GET` | `/hangfire` | `meet-mesh-admin` role | Embedded Hangfire queue dashboard (`401` anonymous, `403` non-admin, CSRF antiforgery enabled). |
+| `GET` | `/hangfire` | `admin` role | Embedded Hangfire queue dashboard (`401` anonymous, `403` non-admin, CSRF antiforgery enabled). |

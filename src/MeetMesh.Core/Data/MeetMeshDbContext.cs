@@ -36,6 +36,7 @@ public sealed class MeetMeshDbContext(DbContextOptions<MeetMeshDbContext> option
     public DbSet<SyncedPoll> SyncedPolls => Set<SyncedPoll>();
     public DbSet<PollSyncAttempt> PollSyncAttempts => Set<PollSyncAttempt>();
     public DbSet<SubscribedCalendar> SubscribedCalendars => Set<SubscribedCalendar>();
+    public DbSet<UserActionToken> UserActionTokens => Set<UserActionToken>();
     public DbSet<DataProtectionKey> DataProtectionKeys => Set<DataProtectionKey>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
@@ -49,13 +50,50 @@ public sealed class MeetMeshDbContext(DbContextOptions<MeetMeshDbContext> option
             e.ToTable("users");
             e.HasKey(x => x.Id);
             e.Property(x => x.Id).HasColumnName("id");
-            e.Property(x => x.KeycloakSubject).HasColumnName("keycloak_subject").HasMaxLength(200).IsRequired();
             e.Property(x => x.Email).HasColumnName("email").HasMaxLength(320).IsRequired();
             e.Property(x => x.DisplayName).HasColumnName("display_name").HasMaxLength(200).IsRequired();
+            e.Property(x => x.PasswordHash).HasColumnName("password_hash").HasMaxLength(512).IsRequired();
+            e.Property(x => x.IsAdmin).HasColumnName("is_admin").HasDefaultValue(false);
+            e.Property(x => x.IsActive).HasColumnName("is_active").HasDefaultValue(true);
+            e.Property(x => x.SecurityStamp).HasColumnName("security_stamp").HasMaxLength(64).IsRequired();
+            e.Property(x => x.FailedLoginCount).HasColumnName("failed_login_count").HasDefaultValue(0);
+            e.Property(x => x.LockoutEnd).HasColumnName("lockout_end");
+            e.Property(x => x.LastLoginAt).HasColumnName("last_login_at");
             e.Property(x => x.CreatedAt).HasColumnName("created_at");
 
-            e.HasIndex(x => x.KeycloakSubject).IsUnique();
             e.HasIndex(x => x.Email).IsUnique();
+        });
+
+        modelBuilder.Entity<UserActionToken>(e =>
+        {
+            e.ToTable("user_action_tokens");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id");
+            e.Property(x => x.TokenHash).HasColumnName("token_hash").HasMaxLength(64).IsRequired();
+            e.Property(x => x.Purpose).HasColumnName("purpose").HasConversion<string>().HasMaxLength(32);
+            e.Property(x => x.Email).HasColumnName("email").HasMaxLength(320).IsRequired();
+            e.Property(x => x.DisplayName).HasColumnName("display_name").HasMaxLength(200);
+            e.Property(x => x.IsAdmin).HasColumnName("is_admin").HasDefaultValue(false);
+            e.Property(x => x.TargetUserId).HasColumnName("target_user_id");
+            e.Property(x => x.CreatedByUserId).HasColumnName("created_by_user_id");
+            e.Property(x => x.CreatedAt).HasColumnName("created_at");
+            e.Property(x => x.ExpiresAt).HasColumnName("expires_at");
+            e.Property(x => x.ConsumedAt).HasColumnName("consumed_at");
+            e.Property(x => x.RevokedAt).HasColumnName("revoked_at");
+
+            e.HasIndex(x => x.TokenHash).IsUnique();
+            e.HasIndex(x => new { x.Purpose, x.Email });
+            e.HasIndex(x => x.TargetUserId);
+            e.HasIndex(x => x.ExpiresAt);
+
+            e.HasOne(x => x.TargetUser)
+                .WithMany(u => u.ActionTokens)
+                .HasForeignKey(x => x.TargetUserId)
+                .OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(x => x.CreatedByUser)
+                .WithMany()
+                .HasForeignKey(x => x.CreatedByUserId)
+                .OnDelete(DeleteBehavior.SetNull);
         });
 
         modelBuilder.Entity<UserConnection>(e =>

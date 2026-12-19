@@ -9,6 +9,7 @@ import { formatAppVersionDisplay } from '../utils/appVersion';
 interface MockWorkspaceData {
   polls?: SyncedPollDto[];
   pollGroups?: PollGroupDto[];
+  isAdmin?: boolean;
 }
 
 function mockWorkspaceFetch(data: MockWorkspaceData = {}) {
@@ -24,7 +25,7 @@ function mockWorkspaceFetch(data: MockWorkspaceData = {}) {
               id: 'user-1',
               email: 'ruben@example.com',
               displayName: 'Ruben',
-              isAdmin: true,
+              isAdmin: data.isAdmin ?? true,
             },
           }),
           { status: 200, headers: { 'Content-Type': 'application/json' } },
@@ -116,8 +117,8 @@ describe('App navigation and de-jargoned UI', () => {
     vi.restoreAllMocks();
   });
 
-  it('defaults to the Calendar tab, renders 3 unified tabs (no separate Groups tab), and omits Phase 3 / Hangfire jargon', async () => {
-    mockWorkspaceFetch();
+  it('defaults to the Calendar tab, shows Users tab for admins only, and omits Phase 3 / Hangfire jargon', async () => {
+    mockWorkspaceFetch({ isAdmin: true });
     const client = createQueryClient();
 
     render(
@@ -133,12 +134,31 @@ describe('App navigation and de-jargoned UI', () => {
     expect(screen.getByRole('tab', { name: 'Polls' })).toBeInTheDocument();
     expect(screen.queryByRole('tab', { name: 'Groups' })).not.toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'Settings' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Users' })).toBeInTheDocument();
 
     expect(screen.queryByText(/phase 3/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/booking links/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/hangfire/i)).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: /sync queue/i })).toBeInTheDocument();
     expect(screen.getByTestId('app-version')).toHaveTextContent(/MeetMesh /i);
+  });
+
+  it('hides the Users tab and Sync Queue link for non-admin members', async () => {
+    mockWorkspaceFetch({ isAdmin: false });
+    const client = createQueryClient();
+
+    render(
+      <QueryClientProvider client={client}>
+        <App />
+      </QueryClientProvider>,
+    );
+
+    await waitFor(() =>
+      expect(screen.getByRole('tab', { name: 'Calendar' })).toHaveAttribute('aria-selected', 'true'),
+    );
+
+    expect(screen.queryByRole('tab', { name: 'Users' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /sync queue/i })).not.toBeInTheDocument();
   });
 
   it('formats release and dev version labels cleanly', () => {

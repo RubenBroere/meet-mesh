@@ -12,19 +12,15 @@ public sealed class MeetMeshOptions
     public string? DataProtectionMasterKey { get; set; }
     public string[] TrustedProxies { get; set; } = [];
     public string[] TrustedNetworks { get; set; } = [];
-}
 
-public sealed class KeycloakOptions
-{
-    public const string SectionName = "Keycloak";
+    // Initial admin seeding (applied only when the users table is empty)
+    public string? BootstrapAdminEmail { get; set; }
+    public string? BootstrapAdminPassword { get; set; }
+    public string BootstrapAdminName { get; set; } = "Admin";
 
-    public string Authority { get; set; } = string.Empty;
-    public string? MetadataAddress { get; set; }
-    public string ClientId { get; set; } = "meet-mesh-api";
-    public string ClientSecret { get; set; } = string.Empty;
-    public string AdminRole { get; set; } = "meet-mesh-admin";
-    public bool RequireHttpsMetadata { get; set; } = true;
-    public bool AllowVerifiedEmailRelink { get; set; }
+    // One-time action token lifetimes
+    public int InviteTokenExpiryHours { get; set; } = 72;
+    public int PasswordResetTokenExpiryHours { get; set; } = 24;
 }
 
 public sealed class GoogleOAuthOptions

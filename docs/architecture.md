@@ -6,11 +6,10 @@ MeetMesh runs as a single deployable ASP.NET Core process (`MeetMesh.Api`) that 
 
 ```mermaid
 flowchart LR
-    KC["Keycloak (OIDC)\nRealm: meet-mesh"]
     SPA["MeetMesh.Web\n(React + Vite + Tailwind v4)"]
 
     subgraph Process["MeetMesh.Api (.NET 10 Container)"]
-        Auth["OIDC + Cookie Auth\n& Google OAuth Connect"]
+        Auth["Built-In Cookie Auth\n(PBKDF2 + Invites)\n& Google OAuth Connect"]
         API["Minimal APIs\n(/api/*)"]
         WH["Google Push Webhook\n(/api/webhooks/google)"]
         HF["Hangfire Server + Dashboard\n(/hangfire)"]
@@ -29,7 +28,7 @@ flowchart LR
     end
 
     SPA --> Auth
-    Auth <--> KC
+    Auth --> DB
     SPA --> API
     API --> DB
     API --> HF
@@ -50,7 +49,7 @@ flowchart LR
 | --- | --- |
 | Backend API & Worker | .NET 10 (`net10.0`), ASP.NET Core Minimal APIs, Hangfire (`Hangfire.PostgreSql`), dev-only `Microsoft.AspNetCore.OpenApi` + `Scalar.AspNetCore` |
 | Database & Time | PostgreSQL 17, EF Core 10 (`Npgsql`), `NodaTime`, `btree_gist` |
-| Identity & Security | Keycloak 26 (OIDC), ASP.NET Core Data Protection (PostgreSQL key ring) |
+| Identity & Security | Built-in invite-only email/password auth (PBKDF2-HMAC-SHA256, `SecurityStamp` cookie validation, hashed invite/reset tokens), ASP.NET Core Data Protection (PostgreSQL key ring) |
 | Calendar & Connectors | `Google.Apis.Calendar.v3`, `Ical.Net` (RFC 5545 `.ics` feeds), `HttpClient` (LettuceMeet GraphQL & Timeful REST), `Microsoft.Playwright` `1.65.2` (Datumprikker) |
 | Frontend | React 19, TypeScript, Vite 6, Tailwind CSS v4 (`@tailwindcss/vite`), TanStack Query v5 (`@tanstack/react-query`), Orval codegen, Lucide Icons |
 | Testing | xUnit, `Microsoft.AspNetCore.Mvc.Testing`, `Testcontainers.PostgreSql`, Vitest, React Testing Library, ESLint 9 |
@@ -65,7 +64,7 @@ flowchart LR
 | --- | --- |
 | `src/MeetMesh.Core` | EF Core `MeetMeshDbContext`, PostgreSQL migrations, `NodaTime` `AvailabilityEngine`, `ITokenProtector` & `MasterKeyXmlEncryptor`, `OutboundUrlValidator` & `OutboundHttpClientHandlerFactory`, `PollUrlParser`, `GoogleCalendarProvider`, `IcsCalendarParser`, `CalendarEventFilter`, `SubscribedCalendarService`, and `BusyIntervalService`. |
 | `src/MeetMesh.SyncWorker` | Hangfire configuration (`Hangfire.PostgreSql`), `PollSyncJob`, `WebhookRenewalJob`, `PeriodicPollSyncJob`, `SyncMaintenanceJob`, `HangfirePollSyncLockProvider`, `LettuceMeetConnector`, `DatumprikkerConnector`, `TimefulConnector`, `PlaywrightBrowserPool`, and SSRF-safe `FailureWebhookNotifier`. |
-| `src/MeetMesh.Api` | ASP.NET Core Minimal APIs, typed API DTOs, dev-only OpenAPI + Scalar docs (`/api-docs`), Keycloak OIDC + Cookie auth, CSRF & security-header middleware, rate limiting, Google Calendar OAuth callbacks, `/api/webhooks/google`, Hangfire dashboard (`/hangfire`), `/health`, and SPA static file hosting. |
+| `src/MeetMesh.Api` | ASP.NET Core Minimal APIs, typed API DTOs, dev-only OpenAPI + Scalar docs (`/api-docs`), built-in local cookie auth & admin user management, CSRF & security-header middleware, rate limiting, Google Calendar OAuth callbacks, `/api/webhooks/google`, Hangfire dashboard (`/hangfire`), `/health`, and SPA static file hosting. |
 | `src/MeetMesh.Web` | React 19 + TypeScript + Vite + Tailwind CSS v4 host dashboard powered by Orval-generated `@tanstack/react-query` v5 hooks (with ESLint 9 + Vitest + React Testing Library). |
 | `tests/MeetMesh.Core.Tests` | Unit tests for `AvailabilityEngine`, DST/overnight handling, `IcsCalendarParser`, `PollUrlParser`, `OutboundUrlValidator`, `MasterKeyXmlEncryptor`, and `SyncedPoll`. |
 | `tests/MeetMesh.SyncWorker.Tests` | Unit tests for `LettuceMeetConnector`, `TimefulConnector`, `DatumprikkerConnector`, `PlaywrightBrowserPool`, `FailureWebhookNotifier`, and cron scheduling. |
@@ -78,7 +77,8 @@ flowchart LR
 All domain tables use snake_case naming and `NodaTime` temporal mappings (`Instant` → `timestamptz`, `Interval` → `tstzrange`).
 
 ### Core Tables
-- **`users`**: Multi-user host identity keyed by `keycloak_subject` (`sub` claim) and `email`.
+- **`users`**: Multi-user host accounts keyed by unique `email`, storing PBKDF2-SHA256 `password_hash`, `is_admin`, `is_active`, `security_stamp`, lockout state (`failed_login_count`, `lockout_end`), and `last_login_at`.
+- **`user_action_tokens`**: Single-use expiring `Invite` and `PasswordReset` tokens stored exclusively as SHA-256 hashes (`token_hash`).
 - **`user_connections`**: One-to-one Google OAuth connection per user storing Data-Protection-encrypted `encrypted_refresh_token` and `encrypted_access_token`.
 - **`monitored_calendars`**: Per-calendar rows synced from Google's `CalendarList` (`google_calendar_id`, `summary`, `is_primary`, `is_enabled`, event regex/all-day filter columns) alongside per-calendar Google push notification watch metadata (`webhook_channel_id`, `webhook_resource_id`, `webhook_channel_token`, `webhook_expires_at`, indexed on `webhook_expires_at`).
 - **`poll_groups`**: Per-user poll groups (`name` with case-insensitive unique index on `(user_id, lower(name))`, `use_custom_working_hours`, `weekly_windows`, buffer/identity overrides, `use_custom_calendar_selection`, `calendar_rules` jsonb).

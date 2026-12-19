@@ -1,11 +1,8 @@
 using Hangfire.Dashboard;
-using MeetMesh.Core.Options;
-using Microsoft.Extensions.Options;
 
 namespace MeetMesh.Api.Auth;
 
-public sealed class HangfireAdminAuthorizationFilter(IOptions<KeycloakOptions> keycloakOptions)
-    : IDashboardAuthorizationFilter
+public sealed class HangfireAdminAuthorizationFilter : IDashboardAuthorizationFilter
 {
     public bool Authorize(DashboardContext context)
     {
@@ -16,6 +13,6 @@ public sealed class HangfireAdminAuthorizationFilter(IOptions<KeycloakOptions> k
             return false;
         }
 
-        return user.IsInRole(keycloakOptions.Value.AdminRole);
+        return user.IsInRole(LocalAuthExtensions.AdminRoleName);
     }
 }

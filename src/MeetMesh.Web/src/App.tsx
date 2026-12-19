@@ -6,16 +6,18 @@ import {
   Calendar,
   CalendarClock,
   Link2,
-  LogIn,
   LogOut,
   RefreshCw,
   Settings,
   Shield,
+  Users,
   X,
 } from 'lucide-react';
 import { setUnauthorizedHandler } from './api/mutator';
 import { invalidatePollsAndGroups, invalidateWorkspaceQueries } from './api/queryClient';
+import { AdminUsersPanel } from './components/AdminUsersPanel';
 import { FailureAlertsBanner } from './components/FailureAlertsBanner';
+import { LoginView } from './components/LoginView';
 import { PollsPanel } from './components/PollsPanel';
 import { CalendarSourcesDrawer } from './components/schedule/CalendarSourcesDrawer';
 import { CalendarWorkspace, type GroupLens } from './components/schedule/CalendarWorkspace';
@@ -26,11 +28,11 @@ import {
 } from './components/schedule/scheduleUtils';
 import { SettingsPanel } from './components/SettingsPanel';
 import {
-  getAntiforgeryToken,
-  getGetMeQueryKey,
-  useGetMe,
-  useLogout,
-} from './generated/endpoints/auth/auth';
+  parseHashToken,
+  TokenActionView,
+  type ParsedHashToken,
+} from './components/TokenActionView';
+import { getGetMeQueryKey, useGetMe, useLogout } from './generated/endpoints/auth/auth';
 import {
   getGetCalendarScheduleQueryKey,
   useGetCalendars,
@@ -38,10 +40,10 @@ import {
 import { useGetPollGroups } from './generated/endpoints/poll-groups/poll-groups';
 import { useGetPolls, useRetrySyncPoll } from './generated/endpoints/polls/polls';
 import { useGetSettings } from './generated/endpoints/settings/settings';
-import type { SyncedPollDto } from './types';
+import type { AuthStateDto, SyncedPollDto } from './types';
 import { getAppVersionDisplay } from './utils/appVersion';
 
-type Tab = 'calendar' | 'polls' | 'settings';
+type Tab = 'calendar' | 'polls' | 'settings' | 'users';
 
 const OAUTH_ERROR_MESSAGES: Record<string, string> = {
   not_configured: 'Google OAuth credentials are not configured on the server.',
@@ -60,6 +62,10 @@ export function App() {
   const appVersion = getAppVersionDisplay();
   const queryClient = useQueryClient();
   const [sessionExpiredNotice, setSessionExpiredNotice] = useState(false);
+  const [passwordResetSuccessNotice, setPasswordResetSuccessNotice] = useState(false);
+  const [hashToken, setHashToken] = useState<ParsedHashToken | null>(() =>
+    parseHashToken(window.location.hash),
+  );
   const [activeTab, setActiveTab] = useState<Tab>('calendar');
   const [sourcesDrawerOpen, setSourcesDrawerOpen] = useState(() => {
     const params = new URLSearchParams(window.location.search);
@@ -193,32 +199,41 @@ export function App() {
     }
   };
 
-  // Top-level POST form submission with antiforgery token so OIDC RP-initiated logout redirects cleanly
+  const clearHashFragment = () => {
+    setHashToken(null);
+    if (window.location.hash) {
+      window.history.replaceState(null, '', window.location.pathname + window.location.search);
+    }
+  };
+
+  useEffect(() => {
+    const onHashChange = () => {
+      setHashToken(parseHashToken(window.location.hash));
+    };
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, []);
+
+  const handleAuthenticated = (authState: AuthStateDto) => {
+    setSessionExpiredNotice(false);
+    setPasswordResetSuccessNotice(false);
+    queryClient.setQueryData(getGetMeQueryKey(), authState);
+    void invalidateWorkspaceQueries(queryClient);
+  };
+
   const handleLogout = async () => {
     if (signingOut) return;
     setSigningOut(true);
     try {
-      const { token, formFieldName } = await getAntiforgeryToken();
-      const form = document.createElement('form');
-      form.method = 'POST';
-      form.action = '/api/auth/logout';
-      form.style.display = 'none';
-
-      const input = document.createElement('input');
-      input.type = 'hidden';
-      input.name = formFieldName;
-      input.value = token;
-      form.appendChild(input);
-
-      document.body.appendChild(form);
-      form.submit();
+      await logoutMutation.mutateAsync();
     } catch {
-      try {
-        await logoutMutation.mutateAsync();
-      } catch {
-        // Ignore network errors during fallback logout
-      }
-      window.location.href = '/';
+      // Ignore network errors during logout and clear local session state
+    } finally {
+      setSigningOut(false);
+      setSessionExpiredNotice(false);
+      setActiveTab('calendar');
+      queryClient.clear();
+      queryClient.setQueryData(getGetMeQueryKey(), { authenticated: false });
     }
   };
 
@@ -240,6 +255,26 @@ export function App() {
     setEditPollIdOnOpen(pollId);
     setActiveTab('polls');
   };
+
+  if (hashToken) {
+    return (
+      <TokenActionView
+        key={`${hashToken.kind}:${hashToken.token}`}
+        hashToken={hashToken}
+        onInviteAccepted={(authState) => {
+          clearHashFragment();
+          handleAuthenticated(authState);
+        }}
+        onPasswordResetCompleted={() => {
+          clearHashFragment();
+          setPasswordResetSuccessNotice(true);
+          queryClient.clear();
+          queryClient.setQueryData(getGetMeQueryKey(), { authenticated: false });
+        }}
+        onCancel={clearHashFragment}
+      />
+    );
+  }
 
   if (meQuery.isError && !auth) {
     const errMsg =
@@ -275,48 +310,11 @@ export function App() {
 
   if (!auth.authenticated || !auth.user) {
     return (
-      <div className="flex min-h-screen flex-col items-center justify-center bg-gradient-to-b from-slate-950 via-slate-900 to-slate-950 p-6">
-        <div className="w-full max-w-sm rounded-2xl border border-slate-800 bg-slate-900/80 p-8 shadow-2xl">
-          <div className="mb-5 flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-600/20 text-indigo-400 ring-1 ring-indigo-500/40">
-              <CalendarClock className="h-5 w-5" aria-hidden="true" />
-            </div>
-            <div>
-              <h1 className="text-xl font-bold text-white">MeetMesh</h1>
-              <p className="text-xs text-slate-400">Calendar &amp; poll sync</p>
-            </div>
-          </div>
-
-          {sessionExpiredNotice && (
-            <div
-              role="alert"
-              className="mb-4 rounded-lg border border-amber-500/30 bg-amber-950/30 px-3.5 py-2 text-xs text-amber-200"
-            >
-              Session expired. Please sign in again.
-            </div>
-          )}
-
-          <p className="text-sm leading-relaxed text-slate-300">
-            Keep your scheduling polls synced with your calendars automatically.
-          </p>
-
-          <a
-            href="/api/auth/login"
-            className="mt-6 flex w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-indigo-500"
-          >
-            <LogIn className="h-4 w-4" aria-hidden="true" />
-            Sign in
-          </a>
-        </div>
-        <p
-          className="mt-5 text-xs text-slate-500"
-          title={appVersion.title}
-          data-testid="app-version"
-        >
-          MeetMesh {appVersion.label}
-          {appVersion.commit ? ` · ${appVersion.commit}` : ''}
-        </p>
-      </div>
+      <LoginView
+        sessionExpiredNotice={sessionExpiredNotice}
+        passwordResetSuccessNotice={passwordResetSuccessNotice}
+        onAuthenticated={handleAuthenticated}
+      />
     );
   }
 
@@ -342,6 +340,9 @@ export function App() {
       badge: failingPollsCount > 0 ? failingPollsCount : null,
     },
     { key: 'settings' as const, label: 'Settings', Icon: Settings, badge: null as number | null },
+    ...(auth.user.isAdmin
+      ? [{ key: 'users' as const, label: 'Users', Icon: Users, badge: null as number | null }]
+      : []),
   ];
 
   return (
@@ -576,11 +577,16 @@ export function App() {
 
           {activeTab === 'settings' && settings && (
             <SettingsPanel
+              user={auth.user}
               settings={settings}
               calendars={calendars}
               oauthError={oauthError}
               onDismissOAuthError={() => setOauthError(null)}
             />
+          )}
+
+          {activeTab === 'users' && auth.user.isAdmin && (
+            <AdminUsersPanel currentUserId={auth.user.id} />
           )}
         </div>
       </main>

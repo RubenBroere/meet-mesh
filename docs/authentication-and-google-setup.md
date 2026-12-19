@@ -1,47 +1,45 @@
-# Authentication (Keycloak) & Google Calendar Setup
+# Authentication & Google Calendar Setup
 
-MeetMesh cleanly decouples **application login** (handled by **Keycloak** via OpenID Connect) from **Google Calendar access** (connected per user inside MeetMesh via Google OAuth 2.0).
+MeetMesh cleanly decouples **application login** (handled directly by MeetMesh's built-in invite-only email/password authentication) from **Google Calendar access** (connected per user inside MeetMesh via Google OAuth 2.0).
 
 ---
 
-## 1. Keycloak OIDC Authentication
+## 1. Built-In Invite-Only Authentication
 
-### Local Development (Pre-Seeded)
-Both `.devcontainer/docker-compose.yml` and the root `docker-compose.yml` boot Keycloak 26 with `keycloak/meet-mesh-realm.json` automatically imported:
+MeetMesh stores user accounts directly in PostgreSQL (`users`) with no external identity server required:
 
-- **Realm:** `meet-mesh`
-- **Client ID:** `meet-mesh-api` (confidential client, secret: `meet-mesh-dev-secret`)
-- **Admin Role:** `meet-mesh-admin` (grants access to `/hangfire`)
-- **Dev Users:**
-  - `alice` / `alice` (`alice@meet-mesh.local`, roles: `meet-mesh-admin`, `meet-mesh-user`)
-  - `bob` / `bob` (`bob@meet-mesh.local`, role: `meet-mesh-user`)
+- **Password Hashing:** `PBKDF2-HMAC-SHA256` (210,000 iterations, random 16-byte salt, constant-time verification including dummy verification for unknown emails).
+- **Password Policy:** 12–128 characters.
+- **Brute-Force Defense:** Per-IP rate limiting (`30 req/min` on auth endpoints) plus per-account lockout (`5` consecutive failed sign-in attempts lock the account for `15` minutes).
+- **Immediate Session Revocation:** Every `meet-mesh.session` `HttpOnly` cookie carries a `SecurityStamp` checked against PostgreSQL on every request. Changing your password, completing a password reset, changing an account's admin role, or disabling/deleting a user revokes active sessions immediately.
 
-### Production Keycloak Configuration
-To connect MeetMesh to your own Keycloak server:
+### Local Development (Auto-Seeded)
+In `ASPNETCORE_ENVIRONMENT=Development`, when the `users` table is empty (and no `MeetMesh__BootstrapAdmin*` override is set), startup automatically seeds two local dev accounts:
 
-1. Create or choose a realm (e.g., `meet-mesh`).
-2. Create a **confidential** OpenID Connect client (e.g., `meet-mesh-api`):
-   - **Client authentication:** On
-   - **Standard flow:** On (PKCE S256 is used automatically by ASP.NET Core)
-   - **Valid redirect URIs:** `https://<your-domain>/signin-oidc`
-   - **Valid post logout redirect URIs:** `https://<your-domain>/*`
-   - **Web origins:** `https://<your-domain>`
-3. Create a realm role named `meet-mesh-admin` (or customize `Keycloak__AdminRole`) and assign it to users who should access `/hangfire`.
-4. Ensure realm roles are included in tokens (either via a Realm Role protocol mapper emitting the `roles` claim, or Keycloak's default `realm_access.roles` claim — MeetMesh reads both).
-5. Set environment variables on MeetMesh:
+- **Admin:** `alice@meet-mesh.local` / `alice-dev-password` (has access to the **Users** tab and `/hangfire`)
+- **Member:** `bob@meet-mesh.local` / `bob-dev-password` (standard isolated workspace, `/hangfire` returns `403 Forbidden`)
+
+### Production Initial Admin Bootstrap
+On a fresh production database, set these environment variables in `/opt/meet-mesh/.env` before starting MeetMesh:
 
 ```env
-Keycloak__Authority=https://auth.example.com/realms/meet-mesh
-Keycloak__ClientId=meet-mesh-api
-Keycloak__ClientSecret=<your-client-secret>
-Keycloak__AdminRole=meet-mesh-admin
-Keycloak__RequireHttpsMetadata=true
-Keycloak__AllowVerifiedEmailRelink=false
+MeetMesh__BootstrapAdminEmail=you@example.com
+MeetMesh__BootstrapAdminPassword=<strong-12+-char-password>
+MeetMesh__BootstrapAdminName=Your Name
 ```
 
-> **Account Relinking Security:** By default (`Keycloak__AllowVerifiedEmailRelink=false`), MeetMesh refuses to silently re-link an existing user's email to a different Keycloak `sub` claim. Only enable `Keycloak__AllowVerifiedEmailRelink=true` temporarily if migrating users to a new Keycloak realm where `email_verified` is strictly trusted.
+- Bootstrapping runs **only when the `users` table has 0 rows** (guarded by a PostgreSQL advisory lock).
+- Once the initial admin account is created, these variables are ignored and you may safely remove `MeetMesh__BootstrapAdminPassword` from `.env`.
+- There is no public self-registration or unauthenticated setup screen.
 
-> **Docker / Internal Network Note:** If MeetMesh reaches Keycloak over an internal Docker URL while users log in via a public URL, set `Keycloak__MetadataAddress` to the internal `.well-known/openid-configuration` URL and enable `KC_HOSTNAME_BACKCHANNEL_DYNAMIC=true` on Keycloak 26+.
+### Inviting Users & Resetting Passwords (No SMTP Required)
+Admins manage accounts from the **Users** tab (visible only to admins):
+
+1. **Invite User:** Enter the invitee's email (and optional suggested name / admin role) to generate a single-use invite link (`https://<your-domain>/#invite=<token>`, valid 72 hours by default). Copy and send the link directly via chat or email.
+2. **Reset Password:** Click **Reset Password** on any active user to generate a single-use reset link (`https://<your-domain>/#reset=<token>`, valid 24 hours by default).
+3. **Token Security:** Only the SHA-256 hash of each token is stored in `user_action_tokens`, raw links are displayed once at creation, and using URL `#` hash fragments + `POST` body validation ensures raw tokens never appear in server or reverse-proxy access logs.
+4. **Self-Service Account Settings:** Every signed-in user can update their display name and change their own password under **Settings → Account** (changing your password keeps your current browser signed in while immediately revoking all other active sessions).
+5. **Admin Guardrails:** Admins cannot disable, demote, or delete themselves, and MeetMesh prevents removing the last active admin.
 
 ---
 

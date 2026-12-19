@@ -24,7 +24,7 @@ internal static class EndpointHelpers
         return new Uri($"{baseUrl}/api/webhooks/google");
     }
 
-    private static string ResolveBaseUrl(HttpContext httpContext, MeetMeshOptions options) =>
+    public static string ResolveBaseUrl(HttpContext httpContext, MeetMeshOptions options) =>
         !string.IsNullOrWhiteSpace(options.PublicBaseUrl)
             ? options.PublicBaseUrl.TrimEnd('/')
             : $"{httpContext.Request.Scheme}://{httpContext.Request.Host}";

@@ -50,52 +50,11 @@ public sealed class MultiUserAndDatabaseIntegrationTests(MeetMeshWebApplicationF
         var checks = root.GetProperty("checks");
         Assert.Equal("Healthy", checks.GetProperty("postgresql").GetProperty("status").GetString());
         Assert.Equal("Healthy", checks.GetProperty("hangfire").GetProperty("status").GetString());
-        Assert.Equal("Healthy", checks.GetProperty("keycloak").GetProperty("status").GetString());
+        Assert.False(checks.TryGetProperty("keycloak", out _));
     }
 
     [Fact]
-    public async Task HealthEndpoint_ReturnsDegradedWithBuildMetadata_WhenKeycloakDiscoveryIsUnreachable()
-    {
-        try
-        {
-            using var degradedFactory = factory.WithWebHostBuilder(builder =>
-            {
-                builder.ConfigureServices(services =>
-                {
-                    services.AddHttpClient(KeycloakHealthCheck.HttpClientName)
-                        .ConfigurePrimaryHttpMessageHandler(() => new StubHttpMessageHandler(
-                            _ => throw new HttpRequestException("Simulated refusal from internal host 10.0.0.99")));
-                });
-            });
-
-            using var client = degradedFactory.CreateClient();
-            var response = await client.GetAsync("/health");
-
-            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-            var body = await response.Content.ReadAsStringAsync();
-            Assert.DoesNotContain("10.0.0.99", body, StringComparison.Ordinal);
-
-            using var doc = JsonDocument.Parse(body);
-            var root = doc.RootElement;
-
-            Assert.Equal("Degraded", root.GetProperty("status").GetString());
-            Assert.False(string.IsNullOrWhiteSpace(root.GetProperty("version").GetString()));
-            Assert.False(string.IsNullOrWhiteSpace(root.GetProperty("commit").GetString()));
-
-            var checks = root.GetProperty("checks");
-            Assert.Equal("Healthy", checks.GetProperty("postgresql").GetProperty("status").GetString());
-            Assert.Equal("Healthy", checks.GetProperty("hangfire").GetProperty("status").GetString());
-            Assert.Equal("Degraded", checks.GetProperty("keycloak").GetProperty("status").GetString());
-            Assert.Equal("OIDC discovery unreachable", checks.GetProperty("keycloak").GetProperty("description").GetString());
-        }
-        finally
-        {
-            LogProvider.SetCurrentLogProvider(null);
-        }
-    }
-
-    [Fact]
-    public async Task HangfireDashboard_AllowsKeycloakAdmin_DeniesRegularHostAndAnonymous()
+    public async Task HangfireDashboard_AllowsAdmin_DeniesRegularHostAndAnonymous()
     {
         using var anonClient = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
         using var bobClient = factory.CreateAuthenticatedClient("bob");
@@ -120,16 +79,18 @@ public sealed class MultiUserAndDatabaseIntegrationTests(MeetMeshWebApplicationF
 
         var hostA = new User
         {
-            KeycloakSubject = $"excl-host-a-{Guid.NewGuid():N}",
             Email = $"hosta-{Guid.NewGuid():N}@meet-mesh.local",
             DisplayName = "Host A",
+            PasswordHash = "test-hash",
+            SecurityStamp = "test-stamp-a",
             CreatedAt = now
         };
         var hostB = new User
         {
-            KeycloakSubject = $"excl-host-b-{Guid.NewGuid():N}",
             Email = $"hostb-{Guid.NewGuid():N}@meet-mesh.local",
             DisplayName = "Host B",
+            PasswordHash = "test-hash",
+            SecurityStamp = "test-stamp-b",
             CreatedAt = now
         };
         db.Users.AddRange(hostA, hostB);
@@ -326,7 +287,7 @@ public sealed class MultiUserAndDatabaseIntegrationTests(MeetMeshWebApplicationF
         {
             var db = scope.ServiceProvider.GetRequiredService<MeetMeshDbContext>();
             var protector = scope.ServiceProvider.GetRequiredService<ITokenProtector>();
-            var aliceUser = await db.Users.FirstAsync(u => u.KeycloakSubject == "kc-sub-alice");
+            var aliceUser = await db.Users.FirstAsync(u => u.Email == "alice@meet-mesh.local");
             var now = SystemClock.Instance.GetCurrentInstant();
 
             var conn = new UserConnection
@@ -378,89 +339,6 @@ public sealed class MultiUserAndDatabaseIntegrationTests(MeetMeshWebApplicationF
         Assert.Equal(HttpStatusCode.OK, existsResp.StatusCode);
         var existsBody = await existsResp.Content.ReadFromJsonAsync<JsonElement>(JsonOpts);
         Assert.True(existsBody.GetProperty("enqueued").GetInt32() >= 2);
-    }
-
-    [Fact]
-    public async Task UpsertUserAsync_RelinksVerifiedEmailOnSubjectChange_AndRejectsUnverifiedRelink()
-    {
-        var token = Guid.NewGuid().ToString("N");
-        var email = $"relink-{token}@meet-mesh.local";
-        var originalSub = $"kc-sub-old-{token}";
-        var newSub = $"kc-sub-new-{token}";
-        var unverifiedSub = $"kc-sub-unverified-{token}";
-
-        Guid originalUserId;
-        using (var scope = factory.Services.CreateScope())
-        {
-            var db = scope.ServiceProvider.GetRequiredService<MeetMeshDbContext>();
-            var clock = scope.ServiceProvider.GetRequiredService<IClock>();
-
-            var created = await KeycloakAuthExtensions.UpsertUserAsync(
-                db, clock, originalSub, email, "Original Name", emailVerified: true);
-            originalUserId = created.Id;
-        }
-
-        // When allowVerifiedEmailRelink is false (Production default), even a verified email with a new subject is rejected
-        using (var scope = factory.Services.CreateScope())
-        {
-            var db = scope.ServiceProvider.GetRequiredService<MeetMeshDbContext>();
-            var clock = scope.ServiceProvider.GetRequiredService<IClock>();
-
-            await Assert.ThrowsAsync<InvalidOperationException>(() =>
-                KeycloakAuthExtensions.UpsertUserAsync(
-                    db, clock, newSub, email.ToUpperInvariant(), "Blocked Relink", emailVerified: true, allowVerifiedEmailRelink: false));
-        }
-
-        // Simulate Keycloak restart/recreation with allowVerifiedEmailRelink enabled
-        using (var scope = factory.Services.CreateScope())
-        {
-            var db = scope.ServiceProvider.GetRequiredService<MeetMeshDbContext>();
-            var clock = scope.ServiceProvider.GetRequiredService<IClock>();
-
-            var relinked = await KeycloakAuthExtensions.UpsertUserAsync(
-                db, clock, newSub, email.ToUpperInvariant(), "Updated Name", emailVerified: true, allowVerifiedEmailRelink: true);
-
-            Assert.Equal(originalUserId, relinked.Id);
-            Assert.Equal(newSub, relinked.KeycloakSubject);
-            Assert.Equal(email, relinked.Email);
-            Assert.Equal("Updated Name", relinked.DisplayName);
-            Assert.NotNull(relinked.Settings);
-        }
-
-        // Unverified email with a different subject must NOT take over the existing account even if relinking is enabled
-        using (var scope = factory.Services.CreateScope())
-        {
-            var db = scope.ServiceProvider.GetRequiredService<MeetMeshDbContext>();
-            var clock = scope.ServiceProvider.GetRequiredService<IClock>();
-
-            await Assert.ThrowsAsync<InvalidOperationException>(() =>
-                KeycloakAuthExtensions.UpsertUserAsync(
-                    db, clock, unverifiedSub, email, "Attacker", emailVerified: false, allowVerifiedEmailRelink: true));
-
-            var persisted = await db.Users.SingleAsync(u => u.Id == originalUserId);
-            Assert.Equal(newSub, persisted.KeycloakSubject);
-        }
-    }
-
-    [Fact]
-    public async Task UpsertUserAsync_HandlesConcurrentFirstLogin_WithoutUniqueConstraintError()
-    {
-        var token = Guid.NewGuid().ToString("N");
-        var sub = $"kc-sub-race-{token}";
-        var email = $"race-{token}@meet-mesh.local";
-
-        async Task<Guid> RunUpsertAsync()
-        {
-            using var scope = factory.Services.CreateScope();
-            var db = scope.ServiceProvider.GetRequiredService<MeetMeshDbContext>();
-            var clock = scope.ServiceProvider.GetRequiredService<IClock>();
-            var user = await KeycloakAuthExtensions.UpsertUserAsync(
-                db, clock, sub, email, "Race User", emailVerified: true);
-            return user.Id;
-        }
-
-        var results = await Task.WhenAll(RunUpsertAsync(), RunUpsertAsync());
-        Assert.Equal(results[0], results[1]);
     }
 
     [Fact]
@@ -792,7 +670,7 @@ public sealed class MultiUserAndDatabaseIntegrationTests(MeetMeshWebApplicationF
         using (var scope = factory.Services.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<MeetMeshDbContext>();
-            var user = await db.Users.SingleAsync(u => u.KeycloakSubject == $"kc-sub-{userKey}");
+            var user = await db.Users.SingleAsync(u => u.Email == $"{userKey}@meet-mesh.local");
             var now = SystemClock.Instance.GetCurrentInstant();
 
             var conn = new UserConnection

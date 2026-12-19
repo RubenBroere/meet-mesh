@@ -5,7 +5,6 @@
 **/node_modules
 **/dist
 **/TestResults
-.devcontainer
 .env
 **/.env.*
 **/appsettings.Local.json
@@ -13,5 +12,4 @@
 **/appsettings.Development.json
 docs
 tests
-keycloak
 src/MeetMesh.Api/wwwroot

@@ -22,7 +22,6 @@ public static class ServiceCollectionExtensions
         bool persistDataProtectionKeysToDb = true)
     {
         services.Configure<MeetMeshOptions>(configuration.GetSection(MeetMeshOptions.SectionName));
-        services.Configure<KeycloakOptions>(configuration.GetSection(KeycloakOptions.SectionName));
         services.Configure<GoogleOAuthOptions>(configuration.GetSection(GoogleOAuthOptions.SectionName));
 
         var connectionString = configuration.GetConnectionString("DefaultConnection");
@@ -60,6 +59,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IClock>(SystemClock.Instance);
         services.AddSingleton<IAvailabilityEngine, AvailabilityEngine>();
         services.AddSingleton<ITokenProtector, DataProtectionTokenProtector>();
+        services.AddSingleton<IPasswordHashingService, PasswordHashingService>();
 
         services.AddHttpClient(GoogleApiHttpClientName, client =>
         {
