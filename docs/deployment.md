@@ -30,8 +30,12 @@ docker build \
 
 The container listens on port **`8080`** (`ASPNETCORE_URLS=http://+:8080`) and includes a built-in Docker `HEALTHCHECK` polling `GET http://localhost:8080/health`.
 
-### Health & Version Endpoint (`GET /health`)
-`GET /health` returns a `Cache-Control: no-store` JSON payload containing build metadata (`version`, `commit`, `buildDate`) alongside integration checks (`postgresql` and `hangfire`):
+### Health & Version Endpoints (`GET /health`, `/health/live`, `/health/ready`)
+All health endpoints are anonymous and return a `Cache-Control: no-store` JSON payload containing build metadata (`version`, `commit`, `buildDate`) alongside their filtered check entries:
+
+- **`GET /health/live`** — Fast process liveness probe (`self` check only; does not touch PostgreSQL or Playwright).
+- **`GET /health/ready`** — Readiness probe covering runtime dependencies (`postgresql`, `hangfire` storage + active worker server count, and non-launching `playwright` browser pool / Chromium availability).
+- **`GET /health`** — Unified summary running all checks (polled by Docker `HEALTHCHECK`, `deploy/deploy.sh`, and any external uptime monitor):
 
 ```json
 {
@@ -42,14 +46,16 @@ The container listens on port **`8080`** (`ASPNETCORE_URLS=http://+:8080`) and i
   "timestamp": "2026-12-15T15:30:00Z",
   "totalDurationMs": 5.2,
   "checks": {
+    "self": { "status": "Healthy", "durationMs": 0.1 },
     "postgresql": { "status": "Healthy", "durationMs": 2.9 },
-    "hangfire": { "status": "Healthy", "durationMs": 2.1 }
+    "hangfire": { "status": "Healthy", "durationMs": 2.1, "description": "Storage reachable (1 active worker server(s))" },
+    "playwright": { "status": "Healthy", "durationMs": 0.1, "description": "Chromium ready (lazy-loaded, 0/2 active)" }
   }
 }
 ```
 
-- Returns HTTP **`200`** for `Healthy` or `Degraded`.
-- Returns HTTP **`503`** for `Unhealthy` (PostgreSQL or Hangfire storage unavailable).
+- Returns HTTP **`200`** for `Healthy` or `Degraded` (e.g., Hangfire storage reachable with 0 active worker servers after startup grace period, or missing Chromium binary when worker is enabled).
+- Returns HTTP **`503`** for `Unhealthy` (PostgreSQL unreachable, Hangfire storage unreachable, or browser pool disposed).
 
 ---
 
@@ -102,7 +108,7 @@ MeetMesh enables ASP.NET Core `ForwardedHeaders` (`X-Forwarded-For`, `X-Forwarde
 #### Cloudflare Tunnel (`cloudflared`) Notes
 - `docker-compose.prod.yml` binds MeetMesh to `127.0.0.1:8080:8080`. Running your `cloudflared` container with `network_mode: host` lets you point your Cloudflare Tunnel Public Hostname directly to **`http://127.0.0.1:8080`** with no changes to `docker-compose.prod.yml` — even when `cloudflared` runs under a separate Linux user from `deploy` (as long as both users share the standard rootful Docker Engine).
 - Because loopback and RFC 1918 ranges are trusted by default, no extra `MeetMesh__TrustedProxies` configuration is required for `cloudflared`.
-- If you protect the MeetMesh hostname with a **Cloudflare Access** login policy and use Google Calendar push notifications, add a **Bypass** policy for `/api/webhooks/google` so Google's webhook deliveries are not blocked.
+- If you protect the MeetMesh hostname with a **Cloudflare Access** login policy and use Google Calendar push notifications, add a **Bypass** policy for `/api/webhooks/google` so Google's webhook deliveries are not blocked. If you also point an external uptime monitor at `/health` or `/health/live`, add a **Bypass** (or Service Auth) policy for those paths as well.
 - See [Release, Version Control & CI/CD Runbook](release-and-cicd.md#15-optional-zero-open-port-ssh-via-cloudflare-tunnel--access) for tunneling GitHub Actions SSH deployments over Cloudflare Access Service Tokens.
 
 ### Shared Memory & RAM for Playwright Chromium

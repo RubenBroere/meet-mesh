@@ -7,8 +7,17 @@ using Microsoft.Playwright;
 
 namespace MeetMesh.SyncWorker.Connectors;
 
+public sealed record PlaywrightPoolHealthSnapshot(
+    bool IsDisposed,
+    bool IsBrowserConnected,
+    int ActiveContexts,
+    int MaxConcurrentContexts,
+    bool IsChromiumInstalled);
+
 public interface IPlaywrightBrowserPool : IAsyncDisposable
 {
+    PlaywrightPoolHealthSnapshot GetHealthSnapshot();
+
     Task<TResult> ExecuteInIsolatedContextAsync<TResult>(
         Func<IBrowserContext, Task<TResult>> action,
         CancellationToken ct = default);
@@ -28,6 +37,7 @@ public sealed class PlaywrightBrowserPool : IPlaywrightBrowserPool
     private int _contextsSinceLaunch;
     private int _activeContexts;
     private int _disposed;
+    private int _chromiumInstalled;
 
     public PlaywrightBrowserPool(
         IOptions<MeetMeshOptions> options,
@@ -36,6 +46,99 @@ public sealed class PlaywrightBrowserPool : IPlaywrightBrowserPool
         _logger = logger;
         _maxConcurrent = Math.Clamp(options.Value.MaxConcurrentBrowserJobs, 1, 8);
         _concurrencyGate = new SemaphoreSlim(_maxConcurrent, _maxConcurrent);
+    }
+
+    public PlaywrightPoolHealthSnapshot GetHealthSnapshot()
+    {
+        var isDisposed = Volatile.Read(ref _disposed) != 0;
+        var isConnected = !isDisposed && Volatile.Read(ref _browser) is { IsConnected: true };
+        var active = Volatile.Read(ref _activeContexts);
+
+        var isInstalled = isConnected || Volatile.Read(ref _chromiumInstalled) == 1;
+        if (!isInstalled && !isDisposed && IsChromiumExecutablePresent())
+        {
+            Interlocked.Exchange(ref _chromiumInstalled, 1);
+            isInstalled = true;
+        }
+
+        return new PlaywrightPoolHealthSnapshot(
+            IsDisposed: isDisposed,
+            IsBrowserConnected: isConnected,
+            ActiveContexts: active,
+            MaxConcurrentContexts: _maxConcurrent,
+            IsChromiumInstalled: isInstalled);
+    }
+
+    private static bool IsChromiumExecutablePresent()
+    {
+        var configuredPath = Environment.GetEnvironmentVariable("PLAYWRIGHT_BROWSERS_PATH");
+        if (!string.IsNullOrWhiteSpace(configuredPath) && !string.Equals(configuredPath, "0", StringComparison.Ordinal))
+        {
+            return HasChromiumInstallationInDirectory(configuredPath);
+        }
+
+        foreach (var candidate in GetDefaultBrowserCacheDirectories())
+        {
+            if (HasChromiumInstallationInDirectory(candidate))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    internal static bool HasChromiumInstallationInDirectory(string? directory)
+    {
+        if (string.IsNullOrWhiteSpace(directory) || !Directory.Exists(directory))
+        {
+            return false;
+        }
+
+        try
+        {
+            return Directory.EnumerateDirectories(directory, "chromium-*").Any()
+                || Directory.EnumerateDirectories(directory, "chromium_headless_shell-*").Any();
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
+
+    private static IEnumerable<string> GetDefaultBrowserCacheDirectories()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            var localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            if (!string.IsNullOrWhiteSpace(localAppData))
+            {
+                yield return Path.Combine(localAppData, "ms-playwright");
+            }
+            yield break;
+        }
+
+        if (OperatingSystem.IsMacOS())
+        {
+            var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            if (!string.IsNullOrWhiteSpace(home))
+            {
+                yield return Path.Combine(home, "Library", "Caches", "ms-playwright");
+            }
+            yield break;
+        }
+
+        var xdgCache = Environment.GetEnvironmentVariable("XDG_CACHE_HOME");
+        if (!string.IsNullOrWhiteSpace(xdgCache))
+        {
+            yield return Path.Combine(xdgCache, "ms-playwright");
+        }
+
+        var userHome = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        if (!string.IsNullOrWhiteSpace(userHome))
+        {
+            yield return Path.Combine(userHome, ".cache", "ms-playwright");
+        }
     }
 
     public async Task<TResult> ExecuteInIsolatedContextAsync<TResult>(

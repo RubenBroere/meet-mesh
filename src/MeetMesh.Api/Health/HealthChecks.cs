@@ -2,6 +2,7 @@ using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Hangfire;
+using MeetMesh.SyncWorker.Connectors;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 
 namespace MeetMesh.Api.Health;
@@ -43,10 +44,19 @@ public sealed record AppBuildInfo(
     }
 }
 
+public sealed class HealthStartupTimestamp(TimeProvider timeProvider)
+{
+    public DateTimeOffset StartedAt { get; } = timeProvider.GetUtcNow();
+}
+
 public sealed class HangfireHealthCheck(
     JobStorage jobStorage,
-    IConfiguration configuration) : IHealthCheck
+    IConfiguration configuration,
+    TimeProvider timeProvider,
+    HealthStartupTimestamp startupTimestamp) : IHealthCheck
 {
+    internal static readonly TimeSpan StartupGracePeriod = TimeSpan.FromSeconds(30);
+
     public Task<HealthCheckResult> CheckHealthAsync(
         HealthCheckContext context,
         CancellationToken cancellationToken = default)
@@ -57,14 +67,68 @@ public sealed class HangfireHealthCheck(
             _ = monitoring.GetStatistics();
 
             var workerEnabled = configuration.GetValue<bool?>("MeetMesh:EnableHangfireServer") ?? true;
-            return Task.FromResult(workerEnabled
-                ? HealthCheckResult.Healthy()
-                : HealthCheckResult.Healthy("Storage reachable (worker disabled)"));
+            if (!workerEnabled)
+            {
+                return Task.FromResult(HealthCheckResult.Healthy("Storage reachable (worker disabled)"));
+            }
+
+            var servers = monitoring.Servers();
+            if (servers.Count > 0)
+            {
+                return Task.FromResult(HealthCheckResult.Healthy(
+                    $"Storage reachable ({servers.Count} active worker server(s))"));
+            }
+
+            if (timeProvider.GetUtcNow() - startupTimestamp.StartedAt < StartupGracePeriod)
+            {
+                return Task.FromResult(HealthCheckResult.Healthy("Storage reachable (worker starting)"));
+            }
+
+            return Task.FromResult(HealthCheckResult.Degraded(
+                "Hangfire storage reachable, no active worker servers"));
         }
         catch (Exception)
         {
             return Task.FromResult(HealthCheckResult.Unhealthy("Hangfire storage unreachable"));
         }
+    }
+}
+
+public sealed class PlaywrightHealthCheck(
+    IPlaywrightBrowserPool browserPool,
+    IConfiguration configuration) : IHealthCheck
+{
+    public Task<HealthCheckResult> CheckHealthAsync(
+        HealthCheckContext context,
+        CancellationToken cancellationToken = default)
+    {
+        var snapshot = browserPool.GetHealthSnapshot();
+
+        if (snapshot.IsDisposed)
+        {
+            return Task.FromResult(HealthCheckResult.Unhealthy("Browser pool disposed"));
+        }
+
+        if (snapshot.IsBrowserConnected)
+        {
+            return Task.FromResult(HealthCheckResult.Healthy(
+                $"Chromium connected ({snapshot.ActiveContexts}/{snapshot.MaxConcurrentContexts} active)"));
+        }
+
+        var workerEnabled = configuration.GetValue<bool?>("MeetMesh:EnableHangfireServer") ?? true;
+        if (!workerEnabled)
+        {
+            return Task.FromResult(HealthCheckResult.Healthy("Browser pool standby (worker disabled)"));
+        }
+
+        if (snapshot.IsChromiumInstalled)
+        {
+            return Task.FromResult(HealthCheckResult.Healthy(
+                $"Chromium ready (lazy-loaded, {snapshot.ActiveContexts}/{snapshot.MaxConcurrentContexts} active)"));
+        }
+
+        return Task.FromResult(HealthCheckResult.Degraded(
+            "Chromium executable not found; browser-based poll connectors unavailable"));
     }
 }
 

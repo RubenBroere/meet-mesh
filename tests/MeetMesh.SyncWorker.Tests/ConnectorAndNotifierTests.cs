@@ -107,6 +107,26 @@ public sealed class ConnectorAndNotifierTests
     }
 
     [Fact]
+    public void PlaywrightBrowserPool_HasChromiumInstallationInDirectory_DetectsChromiumSubfolders()
+    {
+        var tempRoot = Path.Combine(Path.GetTempPath(), $"meet-mesh-pw-test-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempRoot);
+        try
+        {
+            Assert.False(PlaywrightBrowserPool.HasChromiumInstallationInDirectory(null));
+            Assert.False(PlaywrightBrowserPool.HasChromiumInstallationInDirectory(Path.Combine(tempRoot, "missing")));
+            Assert.False(PlaywrightBrowserPool.HasChromiumInstallationInDirectory(tempRoot));
+
+            Directory.CreateDirectory(Path.Combine(tempRoot, "chromium-1234"));
+            Assert.True(PlaywrightBrowserPool.HasChromiumInstallationInDirectory(tempRoot));
+        }
+        finally
+        {
+            Directory.Delete(tempRoot, recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task LettuceMeetConnector_QueriesGraphQlEvaluatesBusyAndSubmitsAvailability()
     {
         var fixedClock = new FakeClock(Instant.FromUtc(2026, 12, 10, 8, 0));

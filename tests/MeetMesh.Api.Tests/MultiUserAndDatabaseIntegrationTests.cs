@@ -47,8 +47,48 @@ public sealed class MultiUserAndDatabaseIntegrationTests(MeetMeshWebApplicationF
         Assert.True(root.GetProperty("totalDurationMs").GetDouble() >= 0);
 
         var checks = root.GetProperty("checks");
+        Assert.Equal("Healthy", checks.GetProperty("self").GetProperty("status").GetString());
         Assert.Equal("Healthy", checks.GetProperty("postgresql").GetProperty("status").GetString());
         Assert.Equal("Healthy", checks.GetProperty("hangfire").GetProperty("status").GetString());
+        Assert.Equal("Healthy", checks.GetProperty("playwright").GetProperty("status").GetString());
+    }
+
+    [Fact]
+    public async Task HealthLiveAndReadyEndpoints_FilterChecksByTag()
+    {
+        using var client = factory.CreateClient();
+
+        var liveResponse = await client.GetAsync("/health/live");
+        Assert.Equal(HttpStatusCode.OK, liveResponse.StatusCode);
+        Assert.Equal("application/json", liveResponse.Content.Headers.ContentType?.MediaType);
+        Assert.True(liveResponse.Headers.CacheControl?.NoStore);
+
+        using (var liveDoc = JsonDocument.Parse(await liveResponse.Content.ReadAsStringAsync()))
+        {
+            var root = liveDoc.RootElement;
+            Assert.Equal("Healthy", root.GetProperty("status").GetString());
+            var checks = root.GetProperty("checks");
+            Assert.Equal("Healthy", checks.GetProperty("self").GetProperty("status").GetString());
+            Assert.False(checks.TryGetProperty("postgresql", out _));
+            Assert.False(checks.TryGetProperty("hangfire", out _));
+            Assert.False(checks.TryGetProperty("playwright", out _));
+        }
+
+        var readyResponse = await client.GetAsync("/health/ready");
+        Assert.Equal(HttpStatusCode.OK, readyResponse.StatusCode);
+        Assert.Equal("application/json", readyResponse.Content.Headers.ContentType?.MediaType);
+        Assert.True(readyResponse.Headers.CacheControl?.NoStore);
+
+        using (var readyDoc = JsonDocument.Parse(await readyResponse.Content.ReadAsStringAsync()))
+        {
+            var root = readyDoc.RootElement;
+            Assert.Equal("Healthy", root.GetProperty("status").GetString());
+            var checks = root.GetProperty("checks");
+            Assert.False(checks.TryGetProperty("self", out _));
+            Assert.Equal("Healthy", checks.GetProperty("postgresql").GetProperty("status").GetString());
+            Assert.Equal("Healthy", checks.GetProperty("hangfire").GetProperty("status").GetString());
+            Assert.Equal("Healthy", checks.GetProperty("playwright").GetProperty("status").GetString());
+        }
     }
 
     [Fact]

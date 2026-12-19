@@ -20,6 +20,9 @@ MeetMesh uses a **SemVer tag-driven GitHub Actions pipeline** that builds immuta
    - Deploys the exact tagged image to your server via the protected **`production`** GitHub Environment.
 3. **Manual Deploy / Rollback (`Deploy` — `.github/workflows/deploy.yml`)**
    - Dispatched manually from the GitHub Actions UI to re-deploy or roll back to any published GHCR tag (e.g., `1.0.0` or `sha-d7d67d4`).
+4. **Security & Dependency Health (`CodeQL` — `.github/workflows/codeql.yml`, `Dependabot` — `.github/dependabot.yml`)**
+   - CodeQL v4 scans `csharp`, `javascript-typescript`, and `actions` on pushes to `main`, pull requests, and a weekly Monday schedule.
+   - Dependabot opens weekly grouped update PRs for `nuget`, `npm`, `github-actions`, and `docker` (ignoring `Microsoft.Playwright` and `mcr.microsoft.com/playwright/dotnet` so both stay pinned in lockstep).
 
 ---
 

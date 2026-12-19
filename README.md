@@ -1,5 +1,10 @@
 # MeetMesh
 
+[![CI](https://github.com/RubenBroere/meet-mesh/actions/workflows/ci.yml/badge.svg)](https://github.com/RubenBroere/meet-mesh/actions/workflows/ci.yml)
+[![CodeQL](https://github.com/RubenBroere/meet-mesh/actions/workflows/codeql.yml/badge.svg)](https://github.com/RubenBroere/meet-mesh/actions/workflows/codeql.yml)
+[![Latest Release](https://img.shields.io/github/v/release/RubenBroere/meet-mesh)](https://github.com/RubenBroere/meet-mesh/releases)
+[![GHCR](https://img.shields.io/badge/ghcr.io-meet--mesh-2496ED?logo=docker&logoColor=white)](https://github.com/RubenBroere/meet-mesh/pkgs/container/meet-mesh)
+
 **MeetMesh** is a multi-user scheduling and external poll auto-sync platform built with **.NET 10**, **PostgreSQL 17**, **Hangfire**, and **React + TypeScript**.
 
 Connect your calendars once, paste your **LettuceMeet**, **Datumprikker**, or **Timeful** links, and MeetMesh keeps your poll availability mirrored automatically whenever your schedule changes.

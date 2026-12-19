@@ -15,6 +15,7 @@ using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Diagnostics.HealthChecks;
 using NodaTime;
 using NodaTime.Serialization.SystemTextJson;
 using Npgsql;
@@ -183,10 +184,14 @@ if (string.IsNullOrWhiteSpace(connectionString))
 
 var buildInfo = AppBuildInfo.FromAssembly(typeof(Program).Assembly);
 builder.Services.AddSingleton(buildInfo);
+builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddSingleton<HealthStartupTimestamp>();
 
 builder.Services.AddHealthChecks()
-    .AddNpgSql(connectionString, name: "postgresql")
-    .AddCheck<HangfireHealthCheck>("hangfire");
+    .AddCheck("self", () => HealthCheckResult.Healthy(), tags: ["live"])
+    .AddNpgSql(connectionString, name: "postgresql", tags: ["ready"])
+    .AddCheck<HangfireHealthCheck>("hangfire", tags: ["ready"])
+    .AddCheck<PlaywrightHealthCheck>("playwright", tags: ["ready"]);
 
 var app = builder.Build();
 
@@ -285,11 +290,19 @@ if (app.Environment.IsDevelopment() || isOpenApiBuildGen)
     app.MapMeetMeshDevApiDocs(includeScalarUi: app.Environment.IsDevelopment());
 }
 
-app.MapHealthChecks("/health", new HealthCheckOptions
-{
-    ResponseWriter = (httpContext, report) =>
-        HealthResponseWriter.WriteJsonResponseAsync(httpContext, report, buildInfo)
-}).AllowAnonymous();
+static HealthCheckOptions CreateHealthOptions(
+    AppBuildInfo info,
+    Func<HealthCheckRegistration, bool>? predicate = null) =>
+    new()
+    {
+        Predicate = predicate ?? (_ => true),
+        ResponseWriter = (httpContext, report) =>
+            HealthResponseWriter.WriteJsonResponseAsync(httpContext, report, info)
+    };
+
+app.MapHealthChecks("/health", CreateHealthOptions(buildInfo)).AllowAnonymous();
+app.MapHealthChecks("/health/live", CreateHealthOptions(buildInfo, check => check.Tags.Contains("live"))).AllowAnonymous();
+app.MapHealthChecks("/health/ready", CreateHealthOptions(buildInfo, check => check.Tags.Contains("ready"))).AllowAnonymous();
 app.MapAuthEndpoints();
 app.MapAdminUserEndpoints();
 app.MapCalendarEndpoints();

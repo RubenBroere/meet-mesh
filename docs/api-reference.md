@@ -16,7 +16,7 @@ This document covers the cross-cutting HTTP conventions, security rules, and ope
 - All authenticated `/api/*` endpoints rely on the `HttpOnly`, `SameSite=Lax` session cookie (`meet-mesh.session`) issued after local email/password sign-in (`POST /api/auth/login`) or invite acceptance (`POST /api/auth/invite/accept`).
 - Every cookie-authenticated request validates the user's `IsActive` status and `SecurityStamp` against PostgreSQL so password changes, resets, role changes, or disabling a user revoke sessions immediately.
 - Every database query is strictly scoped to the authenticated user's `UserId`; accessing another user's resource returns `404 Not Found`.
-- Public API routes are limited to `GET /api/auth/me` (returns `{ authenticated: false }` when anonymous), `POST /api/auth/login`, `POST /api/auth/tokens/validate`, `POST /api/auth/invite/accept`, `POST /api/auth/reset-password/complete`, `POST /api/webhooks/google`, and `GET /health`.
+- Public API routes are limited to `GET /api/auth/me` (returns `{ authenticated: false }` when anonymous), `POST /api/auth/login`, `POST /api/auth/tokens/validate`, `POST /api/auth/invite/accept`, `POST /api/auth/reset-password/complete`, `POST /api/webhooks/google`, and `GET /health` (`/health/live`, `/health/ready`).
 - Admin user management routes live under `/api/admin/users/*` and require the `admin` role (`403 Forbidden` for standard users).
 
 ---
@@ -56,5 +56,7 @@ ASP.NET Core fixed-window rate limiting returns `429 Too Many Requests` (`applic
 | Method | Path | Auth | Purpose |
 | --- | --- | --- | --- |
 | `POST` | `/api/webhooks/google` | Channel Token + Resource ID | Verifies `X-Goog-Channel-ID`, constant-time `X-Goog-Channel-Token`, `X-Goog-Resource-ID`, and channel expiry; enqueues affected active polls. |
-| `GET` | `/health` | Public | Liveness and PostgreSQL connectivity health check (`200 Healthy`). |
+| `GET` | `/health` | Public | Unified JSON health summary (`self`, `postgresql`, `hangfire`, `playwright`) plus build metadata (`200 Healthy/Degraded`, `503 Unhealthy`). |
+| `GET` | `/health/live` | Public | Process-only liveness probe (`self` check only, `200 Healthy`). |
+| `GET` | `/health/ready` | Public | Dependency readiness probe (`postgresql`, `hangfire`, `playwright`). |
 | `GET` | `/hangfire` | `admin` role | Embedded Hangfire queue dashboard (`401` anonymous, `403` non-admin, CSRF antiforgery enabled). |
