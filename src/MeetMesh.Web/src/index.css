@@ -412,6 +412,33 @@
     );
   }
 
+  /* Crisp 3px vertical dashed left bar for contiguous "If needed" blocks */
+  .maybe-left-bar {
+    background-image: repeating-linear-gradient(
+      to bottom,
+      var(--color-maybe-bar) 0px,
+      var(--color-maybe-bar) 5px,
+      transparent 5px,
+      transparent 8px
+    );
+  }
+
+  /* 3px dashed amber left accent painted in the border-l-[3px] track for "If needed" slots/chips/legend */
+  .maybe-left-accent {
+    background-image: repeating-linear-gradient(
+      to bottom,
+      var(--color-maybe-bar) 0px,
+      var(--color-maybe-bar) 4px,
+      transparent 4px,
+      transparent 6px
+    );
+    background-origin: border-box;
+    background-clip: border-box;
+    background-size: 3px 100%;
+    background-position: left top;
+    background-repeat: no-repeat;
+  }
+
   /* Scrim (solid translucent dark overlay, ZERO backdrop-filter) */
   .scrim {
     background-color: rgba(12, 13, 15, 0.72);

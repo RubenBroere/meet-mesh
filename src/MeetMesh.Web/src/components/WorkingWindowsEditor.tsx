@@ -614,7 +614,7 @@ export function WorkingWindowsEditor({
                   {HOURS.map((hour) => (
                     <div
                       key={hour}
-                      className="box-border border-b border-hairline pr-1.5 pt-0.5 text-right font-mono text-[10px] leading-[14px] font-medium text-ink-muted num"
+                      className="box-border border-t border-hairline pr-1.5 pt-0.5 text-right font-mono text-[10px] leading-[14px] font-medium text-ink-muted num first:border-t-0"
                       style={{ height: `${hourHeightPx}px` }}
                     >
                       {`${String(hour).padStart(2, '0')}:00`}
@@ -630,17 +630,53 @@ export function WorkingWindowsEditor({
                   return (
                     <div
                       key={dayName}
-                      className="relative border-r border-hairline bg-canvas last:border-r-0"
+                      className="off-hours-hatch relative border-r border-hairline bg-canvas last:border-r-0"
                       style={{ height: `${dayHeightPx}px` }}
                     >
-                      {/* Interactive time slots */}
+                      {/* Layer 1: Contiguous Painted Block Fills, Phase-Locked Hatch & Top/Bottom Borders */}
+                      {blocks.map((block) => {
+                        const blockTopPx = block.startSlot * slotHeightPx;
+                        const blockHeightPx = (block.endSlot - block.startSlot) * slotHeightPx;
+                        return (
+                          <div
+                            key={`fill-${block.startSlot}-${block.state}`}
+                            aria-hidden="true"
+                            data-testid="working-hours-block"
+                            data-block-state={block.state}
+                            style={{
+                              top: `${blockTopPx}px`,
+                              height: `${blockHeightPx}px`,
+                            }}
+                            className="pointer-events-none absolute right-0 left-0 z-[1] overflow-hidden"
+                          >
+                            {block.state === 'Available' ? (
+                              <div className="absolute inset-0 bg-available-slot-bg" />
+                            ) : (
+                              <div
+                                className="maybe-hours-hatch absolute right-0 left-0"
+                                style={{
+                                  top: `${-blockTopPx}px`,
+                                  height: `${dayHeightPx}px`,
+                                }}
+                              />
+                            )}
+                            <div
+                              className={`absolute inset-0 border-y ${
+                                block.state === 'Available'
+                                  ? 'border-available-slot-border'
+                                  : 'border-dashed border-maybe-slot-border'
+                              }`}
+                            />
+                          </div>
+                        );
+                      })}
+
+                      {/* Layer 2: Interactive Time Slots (Gridlines, Hover & Pointer/Keyboard Targets) */}
                       {col.map((cellState, slotIdx) => {
                         const startMin = slotIdx * stepMinutes;
                         const endMin = startMin + stepMinutes;
                         const isHourStart = startMin % 60 === 0;
                         const prevState = slotIdx > 0 ? col[slotIdx - 1] : 'Unavailable';
-                        const nextState =
-                          slotIdx < col.length - 1 ? col[slotIdx + 1] : 'Unavailable';
 
                         const inDragRect =
                           dragRectBounds !== null &&
@@ -650,35 +686,27 @@ export function WorkingWindowsEditor({
                           slotIdx <= dragRectBounds.maxSlot;
 
                         const sameAsPrev = cellState !== 'Unavailable' && prevState === cellState;
-                        const sameAsNext = cellState !== 'Unavailable' && nextState === cellState;
 
-                        let cellClasses = 'off-hours-hatch hover:bg-elevated hover:bg-none';
-                        let borderClasses = isHourStart
-                          ? 'border-t border-hairline'
-                          : 'border-t border-dashed border-hairline/60';
+                        let cellClasses = 'bg-transparent hover:bg-elevated';
+                        let borderClasses =
+                          slotIdx === 0
+                            ? ''
+                            : isHourStart
+                              ? 'border-t border-hairline'
+                              : 'border-t border-dashed border-hairline/60';
 
                         if (cellState === 'Available') {
-                          cellClasses =
-                            'bg-available-slot-bg border-l-[3px] border-l-available-bar hover:brightness-110';
-                          borderClasses = [
-                            !sameAsPrev
-                              ? 'border-t border-t-available-slot-border'
-                              : isHourStart
-                                ? 'border-t border-t-available-slot-border/45'
-                                : 'border-t border-t-transparent',
-                            !sameAsNext ? 'border-b border-b-available-slot-border' : '',
-                          ].join(' ');
+                          cellClasses = 'bg-transparent hover:bg-available-slot-border/35';
+                          borderClasses =
+                            sameAsPrev && isHourStart
+                              ? 'border-t border-t-available-slot-border/45'
+                              : '';
                         } else if (cellState === 'Maybe') {
-                          cellClasses =
-                            'maybe-hours-hatch border-l-[3px] border-l-dashed border-l-maybe-bar hover:brightness-110';
-                          borderClasses = [
-                            !sameAsPrev
-                              ? 'border-t border-dashed border-t-maybe-slot-border'
-                              : isHourStart
-                                ? 'border-t border-t-maybe-slot-border/45'
-                                : 'border-t border-t-transparent',
-                            !sameAsNext ? 'border-b border-dashed border-b-maybe-slot-border' : '',
-                          ].join(' ');
+                          cellClasses = 'bg-transparent hover:bg-maybe-slot-border/35';
+                          borderClasses =
+                            sameAsPrev && isHourStart
+                              ? 'border-t border-t-maybe-slot-border/45'
+                              : '';
                         }
 
                         const isFocused =
@@ -707,39 +735,49 @@ export function WorkingWindowsEditor({
                               top: `${slotIdx * slotHeightPx}px`,
                               height: `${slotHeightPx}px`,
                             }}
-                            className={`absolute right-0 left-0 block w-full cursor-crosshair focus-visible:z-20 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent ${cellClasses} ${borderClasses} ${
-                              inDragRect ? 'z-10 outline-1 -outline-offset-1 outline-accent' : ''
+                            className={`absolute right-0 left-0 z-[2] block w-full cursor-crosshair focus-visible:z-30 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent ${cellClasses} ${borderClasses} ${
+                              inDragRect ? 'z-20 outline-1 -outline-offset-1 outline-accent' : ''
                             }`}
                           />
                         );
                       })}
 
-                      {/* Contiguous Block Range Labels */}
+                      {/* Layer 3: Contiguous 3px Left Accent Bars & Range Labels */}
                       {blocks.map((block) => {
+                        const blockTopPx = block.startSlot * slotHeightPx;
                         const blockHeightPx = (block.endSlot - block.startSlot) * slotHeightPx;
-                        if (blockHeightPx < 22) return null;
                         return (
                           <div
-                            key={`${block.startSlot}-${block.state}`}
+                            key={`overlay-${block.startSlot}-${block.state}`}
                             aria-hidden="true"
                             style={{
-                              top: `${block.startSlot * slotHeightPx + 2}px`,
-                              height: `${blockHeightPx - 4}px`,
+                              top: `${blockTopPx}px`,
+                              height: `${blockHeightPx}px`,
                             }}
-                            className="pointer-events-none absolute right-1 left-1.5 z-10 overflow-hidden"
+                            className="pointer-events-none absolute right-0 left-0 z-[5] overflow-hidden"
                           >
                             <div
-                              className={`truncate font-mono text-[10px] leading-tight font-bold num ${
-                                block.state === 'Available'
-                                  ? 'text-available-ink'
-                                  : 'text-maybe-ink'
+                              data-testid="working-hours-block-bar"
+                              className={`absolute top-0 bottom-0 left-0 w-[3px] ${
+                                block.state === 'Available' ? 'bg-available-bar' : 'maybe-left-bar'
                               }`}
-                            >
-                              {block.label}
-                            </div>
-                            {blockHeightPx >= 36 && (
-                              <div className="truncate text-[10px] leading-tight text-ink-secondary">
-                                {block.state === 'Available' ? 'Available' : 'If needed'}
+                            />
+                            {blockHeightPx >= 22 && (
+                              <div className="py-0.5 pr-1 pl-1.5">
+                                <div
+                                  className={`truncate font-mono text-[10px] leading-tight font-bold num ${
+                                    block.state === 'Available'
+                                      ? 'text-available-ink'
+                                      : 'text-maybe-ink'
+                                  }`}
+                                >
+                                  {block.label}
+                                </div>
+                                {blockHeightPx >= 36 && (
+                                  <div className="truncate text-[10px] leading-tight text-ink-secondary">
+                                    {block.state === 'Available' ? 'Available' : 'If needed'}
+                                  </div>
+                                )}
                               </div>
                             )}
                           </div>

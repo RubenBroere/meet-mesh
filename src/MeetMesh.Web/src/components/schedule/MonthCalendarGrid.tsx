@@ -61,7 +61,7 @@ function getPollChipStyle(vote: PollSlotVote): string {
     case 'Available':
       return 'border-available-slot-border border-l-available-bar bg-available-slot-bg text-available-ink hover:border-available-bar';
     case 'Maybe':
-      return 'border-maybe-slot-border border-l-maybe-bar border-l-dashed bg-maybe-slot-bg text-maybe-ink hover:border-maybe-bar';
+      return 'border-maybe-slot-border border-l-transparent bg-maybe-slot-bg text-maybe-ink maybe-left-accent hover:border-maybe-bar hover:border-l-transparent';
     case 'Unavailable':
       return 'border-conflict-slot-border border-l-conflict-bar bg-conflict-slot-bg text-conflict-ink hover:border-conflict-bar';
   }
