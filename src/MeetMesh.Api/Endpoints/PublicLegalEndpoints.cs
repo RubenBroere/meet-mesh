@@ -1,4 +1,5 @@
 using System.Net;
+using MeetMesh.Api.Health;
 using MeetMesh.Core.Options;
 using Microsoft.Extensions.Options;
 
@@ -7,26 +8,37 @@ namespace MeetMesh.Api.Endpoints;
 public static class PublicLegalEndpoints
 {
     internal const string PolicyEffectiveDate = "December 19, 2026";
+    private const string FaviconHref =
+        "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='4' fill='%23E09132'/%3E%3Cpath d='M8 23V9h3.4l4.6 8.4L20.6 9H24v14h-2.9v-8.8L17.2 21h-2.4l-3.9-6.8V23H8z' fill='%23111214'/%3E%3C/svg%3E";
 
-    public static IEndpointRouteBuilder MapPublicLegalEndpoints(this IEndpointRouteBuilder app)
+    public static IEndpointRouteBuilder MapPublicPagesEndpoints(this IEndpointRouteBuilder app)
     {
-        app.MapGet("/privacy", (HttpContext httpContext, IOptions<MeetMeshOptions> options) =>
+        app.MapGet("/", (HttpContext httpContext, AppBuildInfo buildInfo) =>
         {
             httpContext.Response.Headers.CacheControl = "public, max-age=300";
-            var supportEmail = options.Value.SupportEmail?.Trim();
-            var siteOrigin = ResolveSafeDisplayOrigin(httpContext, options.Value);
-            var html = RenderPrivacyPolicyHtml(supportEmail, siteOrigin);
+            var html = RenderLandingPageHtml(buildInfo);
             return Results.Content(html, "text/html; charset=utf-8");
         })
         .AllowAnonymous()
         .ExcludeFromDescription();
 
-        app.MapGet("/terms", (HttpContext httpContext, IOptions<MeetMeshOptions> options) =>
+        app.MapGet("/privacy", (HttpContext httpContext, IOptions<MeetMeshOptions> options, AppBuildInfo buildInfo) =>
         {
             httpContext.Response.Headers.CacheControl = "public, max-age=300";
             var supportEmail = options.Value.SupportEmail?.Trim();
             var siteOrigin = ResolveSafeDisplayOrigin(httpContext, options.Value);
-            var html = RenderTermsOfServiceHtml(supportEmail, siteOrigin);
+            var html = RenderPrivacyPolicyHtml(supportEmail, siteOrigin, buildInfo);
+            return Results.Content(html, "text/html; charset=utf-8");
+        })
+        .AllowAnonymous()
+        .ExcludeFromDescription();
+
+        app.MapGet("/terms", (HttpContext httpContext, IOptions<MeetMeshOptions> options, AppBuildInfo buildInfo) =>
+        {
+            httpContext.Response.Headers.CacheControl = "public, max-age=300";
+            var supportEmail = options.Value.SupportEmail?.Trim();
+            var siteOrigin = ResolveSafeDisplayOrigin(httpContext, options.Value);
+            var html = RenderTermsOfServiceHtml(supportEmail, siteOrigin, buildInfo);
             return Results.Content(html, "text/html; charset=utf-8");
         })
         .AllowAnonymous()
@@ -73,25 +85,159 @@ public static class PublicLegalEndpoints
     }
 
     private static string BuildSharedStyles() => """
+    @font-face {
+      font-family: "IBM Plex Sans";
+      font-style: normal;
+      font-display: swap;
+      font-weight: 400;
+      src: url("/fonts/ibm-plex-sans-latin-ext-400-normal.woff2") format("woff2");
+      unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF;
+    }
+    @font-face {
+      font-family: "IBM Plex Sans";
+      font-style: normal;
+      font-display: swap;
+      font-weight: 400;
+      src: url("/fonts/ibm-plex-sans-latin-400-normal.woff2") format("woff2");
+      unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD;
+    }
+    @font-face {
+      font-family: "IBM Plex Sans";
+      font-style: normal;
+      font-display: swap;
+      font-weight: 500;
+      src: url("/fonts/ibm-plex-sans-latin-ext-500-normal.woff2") format("woff2");
+      unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF;
+    }
+    @font-face {
+      font-family: "IBM Plex Sans";
+      font-style: normal;
+      font-display: swap;
+      font-weight: 500;
+      src: url("/fonts/ibm-plex-sans-latin-500-normal.woff2") format("woff2");
+      unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD;
+    }
+    @font-face {
+      font-family: "IBM Plex Sans";
+      font-style: normal;
+      font-display: swap;
+      font-weight: 700;
+      src: url("/fonts/ibm-plex-sans-latin-ext-700-normal.woff2") format("woff2");
+      unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF;
+    }
+    @font-face {
+      font-family: "IBM Plex Sans";
+      font-style: normal;
+      font-display: swap;
+      font-weight: 700;
+      src: url("/fonts/ibm-plex-sans-latin-700-normal.woff2") format("woff2");
+      unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD;
+    }
+    @font-face {
+      font-family: "IBM Plex Mono";
+      font-style: normal;
+      font-display: swap;
+      font-weight: 400;
+      src: url("/fonts/ibm-plex-mono-latin-ext-400-normal.woff2") format("woff2");
+      unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C4,U+2113,U+2C60-2C7F,U+A720-A7FF;
+    }
+    @font-face {
+      font-family: "IBM Plex Mono";
+      font-style: normal;
+      font-display: swap;
+      font-weight: 400;
+      src: url("/fonts/ibm-plex-mono-latin-400-normal.woff2") format("woff2");
+      unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD;
+    }
+    @font-face {
+      font-family: "IBM Plex Mono";
+      font-style: normal;
+      font-display: swap;
+      font-weight: 500;
+      src: url("/fonts/ibm-plex-mono-latin-ext-500-normal.woff2") format("woff2");
+      unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C4,U+2113,U+2C60-2C7F,U+A720-A7FF;
+    }
+    @font-face {
+      font-family: "IBM Plex Mono";
+      font-style: normal;
+      font-display: swap;
+      font-weight: 500;
+      src: url("/fonts/ibm-plex-mono-latin-500-normal.woff2") format("woff2");
+      unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD;
+    }
+    @font-face {
+      font-family: "IBM Plex Mono";
+      font-style: normal;
+      font-display: swap;
+      font-weight: 700;
+      src: url("/fonts/ibm-plex-mono-latin-ext-700-normal.woff2") format("woff2");
+      unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C4,U+2113,U+2C60-2C7F,U+A720-A7FF;
+    }
+    @font-face {
+      font-family: "IBM Plex Mono";
+      font-style: normal;
+      font-display: swap;
+      font-weight: 700;
+      src: url("/fonts/ibm-plex-mono-latin-700-normal.woff2") format("woff2");
+      unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD;
+    }
     :root {
       color-scheme: dark;
-      font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      --font-sans: "IBM Plex Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
     }
     * { box-sizing: border-box; }
+    html {
+      scrollbar-gutter: stable;
+    }
     body {
       margin: 0;
+      min-height: 100vh;
       background: #111214;
       color: #DEDCD7;
+      font-family: var(--font-sans);
       font-size: 14px;
-      line-height: 1.65;
+      line-height: 23px;
       -webkit-font-smoothing: antialiased;
     }
     a:focus-visible, button:focus-visible {
       outline: 2px solid #E09132;
       outline-offset: 2px;
     }
+    .skip-link {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      margin: -1px;
+      overflow: hidden;
+      clip: rect(0, 0, 0, 0);
+      white-space: nowrap;
+      border: 0;
+      text-decoration: none;
+    }
+    .skip-link:focus {
+      position: fixed;
+      top: 8px;
+      left: 8px;
+      z-index: 50;
+      width: auto;
+      height: auto;
+      margin: 0;
+      overflow: visible;
+      clip: auto;
+      white-space: normal;
+      border-radius: 4px;
+      background: #E09132;
+      padding: 8px 12px;
+      font-size: 12px;
+      line-height: 1;
+      font-weight: 700;
+      color: #111214;
+      text-decoration: none;
+    }
     .topbar {
-      height: 48px;
+      min-height: 48px;
       border-bottom: 1px solid #23252A;
       background: #17181B;
       position: sticky;
@@ -100,9 +246,9 @@ public static class PublicLegalEndpoints
     }
     .topbar-inner {
       max-width: 760px;
-      height: 100%;
+      min-height: 48px;
       margin: 0 auto;
-      padding: 0 24px;
+      padding: 8px 24px;
       display: flex;
       flex-wrap: wrap;
       align-items: center;
@@ -113,9 +259,11 @@ public static class PublicLegalEndpoints
       display: inline-flex;
       align-items: center;
       gap: 8px;
-      font-size: 13px;
       font-weight: 700;
       color: #DEDCD7;
+      text-decoration: none;
+    }
+    .brand:hover {
       text-decoration: none;
     }
     .brand-badge {
@@ -124,12 +272,19 @@ public static class PublicLegalEndpoints
       justify-content: center;
       width: 20px;
       height: 20px;
+      flex-shrink: 0;
       border-radius: 2px;
       background: #E09132;
       color: #111214;
-      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-family: var(--font-mono);
       font-size: 12px;
+      line-height: 1;
       font-weight: 700;
+    }
+    .brand-name {
+      font-size: 13px;
+      line-height: 19px;
+      letter-spacing: -0.025em;
     }
     .nav-links {
       display: flex;
@@ -137,27 +292,44 @@ public static class PublicLegalEndpoints
       align-items: center;
       gap: 16px;
       font-size: 13px;
+      line-height: 19px;
     }
     .nav-links a {
       color: #9C9A95;
       text-decoration: none;
+      transition: color 120ms ease;
     }
-    .nav-links a:hover, .nav-links a[aria-current="page"] {
+    .nav-links a:hover {
       color: #DEDCD7;
+      text-decoration: none;
     }
-    .nav-cta {
+    .nav-links a[aria-current="page"] {
+      color: #DEDCD7;
+      font-weight: 500;
+      text-decoration: none;
+    }
+    .nav-links a.nav-cta {
       display: inline-flex;
       align-items: center;
+      justify-content: center;
       height: 26px;
-      padding: 0 10px;
+      padding: 0 8px;
       border-radius: 4px;
+      border: 1px solid #E09132;
       background: #E09132;
-      color: #111214 !important;
-      font-size: 12px;
+      color: #111214;
+      font-size: 11px;
       font-weight: 700;
+      line-height: 1;
+      white-space: nowrap;
+      text-decoration: none;
+      transition: background-color 120ms ease, border-color 120ms ease;
     }
-    .nav-cta:hover {
+    .nav-links a.nav-cta:hover {
       background: #EBA248;
+      border-color: #EBA248;
+      color: #111214;
+      text-decoration: none;
     }
     main {
       max-width: 760px;
@@ -165,8 +337,8 @@ public static class PublicLegalEndpoints
       padding: 36px 24px 56px;
     }
     header.doc-header {
-      margin-bottom: 28px;
-      padding-bottom: 20px;
+      margin-bottom: 32px;
+      padding-bottom: 24px;
       border-bottom: 1px solid #23252A;
     }
     h1 {
@@ -188,10 +360,12 @@ public static class PublicLegalEndpoints
       flex-wrap: wrap;
       gap: 6px 20px;
       font-size: 12px;
+      line-height: 18px;
       color: #898782;
       font-variant-numeric: tabular-nums lining-nums;
     }
     .meta strong {
+      font-weight: 500;
       color: #9C9A95;
     }
     .toc {
@@ -203,8 +377,9 @@ public static class PublicLegalEndpoints
     }
     .toc-title {
       margin: 0 0 8px;
-      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-family: var(--font-mono);
       font-size: 10px;
+      line-height: 14px;
       font-weight: 700;
       text-transform: uppercase;
       letter-spacing: 0.07em;
@@ -220,7 +395,14 @@ public static class PublicLegalEndpoints
     @media (max-width: 640px) {
       .toc ol { columns: 1; }
     }
-    .toc li { margin: 3px 0; }
+    .toc li {
+      margin: 0;
+      font-size: 13px;
+      line-height: 22px;
+    }
+    .toc li + li {
+      margin-top: 3px;
+    }
     section {
       margin-top: 32px;
       scroll-margin-top: 64px;
@@ -247,21 +429,24 @@ public static class PublicLegalEndpoints
       line-height: 23px;
     }
     strong {
+      font-weight: 500;
       color: #DEDCD7;
     }
-    p { margin: 8px 0; }
+    p { margin: 10px 0; }
     ul, ol {
       padding-left: 20px;
-      margin: 8px 0;
+      margin: 12px 0;
     }
-    li { margin: 6px 0; }
+    li { margin: 0; }
+    li + li { margin-top: 8px; }
+    li ul, li ol { margin: 6px 0; }
     code {
-      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-family: var(--font-mono);
       font-size: 12px;
       background: #0C0D0F;
       border: 1px solid #23252A;
       border-radius: 2px;
-      padding: 1px 5px;
+      padding: 2px 6px;
       color: #DEDCD7;
       word-break: break-word;
     }
@@ -296,25 +481,44 @@ public static class PublicLegalEndpoints
     th {
       background: #0C0D0F;
       color: #898782;
-      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-family: var(--font-mono);
       font-size: 10px;
       font-weight: 700;
       text-transform: uppercase;
       letter-spacing: 0.07em;
     }
     tr:last-child td { border-bottom: none; }
-    a { color: #EBB060; text-decoration: none; }
+    a {
+      color: #EBB060;
+      text-decoration: none;
+      text-underline-offset: 2px;
+    }
     a:hover { text-decoration: underline; }
+    .ext-link {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+    .ext-arrow {
+      font-size: 12px;
+      color: #898782;
+    }
     footer {
       margin-top: 40px;
       padding-top: 16px;
       border-top: 1px solid #23252A;
       display: flex;
       flex-wrap: wrap;
+      align-items: center;
       justify-content: space-between;
       gap: 12px;
       font-size: 12px;
+      line-height: 18px;
       color: #898782;
+    }
+    .footer-version {
+      font-family: var(--font-mono);
+      font-variant-numeric: tabular-nums lining-nums;
     }
     .footer-links {
       display: flex;
@@ -323,7 +527,193 @@ public static class PublicLegalEndpoints
     }
 """;
 
-    internal static string RenderPrivacyPolicyHtml(string? supportEmail, string? siteOrigin = null)
+    private static (string EncodedLabel, string EncodedTitle) FormatVersionHtml(AppBuildInfo? buildInfo)
+    {
+        var effective = buildInfo ?? AppBuildInfo.FromAssembly(typeof(PublicLegalEndpoints).Assembly);
+        return (
+            WebUtility.HtmlEncode(effective.FormatDisplayLabel()),
+            WebUtility.HtmlEncode(effective.FormatDisplayTitle()));
+    }
+
+    private static string RenderDocumentShell(
+        string? activePath,
+        string title,
+        string description,
+        string mainHtml,
+        AppBuildInfo? buildInfo)
+    {
+        var (versionLabel, versionTitle) = FormatVersionHtml(buildInfo);
+        var homeCurrent = activePath == "/" ? " aria-current=\"page\"" : string.Empty;
+        var privacyCurrent = activePath == "/privacy" ? " aria-current=\"page\"" : string.Empty;
+        var termsCurrent = activePath == "/terms" ? " aria-current=\"page\"" : string.Empty;
+
+        var footerLinks = new List<string>(4);
+        if (activePath != "/")
+        {
+            footerLinks.Add("<a href=\"/\">Home</a>");
+        }
+
+        if (activePath != "/privacy")
+        {
+            footerLinks.Add("<a href=\"/privacy\">Privacy Policy</a>");
+        }
+
+        if (activePath != "/terms")
+        {
+            footerLinks.Add("<a href=\"/terms\">Terms of Service</a>");
+        }
+
+        footerLinks.Add("<a href=\"https://github.com/RubenBroere/meet-mesh\" target=\"_blank\" rel=\"noopener noreferrer\">GitHub</a>");
+        var footerLinksHtml = string.Join("\n        ", footerLinks);
+
+        return $$"""
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" type="image/svg+xml" href="{{FaviconHref}}" />
+  <title>{{title}}</title>
+  <meta name="description" content="{{description}}" />
+  <style>
+{{BuildSharedStyles()}}
+  </style>
+</head>
+<body>
+  <a class="skip-link" href="#main-content">Skip to main content</a>
+  <nav class="topbar" aria-label="Primary navigation">
+    <div class="topbar-inner">
+      <a class="brand" href="/">
+        <span class="brand-badge" aria-hidden="true">M</span>
+        <span class="brand-name">MeetMesh</span>
+      </a>
+      <div class="nav-links">
+        <a href="/"{{homeCurrent}}>Home</a>
+        <a href="/privacy"{{privacyCurrent}}>Privacy Policy</a>
+        <a href="/terms"{{termsCurrent}}>Terms of Service</a>
+        <a class="nav-cta" href="/login">Sign in</a>
+      </div>
+    </div>
+  </nav>
+
+  <main id="main-content">
+{{mainHtml}}
+
+    <footer>
+      <span class="footer-version" title="{{versionTitle}}">{{versionLabel}}</span>
+      <div class="footer-links">
+        {{footerLinksHtml}}
+      </div>
+    </footer>
+  </main>
+</body>
+</html>
+""";
+    }
+
+    internal static string RenderLandingPageHtml(AppBuildInfo? buildInfo = null)
+    {
+        const string mainHtml = """
+    <header class="doc-header">
+      <h1>MeetMesh</h1>
+      <p class="subtitle">
+        Invite-only, open-source calendar availability sync for scheduling polls.
+      </p>
+      <div class="meta">
+        <a class="ext-link" href="https://github.com/RubenBroere/meet-mesh" target="_blank" rel="noopener noreferrer">
+          Source on GitHub
+          <span aria-hidden="true" class="ext-arrow">&#8599;</span>
+        </a>
+      </div>
+    </header>
+
+    <section id="overview">
+      <h2>Overview</h2>
+      <p>
+        MeetMesh keeps your scheduling polls automatically in sync with your calendars. It connects to
+        your Google Calendar (strictly read-only) and subscribed iCalendar (<code>.ics</code>) feeds,
+        applies your working hours and meeting buffers, and mirrors your availability onto LettuceMeet,
+        Datumprikker, and Timeful.
+      </p>
+      <ul>
+        <li>
+          <strong>Calendars:</strong> Selectable Google Calendars via read-only OAuth 2.0 or any
+          <code>.ics</code> / <code>webcal://</code> feed.
+        </li>
+        <li>
+          <strong>Availability rules:</strong> IANA timezone working hours, pre/post meeting buffers,
+          poll groups, and per-calendar regex or all-day filters.
+        </li>
+        <li>
+          <strong>Automatic sync:</strong> Google Calendar push notifications re-sync affected polls
+          whenever your schedule changes.
+        </li>
+      </ul>
+    </section>
+
+    <section id="google-privacy">
+      <h2>Google Calendar &amp; Privacy</h2>
+      <p>
+        Connecting Google Calendar is optional. When connected, MeetMesh requests only
+        <code>openid</code>, <code>email</code>, and
+        <code>https://www.googleapis.com/auth/calendar.readonly</code>. MeetMesh never creates, edits,
+        or deletes calendar events and never shares raw event details with poll providers. You can
+        disconnect Google Calendar or delete your account at any time from Settings.
+      </p>
+
+      <div class="callout">
+        <p>
+          MeetMesh&rsquo;s use and transfer to any other app of information received from Google APIs
+          adheres to the
+          <a href="https://developers.google.com/terms/api-services-user-data-policy" target="_blank" rel="noopener noreferrer">Google API Services User Data Policy</a>,
+          including the Limited Use requirements.
+        </p>
+      </div>
+
+      <p>
+        For full details on data handling, retention, and deletion, read our
+        <a href="/privacy">Privacy Policy</a> and <a href="/terms">Terms of Service</a>.
+      </p>
+    </section>
+""";
+
+        return RenderDocumentShell(
+            activePath: "/",
+            title: "MeetMesh — Calendar &amp; Poll Auto-Sync",
+            description: "MeetMesh is an invite-only, open-source scheduling assistant that reads your Google Calendar (read-only) and subscribed .ics feeds to automatically sync availability onto LettuceMeet, Datumprikker, and Timeful polls.",
+            mainHtml: mainHtml,
+            buildInfo: buildInfo);
+    }
+
+    internal static string RenderNotFoundHtml(AppBuildInfo? buildInfo = null)
+    {
+        const string mainHtml = """
+    <header class="doc-header">
+      <h1>Page not found</h1>
+      <p class="subtitle">
+        The page you requested does not exist on this MeetMesh instance.
+      </p>
+    </header>
+
+    <section>
+      <p>
+        Return to the <a href="/">MeetMesh home page</a> or <a href="/login">sign in</a> to open your workspace.
+      </p>
+    </section>
+""";
+
+        return RenderDocumentShell(
+            activePath: null,
+            title: "Page Not Found — MeetMesh",
+            description: "The requested page could not be found on MeetMesh.",
+            mainHtml: mainHtml,
+            buildInfo: buildInfo);
+    }
+
+    internal static string RenderPrivacyPolicyHtml(
+        string? supportEmail,
+        string? siteOrigin = null,
+        AppBuildInfo? buildInfo = null)
     {
         var safeOrigin = NormalizeSafeOrigin(siteOrigin);
         var originClause = safeOrigin is not null
@@ -334,35 +724,7 @@ public static class PublicLegalEndpoints
             : string.Empty;
         var contactHtml = BuildContactHtml(supportEmail, "this Privacy Policy or how your data is handled on MeetMesh");
 
-        return $$"""
-<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Privacy Policy — MeetMesh</title>
-  <meta name="description" content="Comprehensive Privacy Policy, GDPR disclosures, and Google API Services User Data Policy (Limited Use) compliance statement for MeetMesh." />
-  <style>
-{{BuildSharedStyles()}}
-  </style>
-</head>
-<body>
-  <nav class="topbar" aria-label="Primary navigation">
-    <div class="topbar-inner">
-      <a class="brand" href="/">
-        <span class="brand-badge" aria-hidden="true">M</span>
-        <span>MeetMesh</span>
-      </a>
-      <div class="nav-links">
-        <a href="/">Home</a>
-        <a href="/privacy" aria-current="page">Privacy Policy</a>
-        <a href="/terms">Terms of Service</a>
-        <a class="nav-cta" href="/login">Sign in</a>
-      </div>
-    </div>
-  </nav>
-
-  <main>
+        var mainHtml = $$"""
     <header class="doc-header">
       <h1>MeetMesh Privacy Policy</h1>
       <p class="subtitle">
@@ -663,22 +1025,20 @@ public static class PublicLegalEndpoints
       <h2>11. Contact Information</h2>
       <p>{{contactHtml}}</p>
     </section>
-
-    <footer>
-      <span>&copy; MeetMesh &middot; Updated {{PolicyEffectiveDate}}</span>
-      <div class="footer-links">
-        <a href="/">Home</a>
-        <a href="/terms">Terms of Service</a>
-        <a href="/login">Sign in</a>
-      </div>
-    </footer>
-  </main>
-</body>
-</html>
 """;
+
+        return RenderDocumentShell(
+            activePath: "/privacy",
+            title: "Privacy Policy — MeetMesh",
+            description: "Comprehensive Privacy Policy, GDPR disclosures, and Google API Services User Data Policy (Limited Use) compliance statement for MeetMesh.",
+            mainHtml: mainHtml,
+            buildInfo: buildInfo);
     }
 
-    internal static string RenderTermsOfServiceHtml(string? supportEmail, string? siteOrigin = null)
+    internal static string RenderTermsOfServiceHtml(
+        string? supportEmail,
+        string? siteOrigin = null,
+        AppBuildInfo? buildInfo = null)
     {
         var safeOrigin = NormalizeSafeOrigin(siteOrigin);
         var originClause = safeOrigin is not null
@@ -689,35 +1049,7 @@ public static class PublicLegalEndpoints
             : string.Empty;
         var contactHtml = BuildContactHtml(supportEmail, "these Terms of Service");
 
-        return $$"""
-<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Terms of Service — MeetMesh</title>
-  <meta name="description" content="Terms of Service for using MeetMesh calendar and scheduling poll auto-sync." />
-  <style>
-{{BuildSharedStyles()}}
-  </style>
-</head>
-<body>
-  <nav class="topbar" aria-label="Primary navigation">
-    <div class="topbar-inner">
-      <a class="brand" href="/">
-        <span class="brand-badge" aria-hidden="true">M</span>
-        <span>MeetMesh</span>
-      </a>
-      <div class="nav-links">
-        <a href="/">Home</a>
-        <a href="/privacy">Privacy Policy</a>
-        <a href="/terms" aria-current="page">Terms of Service</a>
-        <a class="nav-cta" href="/login">Sign in</a>
-      </div>
-    </div>
-  </nav>
-
-  <main>
+        var mainHtml = $$"""
     <header class="doc-header">
       <h1>MeetMesh Terms of Service</h1>
       <p class="subtitle">
@@ -729,6 +1061,20 @@ public static class PublicLegalEndpoints
         {{originMeta}}
       </div>
     </header>
+
+    <nav class="toc" aria-label="Table of contents">
+      <p class="toc-title">Contents</p>
+      <ol>
+        <li><a href="#acceptance">Acceptance of Terms</a></li>
+        <li><a href="#accounts">Invite-Only Accounts &amp; Security</a></li>
+        <li><a href="#integrations">Third-Party Calendar &amp; Poll Integrations</a></li>
+        <li><a href="#acceptable-use">Acceptable Use</a></li>
+        <li><a href="#availability">Service Availability &amp; Disclaimer</a></li>
+        <li><a href="#termination">Account Termination &amp; Self-Deletion</a></li>
+        <li><a href="#changes">Changes to These Terms</a></li>
+        <li><a href="#contact">Contact</a></li>
+      </ol>
+    </nav>
 
     <section id="acceptance">
       <h2>1. Acceptance of Terms</h2>
@@ -801,18 +1147,13 @@ public static class PublicLegalEndpoints
       <h2>8. Contact</h2>
       <p>{{contactHtml}}</p>
     </section>
-
-    <footer>
-      <span>&copy; MeetMesh &middot; Updated {{PolicyEffectiveDate}}</span>
-      <div class="footer-links">
-        <a href="/">Home</a>
-        <a href="/privacy">Privacy Policy</a>
-        <a href="/login">Sign in</a>
-      </div>
-    </footer>
-  </main>
-</body>
-</html>
 """;
+
+        return RenderDocumentShell(
+            activePath: "/terms",
+            title: "Terms of Service — MeetMesh",
+            description: "Terms of Service for using MeetMesh calendar and scheduling poll auto-sync.",
+            mainHtml: mainHtml,
+            buildInfo: buildInfo);
     }
 }

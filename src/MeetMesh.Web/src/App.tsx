@@ -6,7 +6,6 @@ import { AdminUsersPanel } from './components/AdminUsersPanel';
 import { ConfirmDialog } from './components/ConfirmDialog';
 import { DetailsInspector, type InspectedItem } from './components/DetailsInspector';
 import { FailureAlertsBanner } from './components/FailureAlertsBanner';
-import { LandingPage } from './components/LandingPage';
 import { LoginView } from './components/LoginView';
 import { AddPollForm } from './components/polls/AddPollForm';
 import { PollEditDrawer } from './components/polls/PollEditDrawer';
@@ -178,22 +177,22 @@ export function App() {
   const auth = meQuery.data ?? null;
   const isAuthenticated = Boolean(auth?.authenticated && auth.user);
 
-  const effectivePathname =
-    isAuthenticated && pathname === '/login'
-      ? '/app'
-      : auth !== null && !isAuthenticated && isWorkspacePath(pathname)
-        ? '/login'
-        : pathname;
+  const effectivePathname = isAuthenticated
+    ? isWorkspacePath(pathname)
+      ? pathname
+      : '/app'
+    : auth !== null
+      ? '/login'
+      : pathname;
 
-  const isAppRoute = isWorkspacePath(effectivePathname);
-  const isLoginRoute = effectivePathname === '/login';
-  const workspaceQueriesEnabled = isAuthenticated && isAppRoute;
+  const workspaceQueriesEnabled = isAuthenticated && !hashToken;
 
   useEffect(() => {
+    if (hashToken) return;
     if (normalizePathname(window.location.pathname) !== effectivePathname) {
       window.history.replaceState(null, '', effectivePathname);
     }
-  }, [effectivePathname]);
+  }, [effectivePathname, hashToken]);
 
   const pollsQuery = useGetPolls(
     { includeArchived: true },
@@ -526,16 +525,6 @@ export function App() {
     );
   }
 
-  if (!isAppRoute && !isLoginRoute) {
-    return (
-      <LandingPage
-        isAuthenticated={isAuthenticated}
-        onSignIn={() => navigateTo('/login')}
-        onOpenWorkspace={() => navigateTo('/app')}
-      />
-    );
-  }
-
   if (!isAuthenticated) {
     if (meQuery.isError && !auth) {
       const errMsg =
@@ -582,7 +571,6 @@ export function App() {
         passwordResetSuccessNotice={passwordResetSuccessNotice}
         accountDeletedNotice={accountDeletedNotice}
         onAuthenticated={handleAuthenticated}
-        onNavigateHome={() => navigateTo('/')}
       />
     );
   }

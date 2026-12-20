@@ -42,6 +42,39 @@ public sealed record AppBuildInfo(
             InformationalVersion: informationalVersion,
             BuildDate: string.IsNullOrWhiteSpace(buildDate) ? "unknown" : buildDate);
     }
+
+    public string FormatDisplayLabel()
+    {
+        var (label, commit) = ResolveDisplayParts();
+        return commit is not null ? $"MeetMesh {label} · {commit}" : $"MeetMesh {label}";
+    }
+
+    public string FormatDisplayTitle()
+    {
+        var (label, commit) = ResolveDisplayParts();
+        return commit is not null ? $"MeetMesh {label} ({commit})" : $"MeetMesh {label}";
+    }
+
+    private (string Label, string? Commit) ResolveDisplayParts()
+    {
+        var trimmedVersion = Version?.Trim() ?? string.Empty;
+        var isReleaseVersion =
+            trimmedVersion.Length > 0 &&
+            !string.Equals(trimmedVersion, "0.0.0-dev", StringComparison.Ordinal) &&
+            !string.Equals(trimmedVersion, "dev", StringComparison.OrdinalIgnoreCase);
+
+        var label = isReleaseVersion
+            ? (trimmedVersion.StartsWith('v') ? trimmedVersion : $"v{trimmedVersion}")
+            : "dev";
+
+        var trimmedCommit = Commit?.Trim() ?? string.Empty;
+        string? commit =
+            trimmedCommit.Length > 0 && !string.Equals(trimmedCommit, "dev", StringComparison.OrdinalIgnoreCase)
+                ? trimmedCommit[..Math.Min(7, trimmedCommit.Length)]
+                : null;
+
+        return (label, commit);
+    }
 }
 
 public sealed class HealthStartupTimestamp(TimeProvider timeProvider)

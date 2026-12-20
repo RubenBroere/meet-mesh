@@ -112,7 +112,7 @@ public static class LocalAuthExtensions
                     return Task.CompletedTask;
                 }
 
-                ctx.Response.Redirect("/");
+                ctx.Response.Redirect("/login");
                 return Task.CompletedTask;
             };
 

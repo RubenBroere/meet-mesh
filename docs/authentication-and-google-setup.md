@@ -35,8 +35,8 @@ MeetMesh__BootstrapAdminName=Your Name
 ### Inviting Users & Resetting Passwords (No SMTP Required)
 Admins manage accounts from the **Users** tab (visible only to admins):
 
-1. **Invite User:** Enter the invitee's email (and optional suggested name / admin role) to generate a single-use invite link (`https://<your-domain>/#invite=<token>`, valid 72 hours by default). Copy and send the link directly via chat or email.
-2. **Reset Password:** Click **Reset Password** on any active user to generate a single-use reset link (`https://<your-domain>/#reset=<token>`, valid 24 hours by default).
+1. **Invite User:** Enter the invitee's email (and optional suggested name / admin role) to generate a single-use invite link (`https://<your-domain>/login#invite=<token>`, valid 72 hours by default). Copy and send the link directly via chat or email.
+2. **Reset Password:** Click **Reset Password** on any active user to generate a single-use reset link (`https://<your-domain>/login#reset=<token>`, valid 24 hours by default).
 3. **Token Security:** Only the SHA-256 hash of each token is stored in `user_action_tokens`, raw links are displayed once at creation, and using URL `#` hash fragments + `POST` body validation ensures raw tokens never appear in server or reverse-proxy access logs.
 4. **Self-Service Account Settings:** Every signed-in user can update their display name and change their own password under **Settings → Account** (changing your password keeps your current browser signed in while immediately revoking all other active sessions).
 5. **Admin Guardrails:** Admins cannot disable, demote, or delete themselves, and MeetMesh prevents removing the last active admin.

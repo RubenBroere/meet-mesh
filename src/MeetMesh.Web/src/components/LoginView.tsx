@@ -11,7 +11,6 @@ interface Props {
   passwordResetSuccessNotice: boolean;
   accountDeletedNotice?: boolean;
   onAuthenticated: (authState: AuthStateDto) => void;
-  onNavigateHome?: () => void;
 }
 
 export function LoginView({
@@ -19,7 +18,6 @@ export function LoginView({
   passwordResetSuccessNotice,
   accountDeletedNotice = false,
   onAuthenticated,
-  onNavigateHome,
 }: Props) {
   const appVersion = getAppVersionDisplay();
   const loginMutation = useLogin();
@@ -59,20 +57,6 @@ export function LoginView({
       <div className="mb-3 w-full max-w-[360px]">
         <a
           href="/"
-          onClick={(e) => {
-            if (
-              !onNavigateHome ||
-              e.metaKey ||
-              e.ctrlKey ||
-              e.shiftKey ||
-              e.altKey ||
-              e.button !== 0
-            ) {
-              return;
-            }
-            e.preventDefault();
-            onNavigateHome();
-          }}
           className="inline-flex items-center gap-1 text-[12px] font-medium text-ink-secondary hover:text-accent-text"
         >
           <span aria-hidden="true">‹</span>

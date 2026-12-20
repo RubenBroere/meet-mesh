@@ -115,7 +115,7 @@ public sealed class LocalAuthAndAdminUsersIntegrationTests(MeetMeshWebApplicatio
 
         var created = await createResp.Content.ReadFromJsonAsync<CreateInviteResponse>(JsonOpts);
         Assert.NotNull(created);
-        Assert.Contains("/#invite=", created!.InviteUrl, StringComparison.Ordinal);
+        Assert.Contains("/login#invite=", created!.InviteUrl, StringComparison.Ordinal);
 
         var plainToken = ExtractHashParam(created.InviteUrl, "invite");
 
@@ -204,7 +204,9 @@ public sealed class LocalAuthAndAdminUsersIntegrationTests(MeetMeshWebApplicatio
         var resetCreateResp = await adminClient.PostAsync($"/api/admin/users/{user.Id}/reset-password", null);
         Assert.Equal(HttpStatusCode.OK, resetCreateResp.StatusCode);
         var resetCreated = await resetCreateResp.Content.ReadFromJsonAsync<CreatePasswordResetResponse>(JsonOpts);
-        var resetToken = ExtractHashParam(resetCreated!.ResetUrl, "reset");
+        Assert.NotNull(resetCreated);
+        Assert.Contains("/login#reset=", resetCreated!.ResetUrl, StringComparison.Ordinal);
+        var resetToken = ExtractHashParam(resetCreated.ResetUrl, "reset");
 
         // Completing reset invalidates Device A as well and enables the new password
         using var anonClient = factory.CreateCookieClient();

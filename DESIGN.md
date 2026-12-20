@@ -2,7 +2,7 @@
 
 **Visual Direction:** **Deep Charcoal & Warm Amber** (`color-scheme: dark`) — a precision timetable workspace built on crisp `1px` hairline grids, strict 24-hour `tabular-nums` alignment, low-halation warm alabaster ink on solid matte charcoal surfaces, warm amber accents (`#E09132`), neutral dark status chips marked by `3px` left accent bars, and pure typographic controls.
 
-> **Scope:** Single source of truth for all React views and styles under `src/MeetMesh.Web/` (`/`, `/login`, `/app`, `Calendar`, `Polls`, `Settings`, `Users`, `TokenActionView`, `ErrorBoundary`, `index.html`) and the server-rendered `/privacy` and `/terms` pages in `src/MeetMesh.Api/Endpoints/PublicLegalEndpoints.cs`.
+> **Scope:** Single source of truth for all React SPA views and styles under `src/MeetMesh.Web/` (`/login`, `/app`, `Calendar`, `Polls`, `Settings`, `Users`, `TokenActionView`, `ErrorBoundary`, `index.html`) and the server-rendered public pages (`/`, `/privacy`, `/terms`, and styled `404`) in `src/MeetMesh.Api/Endpoints/PublicLegalEndpoints.cs`.
 
 ---
 
@@ -163,7 +163,7 @@ Status chips share a neutral dark fill (`#1D1F23`, `1px solid #32353C`) with a *
 
 ## 4. Typography, Spacing & Density
 
-- **Self-Hosted Fonts (CSP):** `src/MeetMesh.Api/Auth/SecurityMiddleware.cs` enforces `font-src 'self'` on the SPA. Never load external font CDNs. Bundle `@fontsource/ibm-plex-sans` and `@fontsource/ibm-plex-mono` (`400`, `500`, `700` only; no decorative italics) in `src/MeetMesh.Web/src/main.tsx`. Server-rendered `/privacy` and `/terms` use the system sans/mono fallback stack so they remain single-response zero-dependency documents.
+- **Self-Hosted Fonts (CSP):** `src/MeetMesh.Api/Auth/SecurityMiddleware.cs` enforces `font-src 'self'` on the SPA and public pages. Never load external font CDNs. Bundle `@fontsource/ibm-plex-sans` and `@fontsource/ibm-plex-mono` (`400`, `500`, `700` only; no decorative italics) in `src/MeetMesh.Web/src/main.tsx`, and expose their `latin`/`latin-ext` `.woff2` files at `/fonts/*.woff2` via `src/MeetMesh.Web/vite.config.ts` so server-rendered `/`, `/privacy`, `/terms`, and `404` render the exact same self-hosted fonts (with `font-display: swap` and the system sans/mono fallback stack).
 - **Numerals:** Apply `tabular-nums lining-nums` and 24h `HH:mm` on all schedule hours, dates, slot ratios (`12/16`), buffer durations (`15m`), and timestamps (`11:04`).
 
 | Role | Family | Size / Line-Height | Weight | Usage |
@@ -176,7 +176,7 @@ Status chips share a neutral dark fill (`#1D1F23`, `1px solid #32353C`) with a *
 | `status-chip` | Sans | `11px / 14px` | `500` (`tabular-nums`) | Left-bar chips (`Available`, `Synced`, `Failed`) |
 | `time-metric` | Mono | `10–11px / 14px` | `500` (`tabular-nums`) | Hour gutter (`00:00–23:00`), `12/16`, `11:04` |
 
-- **Public Document Reading Scale (`/`, `/privacy`, `/terms`):** Single-column `max-width: 760px` (`24px` horizontal padding), solid `48px` `--color-surface` sticky header (`1px solid #23252A` bottom edge), `H1` `22px / 28px` (`700`), `H2` `16px / 22px` (`700`, bottom hairline), `Body` `14px / 23px` (`1.65`, `400`). Specification tables use `1px` hairlines with `--color-well` headers; the Google API Limited Use callout uses `--color-surface`, `1px solid #32353C`, and a `3px solid #E09132` left edge.
+- **Public Document Reading Scale (`/`, `/privacy`, `/terms`, `404`):** Rendered from a single shared C# document shell in `PublicLegalEndpoints.cs` (zero JS; the React SPA boots exclusively for `/login` and `/app`): single-column `max-width: 760px` (`24px` horizontal padding, `scrollbar-gutter: stable`), solid `min-height: 48px` `--color-surface` sticky header (`1px solid #23252A` bottom edge) with a single compact `.btn-sm`-matched primary CTA (`Sign in`), `H1` `22px / 28px` (`700`), `H2` `16px / 22px` (`700`, bottom hairline), `Body` `14px / 23px` (`400`, `10px` paragraph margins, `12px`/`8px` list spacing, `500` inline `<strong>`, `2px 6px` mono `<code>`), matching 2-column `.toc` on `/privacy` and `/terms`, and a unified monospace build-version footer (`MeetMesh <version> [· <commit>]`) with `GitHub` and sibling page links. Specification tables use `1px` hairlines with `--color-well` headers; the Google API Limited Use callout uses `--color-surface`, `1px solid #32353C`, and a `3px solid #E09132` left edge.
 - **Spacing, Density, Radii & Focus:** Strict `4px` grid. Desktop (`pointer: fine`): `44px` min-height poll rows, `30px` standard / `26px` compact buttons, `32px` recessed inputs, `46px` hour rows. Touch (`@media (pointer: coarse)`): `48px` minimum height on buttons, sidebar items, and poll rows. Hybrid radii: `0px` grid cells/rows/dividers, `2px` chips/checkboxes/`now` flag/brand mark/group squares, `4px` buttons/inputs/segmented controls/event & slot blocks/kv boxes, `6px` cards/login card/dialogs (maximum). Focus outline: `2px solid #E09132`, `2px` offset (`:focus-visible`).
 
 ---
@@ -204,7 +204,7 @@ Status chips share a neutral dark fill (`#1D1F23`, `1px solid #32353C`) with a *
 - **Users (`AdminUsersPanel`):** Hairline user directory table with left-bar role/status chips, `Invite user` opening a Tier-2 `480px` sheet, hairline `Pending invites` list, one-time generated-link copy bar (`--color-well` mono URL + `Copy link`), and Tier-3 `ConfirmDialog` for user deletion.
 - **Auth, Public & System States:**
   - `LoginView` & `TokenActionView`: Centered `360px` matte card (`6px` radius, `2px solid #E09132` top edge), `Back to MeetMesh home` link, `MeetMesh` + `Invite-only` header, concise 1-sentence read-only Google Calendar / `.ics` description on `LoginView` (preserving OAuth verification clarity, zero marketing fluff), recessed `#0C0D0F` inputs, full-width amber primary CTA, and `version · Privacy Policy · Terms of Service` footer.
-  - `LandingPage` & `PublicLegalEndpoints.cs`: `760px` Document Reading Scale describing only real MeetMesh capabilities, providers, and read-only calendar scopes; `index.html` uses `#111214` canvas and `#E09132` favicon/noscript links.
+  - `PublicLegalEndpoints.cs` (`/`, `/privacy`, `/terms`, `404`): Single shared `760px` Document Reading Scale C# shell describing only real MeetMesh capabilities, providers, and read-only calendar scopes; `index.html` (served only for `/login` and `/app`) uses `#111214` canvas and `#E09132` favicon/noscript links.
   - `ErrorBoundary`, loading, and API-unavailable screens: Centered `400px` matte card on `#111214` (`2px solid #D45B5B` top edge for errors, warm-amber `Retry` / `Reload MeetMesh` CTA).
 
 ---
