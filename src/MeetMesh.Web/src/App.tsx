@@ -64,12 +64,20 @@ function normalizePathname(rawPath: string): string {
   return trimmed ? trimmed.toLowerCase() : '/';
 }
 
+function isWorkspacePath(path: string): boolean {
+  return path === '/app' || path.startsWith('/app/');
+}
+
 export function App() {
   const appVersion = getAppVersionDisplay();
   const queryClient = useQueryClient();
-  const [pathname, setPathname] = useState<string>(() =>
-    normalizePathname(window.location.pathname),
-  );
+  const [pathname, setPathname] = useState<string>(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('calendarError') || params.get('calendar') === 'connected') {
+      return '/app';
+    }
+    return normalizePathname(window.location.pathname);
+  });
   const [sessionExpiredNotice, setSessionExpiredNotice] = useState(false);
   const [passwordResetSuccessNotice, setPasswordResetSuccessNotice] = useState(false);
   const [accountDeletedNotice, setAccountDeletedNotice] = useState(false);
@@ -121,17 +129,28 @@ export function App() {
   const auth = meQuery.data ?? null;
   const isAuthenticated = Boolean(auth?.authenticated && auth.user);
 
+  const effectivePathname =
+    isAuthenticated && pathname === '/login'
+      ? '/app'
+      : auth !== null && !isAuthenticated && isWorkspacePath(pathname)
+        ? '/login'
+        : pathname;
+
+  const isAppRoute = isWorkspacePath(effectivePathname);
+  const isLoginRoute = effectivePathname === '/login';
+  const workspaceQueriesEnabled = isAuthenticated && isAppRoute;
+
   useEffect(() => {
-    if (isAuthenticated && normalizePathname(window.location.pathname) === '/login') {
-      window.history.replaceState(null, '', '/');
+    if (normalizePathname(window.location.pathname) !== effectivePathname) {
+      window.history.replaceState(null, '', effectivePathname);
     }
-  }, [isAuthenticated, pathname]);
+  }, [effectivePathname]);
 
   const pollsQuery = useGetPolls(
     { includeArchived: true },
     {
       query: {
-        enabled: isAuthenticated,
+        enabled: workspaceQueriesEnabled,
         refetchInterval: (query) => {
           const data = query.state.data;
           const hasInFlight =
@@ -144,15 +163,15 @@ export function App() {
   );
 
   const pollGroupsQuery = useGetPollGroups({
-    query: { enabled: isAuthenticated },
+    query: { enabled: workspaceQueriesEnabled },
   });
 
   const calendarsQuery = useGetCalendars({
-    query: { enabled: isAuthenticated },
+    query: { enabled: workspaceQueriesEnabled },
   });
 
   const settingsQuery = useGetSettings({
-    query: { enabled: isAuthenticated },
+    query: { enabled: workspaceQueriesEnabled },
   });
 
   const retrySyncMutation = useRetrySyncPoll();
@@ -192,7 +211,7 @@ export function App() {
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     if (params.get('calendarError') || params.get('calendar') === 'connected') {
-      window.history.replaceState({}, '', '/');
+      window.history.replaceState({}, '', '/app');
     }
   }, []);
 
@@ -259,7 +278,7 @@ export function App() {
     setAccountDeletedNotice(false);
     queryClient.setQueryData(getGetMeQueryKey(), authState);
     void invalidateWorkspaceQueries(queryClient);
-    navigateTo('/', true);
+    navigateTo('/app', true);
   };
 
   const handleAccountDeleted = () => {
@@ -334,17 +353,17 @@ export function App() {
     );
   }
 
-  const isLoginRoute = pathname === '/login';
-  const hasCalendarCallbackParams = Boolean(
-    new URLSearchParams(window.location.search).get('calendar') ||
-      new URLSearchParams(window.location.search).get('calendarError'),
-  );
+  if (!isAppRoute && !isLoginRoute) {
+    return (
+      <LandingPage
+        isAuthenticated={isAuthenticated}
+        onSignIn={() => navigateTo('/login')}
+        onOpenWorkspace={() => navigateTo('/app')}
+      />
+    );
+  }
 
   if (!isAuthenticated) {
-    if (!isLoginRoute && !hasCalendarCallbackParams) {
-      return <LandingPage onSignIn={() => navigateTo('/login')} />;
-    }
-
     if (meQuery.isError && !auth) {
       const errMsg =
         meQuery.error instanceof Error ? meQuery.error.message : 'Could not reach MeetMesh API.';

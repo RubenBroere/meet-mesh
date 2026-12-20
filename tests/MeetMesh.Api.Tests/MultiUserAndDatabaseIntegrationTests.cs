@@ -835,10 +835,10 @@ public sealed class MultiUserAndDatabaseIntegrationTests(MeetMeshWebApplicationF
         Assert.True(patchedPoll.GetProperty("hasParticipantNameOverride").GetBoolean());
         Assert.False(patchedPoll.GetProperty("hasProviderToken").GetBoolean());
 
-        // Google OAuth callback without matching nonce cookie -> 302 redirect to /?calendarError=...
+        // Google OAuth callback without matching nonce cookie -> 302 redirect to /app?calendarError=...
         var badCallbackResp = await client.GetAsync("/api/calendars/callback?code=fake-code&state=fake-state");
         Assert.Equal(HttpStatusCode.Found, badCallbackResp.StatusCode);
-        Assert.Contains("calendarError=", badCallbackResp.Headers.Location?.ToString(), StringComparison.Ordinal);
+        Assert.StartsWith("/app?calendarError=", badCallbackResp.Headers.Location?.ToString(), StringComparison.Ordinal);
     }
 
     [Fact]

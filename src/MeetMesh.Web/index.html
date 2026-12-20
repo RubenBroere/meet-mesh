@@ -15,56 +15,30 @@
     <title>MeetMesh — Calendar &amp; Poll Auto-Sync</title>
   </head>
   <body class="bg-slate-950 text-slate-100 antialiased">
-    <div id="root">
-      <header style="border-bottom: 1px solid #1e293b; padding: 1rem 1.5rem; font-family: system-ui, -apple-system, sans-serif;">
-        <div style="max-width: 64rem; margin: 0 auto; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 1rem;">
-          <a href="/" style="color: #ffffff; font-weight: 700; text-decoration: none; font-size: 1.05rem;">MeetMesh</a>
-          <nav aria-label="Primary navigation" style="display: flex; flex-wrap: wrap; gap: 1.25rem; font-size: 0.9rem;">
-            <a href="/privacy" style="color: #818cf8;">Privacy Policy</a>
-            <a href="/terms" style="color: #818cf8;">Terms of Service</a>
-            <a href="/login" style="color: #ffffff; font-weight: 600;">Sign in</a>
-          </nav>
-        </div>
-      </header>
-      <main style="max-width: 64rem; margin: 2.5rem auto; padding: 0 1.5rem 3rem; font-family: system-ui, -apple-system, sans-serif; line-height: 1.65;">
-        <h1 style="font-size: 2rem; color: #ffffff; margin: 0 0 0.75rem;">
-          MeetMesh — Automatic Calendar Availability Sync for Scheduling Polls
-        </h1>
-        <p style="color: #cbd5e1; max-width: 46rem;">
+    <div id="root"></div>
+    <noscript>
+      <main style="max-width: 42rem; margin: 3rem auto; padding: 0 1.5rem; font-family: system-ui, -apple-system, sans-serif; line-height: 1.65;">
+        <h1 style="font-size: 1.75rem; color: #ffffff; margin: 0 0 0.75rem;">MeetMesh</h1>
+        <p style="color: #cbd5e1;">
           MeetMesh is an invite-only, open-source scheduling assistant that connects to your Google Calendar
-          (strictly read-only) and subscribed iCalendar (<code>.ics</code> / <code>webcal://</code>) feeds,
-          applies your timezone-accurate working hours and meeting buffers, and automatically mirrors your
-          availability onto LettuceMeet, Datumprikker, and Timeful scheduling polls.
+          (strictly read-only) and subscribed iCalendar (<code>.ics</code>) feeds, applies your working hours and
+          meeting buffers, and mirrors your availability onto LettuceMeet, Datumprikker, and Timeful scheduling polls.
         </p>
-
-        <section style="margin-top: 2rem;">
-          <h2 style="font-size: 1.25rem; color: #f8fafc;">How MeetMesh Works</h2>
-          <ol style="color: #cbd5e1; padding-left: 1.25rem;">
-            <li>Connect selectable Google Calendars (read-only OAuth 2.0) or subscribe to external <code>.ics</code> feeds.</li>
-            <li>Configure your IANA timezone, weekly working windows, pre/post meeting buffers, poll groups, and per-calendar regex or all-day filters.</li>
-            <li>Add your LettuceMeet, Datumprikker, or Timeful poll links — MeetMesh keeps your availability votes updated automatically as your calendar changes.</li>
-          </ol>
-        </section>
-
-        <section style="margin-top: 2rem;">
-          <h2 style="font-size: 1.25rem; color: #f8fafc;">Google Calendar Access &amp; Privacy</h2>
-          <p style="color: #cbd5e1; max-width: 46rem;">
-            Connecting Google Calendar is optional. MeetMesh requests only <code>openid</code>, <code>email</code>,
-            and <code>https://www.googleapis.com/auth/calendar.readonly</code> to list calendars, read free/busy
-            intervals and event times, apply user-configured filters, and receive push change notifications.
-            MeetMesh never creates, modifies, or deletes events in your Google account, and adheres to the
-            <a href="https://developers.google.com/terms/api-services-user-data-policy" style="color: #818cf8;">Google API Services User Data Policy</a>,
-            including the Limited Use requirements.
-          </p>
-          <p style="margin-top: 1rem;">
-            <a href="/login" style="color: #818cf8; margin-right: 1.25rem;">Sign in to Workspace</a>
-            <a href="/privacy" style="color: #818cf8; margin-right: 1.25rem;">Read Privacy Policy</a>
-            <a href="/terms" style="color: #818cf8; margin-right: 1.25rem;">Terms of Service</a>
-            <a href="https://github.com/RubenBroere/meet-mesh" style="color: #818cf8;">Open-Source Repository on GitHub</a>
-          </p>
-        </section>
+        <p style="color: #94a3b8; font-size: 0.9rem;">
+          Connecting Google Calendar is optional and requests only <code>openid</code>, <code>email</code>, and
+          <code>https://www.googleapis.com/auth/calendar.readonly</code>. MeetMesh never modifies your calendar and
+          adheres to the
+          <a href="https://developers.google.com/terms/api-services-user-data-policy" style="color: #818cf8;">Google API Services User Data Policy</a>
+          (Limited Use).
+        </p>
+        <p style="margin-top: 1.25rem;">
+          <a href="/login" style="color: #ffffff; font-weight: 600; margin-right: 1.25rem;">Sign in</a>
+          <a href="/privacy" style="color: #818cf8; margin-right: 1.25rem;">Privacy Policy</a>
+          <a href="/terms" style="color: #818cf8; margin-right: 1.25rem;">Terms of Service</a>
+          <a href="https://github.com/RubenBroere/meet-mesh" style="color: #818cf8;">GitHub</a>
+        </p>
       </main>
-    </div>
+    </noscript>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

@@ -187,7 +187,7 @@ public static class CalendarEndpoints
             {
                 loggerFactory.CreateLogger("MeetMesh.GoogleOAuth")
                     .LogWarning(ex, "Google Calendar OAuth connect failed: credentials not configured.");
-                return Results.Redirect("/?calendarError=not_configured");
+                return Results.Redirect("/app?calendarError=not_configured");
             }
         })
         .WithName("connectGoogleCalendar")
@@ -221,12 +221,12 @@ public static class CalendarEndpoints
                 var safeCode = string.Equals(error, "access_denied", StringComparison.OrdinalIgnoreCase)
                     ? "access_denied"
                     : "oauth_failed";
-                return Results.Redirect($"/?calendarError={safeCode}");
+                return Results.Redirect($"/app?calendarError={safeCode}");
             }
 
             if (string.IsNullOrWhiteSpace(code) || string.IsNullOrWhiteSpace(state))
             {
-                return Results.Redirect("/?calendarError=missing_code");
+                return Results.Redirect("/app?calendarError=missing_code");
             }
 
             var user = await principal.GetRequiredCurrentUserAsync(db, clock, ct);
@@ -239,7 +239,7 @@ public static class CalendarEndpoints
             }
             catch
             {
-                return Results.Redirect("/?calendarError=invalid_state");
+                return Results.Redirect("/app?calendarError=invalid_state");
             }
 
             var parts = unprotected.Split('|');
@@ -253,7 +253,7 @@ public static class CalendarEndpoints
                     System.Text.Encoding.UTF8.GetBytes(parts[2]),
                     System.Text.Encoding.UTF8.GetBytes(cookieNonce)))
             {
-                return Results.Redirect("/?calendarError=expired_state");
+                return Results.Redirect("/app?calendarError=expired_state");
             }
 
             var redirectUri = EndpointHelpers.BuildCallbackUri(httpContext, options.Value);
@@ -264,12 +264,12 @@ public static class CalendarEndpoints
                 await calendarProvider.CompleteAuthorizationAsync(user.Id, code, redirectUri, webhookUri, ct);
                 await scheduleCache.InvalidateUserAsync(user.Id, ct);
                 await EndpointHelpers.RecoverCalendarAuthPollsAsync(db, backgroundJobs, clock, user.Id, ct);
-                return Results.Redirect("/?calendar=connected");
+                return Results.Redirect("/app?calendar=connected");
             }
             catch (Exception ex)
             {
                 logger.LogError(ex, "Google Calendar OAuth authorization failed for user {UserId}", user.Id);
-                return Results.Redirect("/?calendarError=oauth_failed");
+                return Results.Redirect("/app?calendarError=oauth_failed");
             }
         })
         .WithName("googleCalendarCallback")
