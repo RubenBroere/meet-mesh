@@ -1,0 +1,1047 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MeetMesh — Plan B: Signal Box Control Desk (Nonfunctional Mockup)</title>
+  <style>
+    :root {
+      --font-sans: "IBM Plex Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+      --bg-well: #060607;
+      --bg-canvas: #0A0A0B;
+      --bg-surface: #111113;
+      --bg-elevated: #18181B;
+      --bg-active: #202024;
+
+      --border-hairline: #232327;
+      --border-strong: #34343A;
+      --border-hover: #4A4A54;
+
+      --ink-primary: #F4F4F5;
+      --ink-secondary: #A1A1AA;
+      --ink-muted: #7E7E87;
+      --ink-on-signal: #0A0A0B;
+
+      --signal: #FF6B00;
+      --signal-hover: #FF8124;
+      --signal-text: #FF8A3D;
+      --signal-subtle: #261406;
+      --signal-border: #7A3500;
+
+      --consensus: #22C55E;
+      --consensus-synced: #16A34A;
+      --consensus-ink: #051A0D;
+      --consensus-subtle: #0B2214;
+      --consensus-border: #1A5C33;
+      --consensus-text: #4ADE80;
+
+      --caution: #F59E0B;
+      --caution-subtle: #241A06;
+      --caution-border: #78510B;
+      --caution-text: #FBBF24;
+
+      --conflict: #DC2626;
+      --conflict-subtle: #260B0E;
+      --conflict-border: #7F1D1D;
+      --conflict-text: #FCA5A5;
+
+      --track-1: #FF6B00; --track-1-bg: #23140A;
+      --track-2: #06B6D4; --track-2-bg: #081E24;
+      --track-3: #14B8A6; --track-3-bg: #08201E;
+      --track-4: #EAB308; --track-4-bg: #211A06;
+
+      --r-chip: 2px;
+      --r-ctrl: 4px;
+      --r-panel: 6px;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      background: var(--bg-canvas);
+      color: var(--ink-primary);
+      font-family: var(--font-sans);
+      font-size: 13px;
+      line-height: 1.45;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .mono {
+      font-family: var(--font-mono);
+      font-variant-numeric: tabular-nums lining-nums;
+    }
+
+    button, input { font: inherit; color: inherit; }
+    button:focus-visible, input:focus-visible { outline: 2px solid var(--signal); outline-offset: 2px; }
+
+    /* Solari Mechanical Detent & Rail Sweep */
+    @keyframes solari-detent {
+      0% { transform: translateY(-2px); box-shadow: inset 0 1px 0 0 var(--signal); }
+      55% { transform: translateY(0); box-shadow: inset 0 1px 0 0 var(--signal); }
+      100% { transform: translateY(0); box-shadow: inset 0 1px 0 0 transparent; }
+    }
+    .solari-tick { animation: solari-detent 140ms cubic-bezier(0.2, 0.9, 0.3, 1.0) both; }
+
+    @keyframes rail-sweep {
+      0% { background-position: 200% 0; }
+      100% { background-position: -200% 0; }
+    }
+    .rail-syncing { position: relative; }
+    .rail-syncing::after {
+      content: "";
+      position: absolute;
+      left: 0; right: 0; bottom: 0; height: 1px;
+      background: linear-gradient(90deg, transparent 0%, #FF6B00 35%, #FF8A3D 50%, #FF6B00 65%, transparent 100%);
+      background-size: 200% 100%;
+      animation: rail-sweep 1.2s linear infinite;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .solari-tick { animation: none; outline: 1px solid var(--signal); }
+      .rail-syncing::after { animation: none; background: var(--signal); }
+    }
+
+    /* Tiered Chips */
+    .chip {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      height: 20px;
+      padding: 0 6px;
+      border-radius: var(--r-chip);
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      line-height: 1;
+      border: 1px solid transparent;
+      white-space: nowrap;
+    }
+    .chip-consensus { background: var(--consensus); color: var(--consensus-ink); }
+    .chip-synced    { background: var(--consensus-synced); color: #04140A; }
+    .chip-conflict  { background: var(--conflict); color: #FFFFFF; }
+    .chip-action    { background: var(--caution); color: var(--ink-on-signal); }
+    .chip-syncing   { background: var(--signal); color: var(--ink-on-signal); }
+    .chip-buffer    { background: var(--caution-subtle); border-color: var(--caution-border); color: var(--caution-text); }
+    .chip-paused    { background: #141416; border-color: var(--border-strong); color: var(--ink-secondary); }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      height: 30px;
+      padding: 0 10px;
+      border-radius: var(--r-ctrl);
+      border: 1px solid var(--border-strong);
+      background: var(--bg-elevated);
+      color: var(--ink-primary);
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .btn:hover { border-color: var(--border-hover); background: var(--bg-active); }
+    .btn-primary { background: var(--signal); border-color: var(--signal); color: var(--ink-on-signal); font-weight: 700; }
+    .btn-primary:hover { background: var(--signal-hover); border-color: var(--signal-hover); }
+    .btn-danger { background: var(--conflict); border-color: var(--conflict); color: #FFFFFF; font-weight: 700; }
+    .btn-sm { height: 26px; padding: 0 8px; font-size: 11px; }
+
+    @media (pointer: coarse) {
+      .btn, .rail-item { min-height: 48px; }
+    }
+
+    /* Top Console Strip (40px) */
+    .console-bar {
+      height: 40px;
+      background: var(--bg-surface);
+      border-bottom: 1px solid var(--border-hairline);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 12px;
+      gap: 12px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      font-size: 12px;
+      text-transform: uppercase;
+    }
+    .brand-mark {
+      width: 20px;
+      height: 20px;
+      border-radius: var(--r-chip);
+      background: var(--signal);
+      color: var(--ink-on-signal);
+      display: grid;
+      place-items: center;
+      font-family: var(--font-mono);
+      font-weight: 700;
+    }
+    .clock-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      height: 26px;
+      padding: 0 8px;
+      background: var(--bg-well);
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--r-chip);
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 700;
+    }
+
+    /* 3-Column Signal Box Layout */
+    .signal-box-shell {
+      display: grid;
+      grid-template-columns: 232px minmax(0, 1fr) 320px;
+      height: calc(100vh - 40px);
+      overflow: hidden;
+    }
+    .signal-box-shell.login-mode {
+      grid-template-columns: 1fr;
+    }
+
+    /* LEFT DISPATCH RAIL (232px) */
+    .left-rail {
+      background: var(--bg-surface);
+      border-right: 1px solid var(--border-hairline);
+      display: flex;
+      flex-direction: column;
+      overflow-y: auto;
+    }
+    .rail-section {
+      border-bottom: 1px solid var(--border-hairline);
+      padding: 10px 0;
+    }
+    .rail-heading {
+      padding: 0 12px 6px;
+      font-family: var(--font-mono);
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--ink-muted);
+    }
+    .rail-item {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 8px 12px;
+      background: transparent;
+      border: 0;
+      border-left: 2px solid transparent;
+      color: var(--ink-secondary);
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      text-align: left;
+    }
+    .rail-item:hover { background: var(--bg-elevated); color: var(--ink-primary); }
+    .rail-item.active {
+      background: var(--bg-elevated);
+      border-left-color: var(--signal);
+      color: var(--ink-primary);
+      font-weight: 700;
+    }
+    .track-code {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-family: var(--font-mono);
+      font-size: 11px;
+    }
+    .track-swatch { width: 3px; height: 12px; display: inline-block; }
+
+    .source-toggle {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 6px 12px;
+      font-size: 12px;
+      color: var(--ink-primary);
+      cursor: pointer;
+    }
+    .source-toggle:hover { background: var(--bg-elevated); }
+    .source-left { display: flex; align-items: center; gap: 8px; min-width: 0; }
+    .source-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+    .rail-footer {
+      margin-top: auto;
+      padding: 12px;
+      border-top: 1px solid var(--border-hairline);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    /* CENTER CORRIDOR */
+    .center-corridor {
+      background: var(--bg-canvas);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      min-width: 0;
+    }
+    .disruption-mini {
+      background: #1B0B0D;
+      border-bottom: 1px solid var(--conflict-border);
+      border-left: 3px solid var(--conflict);
+      padding: 6px 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 12px;
+    }
+    .center-toolbar {
+      background: var(--bg-surface);
+      border-bottom: 1px solid var(--border-hairline);
+      padding: 8px 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .segmented {
+      display: inline-flex;
+      border: 1px solid var(--border-strong);
+      border-radius: var(--r-ctrl);
+      overflow: hidden;
+      background: var(--bg-well);
+    }
+    .segmented button {
+      border: 0;
+      border-right: 1px solid var(--border-hairline);
+      background: transparent;
+      height: 26px;
+      padding: 0 8px;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--ink-secondary);
+      cursor: pointer;
+    }
+    .segmented button:last-child { border-right: 0; }
+    .segmented button.active { background: var(--signal); color: var(--ink-on-signal); font-weight: 700; }
+
+    .center-scroll { flex: 1; overflow: auto; }
+
+    /* Center Timetable (Tighter 7-day columns in 3-pane desk) */
+    .tt-inner { min-width: 660px; }
+    .tt-head {
+      display: grid;
+      grid-template-columns: 48px repeat(7, minmax(0, 1fr));
+      background: var(--bg-surface);
+      border-bottom: 1px solid var(--border-strong);
+      position: sticky;
+      top: 0;
+      z-index: 10;
+    }
+    .tt-tz {
+      border-right: 1px solid var(--border-hairline);
+      display: grid;
+      place-items: center;
+      font-family: var(--font-mono);
+      font-size: 10px;
+      font-weight: 700;
+      color: var(--ink-muted);
+    }
+    .tt-day {
+      border-right: 1px solid var(--border-hairline);
+      padding: 6px 6px;
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      font-family: var(--font-mono);
+    }
+    .tt-day:last-child { border-right: 0; }
+    .tt-day.today { border-top: 2px solid var(--signal); background: #141110; }
+    .tt-day .dow { font-size: 10px; color: var(--ink-secondary); }
+    .tt-day .dom { font-size: 13px; font-weight: 700; }
+    .tt-day.today .dom { color: var(--signal-text); }
+
+    .tt-body {
+      display: grid;
+      grid-template-columns: 48px repeat(7, minmax(0, 1fr));
+    }
+    .tt-gutter { background: var(--bg-surface); border-right: 1px solid var(--border-hairline); }
+    .tt-hour {
+      height: 46px;
+      padding: 3px 6px 0 0;
+      text-align: right;
+      font-family: var(--font-mono);
+      font-size: 10px;
+      color: var(--ink-muted);
+      border-bottom: 1px solid var(--border-hairline);
+    }
+    .tt-col {
+      position: relative;
+      height: 506px; /* 11h * 46px */
+      border-right: 1px solid var(--border-hairline);
+      background-image: linear-gradient(to bottom, var(--border-hairline) 1px, transparent 1px);
+      background-size: 100% 46px;
+    }
+    .tt-col:last-child { border-right: 0; }
+    .off-hours {
+      position: absolute;
+      left: 0; right: 0;
+      background-image: repeating-linear-gradient(-45deg, #0A0A0B, #0A0A0B 5px, #141417 5px, #141417 6px);
+      pointer-events: none;
+    }
+    .now-needle {
+      position: absolute;
+      left: 0; right: 0; top: 162px; height: 1px;
+      background: var(--signal);
+      z-index: 12;
+      pointer-events: none;
+    }
+    .now-flag {
+      position: absolute;
+      left: -46px; top: -8px;
+      background: var(--signal);
+      color: var(--ink-on-signal);
+      font-family: var(--font-mono);
+      font-size: 9px;
+      font-weight: 700;
+      padding: 1px 3px;
+      border-radius: var(--r-chip);
+    }
+
+    .grid-item {
+      position: absolute;
+      left: 2px; right: 2px;
+      border-radius: var(--r-ctrl);
+      padding: 3px 4px;
+      font-size: 10px;
+      text-align: left;
+      cursor: pointer;
+      overflow: hidden;
+      border: 1px solid transparent;
+    }
+    .grid-item.selected { outline: 2px solid var(--signal); outline-offset: -1px; z-index: 9; }
+    .grid-item.hidden-src { opacity: 0.16; }
+    .ev-c2 { background: var(--track-2-bg); border-left: 3px solid var(--track-2); }
+    .ev-c3 { background: var(--track-3-bg); border-left: 3px solid var(--track-3); }
+    .ev-c4 { background: var(--track-4-bg); border-left: 3px solid var(--track-4); }
+
+    .sl-consensus { background: var(--consensus-subtle); border: 1px solid var(--consensus-border); border-left: 3px solid var(--consensus); }
+    .sl-buffer    { background: var(--caution-subtle); border: 1px solid var(--caution-border); border-left: 3px dashed var(--caution); }
+    .sl-conflict  { background: var(--conflict-subtle); border: 1px solid var(--conflict-border); border-left: 3px solid var(--conflict); }
+    .gi-title { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; }
+    .gi-sub { font-family: var(--font-mono); font-size: 9px; color: var(--ink-secondary); display: block; }
+
+    /* Center Polls List */
+    .dep-row {
+      display: grid;
+      grid-template-columns: 84px 56px 1fr 86px 56px;
+      align-items: center;
+      min-height: 42px;
+      padding: 6px 12px;
+      border-bottom: 1px solid var(--border-hairline);
+      cursor: pointer;
+      width: 100%;
+      background: var(--bg-canvas);
+      border-left: 2px solid transparent;
+      border-right: 0;
+      border-top: 0;
+      text-align: left;
+    }
+    .dep-row:hover { background: var(--bg-elevated); }
+    .dep-row.selected { background: var(--bg-elevated); border-left-color: var(--signal); }
+
+    /* Center Settings */
+    .settings-pad { padding: 16px; display: flex; flex-direction: column; gap: 14px; }
+    .ctrl-box { background: var(--bg-surface); border: 1px solid var(--border-strong); border-radius: var(--r-panel); overflow: hidden; }
+    .ctrl-head { padding: 10px 14px; border-bottom: 1px solid var(--border-hairline); font-family: var(--font-mono); font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; display: flex; justify-content: space-between; }
+    .ctrl-row { display: grid; grid-template-columns: 90px 1fr 80px; align-items: center; padding: 6px 14px; border-bottom: 1px solid var(--border-hairline); min-height: 38px; }
+    .ctrl-row:last-child { border-bottom: 0; }
+    .input-well {
+      height: 30px;
+      background: var(--bg-well);
+      border: 1px solid var(--border-strong);
+      border-radius: var(--r-ctrl);
+      padding: 0 8px;
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: var(--ink-primary);
+    }
+
+    /* DOCKED RIGHT STATION INSPECTOR (320px, Zero Modals) */
+    .right-inspector {
+      background: var(--bg-surface);
+      border-left: 1px solid var(--border-hairline);
+      display: flex;
+      flex-direction: column;
+      overflow-y: auto;
+    }
+    .insp-head {
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--border-hairline);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--ink-secondary);
+    }
+    .insp-body {
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .insp-title { font-size: 15px; font-weight: 700; margin: 0; }
+    .kv-box { border: 1px solid var(--border-hairline); background: var(--bg-canvas); }
+    .kv-row {
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 7px 10px;
+      border-bottom: 1px solid var(--border-hairline);
+      font-size: 12px;
+    }
+    .kv-row:last-child { border-bottom: 0; }
+    .kv-k { font-family: var(--font-mono); font-size: 10px; color: var(--ink-secondary); text-transform: uppercase; letter-spacing: 0.06em; }
+    .log-row {
+      display: flex;
+      justify-content: space-between;
+      padding: 6px 10px;
+      border-bottom: 1px solid var(--border-hairline);
+      font-family: var(--font-mono);
+      font-size: 11px;
+    }
+    .log-row:last-child { border-bottom: 0; }
+
+    /* Login Stage */
+    .login-stage {
+      height: calc(100vh - 40px);
+      display: grid;
+      place-items: center;
+      padding: 24px;
+    }
+    .login-console {
+      width: 100%;
+      max-width: 380px;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-strong);
+      border-top: 2px solid var(--signal);
+      border-radius: var(--r-panel);
+      overflow: hidden;
+    }
+    .center-view { display: none; }
+    .center-view.active { display: block; }
+
+    @media (max-width: 1024px) {
+      .signal-box-shell { grid-template-columns: 1fr; height: auto; overflow: visible; }
+      .left-rail, .right-inspector { border: 0; border-bottom: 1px solid var(--border-strong); }
+    }
+  </style>
+</head>
+<body>
+  <header class="console-bar">
+    <div class="brand">
+      <span class="brand-mark">M</span>
+      <span>MEETMESH // SIGNAL BOX</span>
+      <span class="mono" style="color:var(--signal-text);font-weight:500;">PLAN B</span>
+    </div>
+    <div style="display:flex;align-items:center;gap:8px;">
+      <span class="chip chip-conflict">2 FAULTS</span>
+      <button class="btn btn-sm mono" id="solariDemoBtn">TEST SOLARI</button>
+      <span class="clock-pill">11:32 AMS</span>
+      <span class="mono" style="font-size:11px;color:var(--ink-secondary);">ALICE</span>
+    </div>
+  </header>
+
+  <div class="signal-box-shell" id="shell">
+    <!-- LEFT DISPATCH RAIL -->
+    <aside class="left-rail" id="leftRail" aria-label="Dispatch rail">
+      <div class="rail-section">
+        <div class="rail-heading">STATIONS</div>
+        <button class="rail-item active" data-center="timetable"><span>Timetable</span><span class="mono" style="font-size:10px;color:var(--ink-muted);">WK</span></button>
+        <button class="rail-item" data-center="polls"><span>Polls Board</span><span class="chip chip-conflict" style="height:16px;font-size:10px;">2</span></button>
+        <button class="rail-item" data-center="settings"><span>Settings</span><span class="mono" style="font-size:10px;color:var(--ink-muted);">24H</span></button>
+        <button class="rail-item" data-center="login"><span>Login Terminal</span><span class="mono" style="font-size:10px;color:var(--ink-muted);">AUTH</span></button>
+      </div>
+
+      <div class="rail-section">
+        <div class="rail-heading">TRACKS (POLL GROUPS)</div>
+        <button class="rail-item active" data-track="all">
+          <span class="track-code"><span class="track-swatch" style="background:var(--ink-primary);"></span>ALL TRACKS</span>
+          <span class="mono" style="font-size:11px;">5</span>
+        </button>
+        <button class="rail-item" data-track="t1">
+          <span class="track-code"><span class="track-swatch" style="background:var(--track-1);"></span>T1 WORK</span>
+          <span class="mono" style="font-size:11px;color:var(--conflict-text);">3 · 1!</span>
+        </button>
+        <button class="rail-item" data-track="t2">
+          <span class="track-code"><span class="track-swatch" style="background:var(--track-2);"></span>T2 SOCIAL</span>
+          <span class="mono" style="font-size:11px;color:var(--caution-text);">2 · 1!</span>
+        </button>
+      </div>
+
+      <div class="rail-section">
+        <div class="rail-heading">CALENDAR SOURCES (LIVE)</div>
+        <label class="source-toggle">
+          <span class="source-left"><span class="track-swatch" style="background:var(--track-2);"></span><span class="source-name">Work Primary (G)</span></span>
+          <input type="checkbox" checked data-src-toggle="c2" />
+        </label>
+        <label class="source-toggle">
+          <span class="source-left"><span class="track-swatch" style="background:var(--track-3);"></span><span class="source-name">Engineering (G)</span></span>
+          <input type="checkbox" checked data-src-toggle="c3" />
+        </label>
+        <label class="source-toggle">
+          <span class="source-left"><span class="track-swatch" style="background:var(--track-4);"></span><span class="source-name">Releases (.ics)</span></span>
+          <input type="checkbox" checked data-src-toggle="c4" />
+        </label>
+      </div>
+
+      <div class="rail-footer">
+        <button class="btn btn-primary mono" style="width:100%;">+ ADD POLL</button>
+      </div>
+    </aside>
+
+    <!-- CENTER CORRIDOR -->
+    <main class="center-corridor" id="centerCorridor">
+      <div class="disruption-mini">
+        <div style="display:flex;align-items:center;gap:8px;min-width:0;">
+          <span class="chip chip-conflict">FAULT</span>
+          <span class="mono" style="font-weight:700;">CalendarAuthFailed</span>
+          <span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Partner Architecture Review</span>
+        </div>
+        <button class="btn btn-sm btn-danger mono" data-inspect="poll-fault">INSPECT</button>
+      </div>
+
+      <!-- CENTER VIEW 1: TIMETABLE -->
+      <div class="center-view active" id="center-timetable" style="height:100%;display:flex;flex-direction:column;">
+        <div class="center-toolbar">
+          <div style="display:flex;align-items:center;gap:8px;">
+            <div class="segmented">
+              <button type="button" id="pbPrev">&lt;</button>
+              <button type="button" id="pbToday">TODAY</button>
+              <button type="button" id="pbNext">&gt;</button>
+            </div>
+            <span class="mono" id="pbRange" style="font-size:14px;font-weight:700;">14–20 DEC 2026</span>
+          </div>
+          <div class="segmented">
+            <button type="button" class="active">WEEK</button>
+            <button type="button">MONTH</button>
+          </div>
+        </div>
+
+        <div class="center-scroll">
+          <div class="tt-inner">
+            <div class="tt-head">
+              <div class="tt-tz">AMS</div>
+              <div class="tt-day"><span class="dow">MON</span><span class="dom">14</span></div>
+              <div class="tt-day"><span class="dow">TUE</span><span class="dom">15</span></div>
+              <div class="tt-day today"><span class="dow">WED</span><span class="dom">16</span></div>
+              <div class="tt-day"><span class="dow">THU</span><span class="dom">17</span></div>
+              <div class="tt-day"><span class="dow">FRI</span><span class="dom">18</span></div>
+              <div class="tt-day"><span class="dow">SAT</span><span class="dom">19</span></div>
+              <div class="tt-day"><span class="dow">SUN</span><span class="dom">20</span></div>
+            </div>
+            <div class="tt-body">
+              <div class="tt-gutter">
+                <div class="tt-hour">08:00</div><div class="tt-hour">09:00</div><div class="tt-hour">10:00</div>
+                <div class="tt-hour">11:00</div><div class="tt-hour">12:00</div><div class="tt-hour">13:00</div>
+                <div class="tt-hour">14:00</div><div class="tt-hour">15:00</div><div class="tt-hour">16:00</div>
+                <div class="tt-hour">17:00</div><div class="tt-hour">18:00</div>
+              </div>
+
+              <div class="tt-col">
+                <div class="off-hours" style="top:0;height:46px;"></div>
+                <div class="off-hours" style="top:414px;height:92px;"></div>
+                <button class="grid-item ev-c2" data-src="c2" data-inspect="ev-standup" style="top:69px;height:46px;">
+                  <span class="gi-sub">09:30</span><span class="gi-title">Standup</span>
+                </button>
+                <button class="grid-item sl-consensus" data-track-item="t1" data-inspect="slot-consensus" style="top:230px;height:69px;">
+                  <span class="gi-sub" style="color:var(--consensus-text);">CONSENSUS</span>
+                  <span class="gi-title">Q1 Planning</span>
+                </button>
+              </div>
+
+              <div class="tt-col">
+                <div class="off-hours" style="top:0;height:46px;"></div>
+                <div class="off-hours" style="top:414px;height:92px;"></div>
+                <button class="grid-item ev-c3" data-src="c3" data-inspect="ev-arch" style="top:138px;height:69px;">
+                  <span class="gi-sub">11:00</span><span class="gi-title">SyncWorker Arch</span>
+                </button>
+                <button class="grid-item sl-buffer" data-track-item="t1" data-inspect="slot-buffer" style="top:207px;height:46px;">
+                  <span class="gi-sub" style="color:var(--caution-text);">BUFFER</span>
+                  <span class="gi-title">Q1 Planning</span>
+                </button>
+              </div>
+
+              <div class="tt-col">
+                <div class="off-hours" style="top:0;height:46px;"></div>
+                <div class="off-hours" style="top:414px;height:92px;"></div>
+                <div class="now-needle"><span class="now-flag">11:32</span></div>
+                <button class="grid-item ev-c2" data-src="c2" data-inspect="ev-audit" style="top:92px;height:46px;right:52%;">
+                  <span class="gi-sub">10:00</span><span class="gi-title">Audit</span>
+                </button>
+                <button class="grid-item sl-conflict selected" data-track-item="t1" data-inspect="slot-conflict" style="top:92px;height:46px;left:50%;">
+                  <span class="gi-sub" style="color:var(--conflict-text);">CONFLICT</span>
+                  <span class="gi-title">Critique</span>
+                </button>
+                <button class="grid-item sl-consensus" data-track-item="t1" data-inspect="slot-consensus" style="top:276px;height:69px;">
+                  <span class="gi-sub" style="color:var(--consensus-text);">CONSENSUS</span>
+                  <span class="gi-title">Q1 Planning</span>
+                </button>
+              </div>
+
+              <div class="tt-col">
+                <div class="off-hours" style="top:0;height:46px;"></div>
+                <div class="off-hours" style="top:414px;height:92px;"></div>
+                <button class="grid-item ev-c4" data-src="c4" data-inspect="ev-release" style="top:184px;height:92px;">
+                  <span class="gi-sub">12:00</span><span class="gi-title">Release Dry-Run</span>
+                </button>
+                <button class="grid-item sl-consensus" data-track-item="t1" data-inspect="slot-consensus" style="top:322px;height:46px;">
+                  <span class="gi-sub" style="color:var(--consensus-text);">CONSENSUS</span>
+                  <span class="gi-title">Design Critique</span>
+                </button>
+              </div>
+
+              <div class="tt-col">
+                <div class="off-hours" style="top:0;height:46px;"></div>
+                <div class="off-hours" style="top:414px;height:92px;"></div>
+                <button class="grid-item sl-consensus" data-track-item="t1" data-inspect="slot-consensus" style="top:138px;height:46px;">
+                  <span class="gi-sub" style="color:var(--consensus-text);">CONSENSUS</span>
+                  <span class="gi-title">Q1 Planning</span>
+                </button>
+                <button class="grid-item sl-buffer" data-track-item="t2" data-inspect="slot-social" style="top:437px;height:55px;">
+                  <span class="gi-sub" style="color:var(--caution-text);">MAYBE</span>
+                  <span class="gi-title">Boardgame</span>
+                </button>
+              </div>
+
+              <div class="tt-col">
+                <div class="off-hours" style="top:0;height:506px;"></div>
+                <button class="grid-item sl-consensus" data-track-item="t2" data-inspect="slot-social" style="top:276px;height:92px;">
+                  <span class="gi-sub" style="color:var(--consensus-text);">CONSENSUS</span>
+                  <span class="gi-title">Boardgame (T2)</span>
+                </button>
+              </div>
+
+              <div class="tt-col"><div class="off-hours" style="top:0;height:506px;"></div></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- CENTER VIEW 2: POLLS BOARD -->
+      <div class="center-view" id="center-polls" style="height:100%;overflow:auto;">
+        <div class="center-toolbar">
+          <div class="segmented">
+            <button type="button" class="active">ACTIVE (5)</button>
+            <button type="button">ALERTS (2)</button>
+            <button type="button">ARCHIVED (3)</button>
+          </div>
+          <span class="mono" style="font-size:11px;color:var(--ink-muted);">CLICK ROW TO INSPECT INLINE</span>
+        </div>
+        <button class="dep-row selected" id="pbSyncRow" data-track-item="t1" data-inspect="poll-q1">
+          <span><span class="chip chip-synced" id="pbSyncChip">SYNCED</span></span>
+          <span class="mono" style="color:var(--ink-secondary);font-size:11px;">T1·LM</span>
+          <span style="font-weight:500;">Q1 Planning Sync</span>
+          <span class="mono" id="pbSyncRatio" style="color:var(--consensus-text);font-size:12px;">12/16</span>
+          <span class="mono" style="color:var(--ink-secondary);font-size:11px;">11:04</span>
+        </button>
+        <button class="dep-row" data-track-item="t1" data-inspect="poll-fault">
+          <span><span class="chip chip-conflict">FAULT</span></span>
+          <span class="mono" style="color:var(--ink-secondary);font-size:11px;">T1·DP</span>
+          <span style="font-weight:500;">Partner Architecture Review</span>
+          <span class="mono" style="color:var(--conflict-text);font-size:12px;">0/12</span>
+          <span class="mono" style="color:var(--ink-secondary);font-size:11px;">10:41</span>
+        </button>
+        <button class="dep-row" data-track-item="t1" data-inspect="slot-conflict">
+          <span><span class="chip chip-paused">PAUSED</span></span>
+          <span class="mono" style="color:var(--ink-secondary);font-size:11px;">T1·DP</span>
+          <span style="font-weight:500;">Design Critique — Sprint 14</span>
+          <span class="mono" style="color:var(--ink-secondary);font-size:12px;">6/10</span>
+          <span class="mono" style="color:var(--ink-secondary);font-size:11px;">08:15</span>
+        </button>
+        <button class="dep-row" data-track-item="t2" data-inspect="slot-social">
+          <span><span class="chip chip-action">ACTION</span></span>
+          <span class="mono" style="color:var(--ink-secondary);font-size:11px;">T2·TF</span>
+          <span style="font-weight:500;">Friday Boardgame Night</span>
+          <span class="mono" style="color:var(--caution-text);font-size:12px;">4/6</span>
+          <span class="mono" style="color:var(--ink-secondary);font-size:11px;">09:50</span>
+        </button>
+        <button class="dep-row" data-track-item="t2" data-inspect="poll-q1">
+          <span><span class="chip chip-synced">SYNCED</span></span>
+          <span class="mono" style="color:var(--ink-secondary);font-size:11px;">T2·LM</span>
+          <span style="font-weight:500;">Winter Dinner Meetup</span>
+          <span class="mono" style="color:var(--consensus-text);font-size:12px;">8/8</span>
+          <span class="mono" style="color:var(--ink-secondary);font-size:11px;">11:28</span>
+        </button>
+      </div>
+
+      <!-- CENTER VIEW 3: SETTINGS -->
+      <div class="center-view" id="center-settings" style="height:100%;overflow:auto;">
+        <div class="settings-pad">
+          <div class="ctrl-box">
+            <div class="ctrl-head"><span>AVAILABILITY PARAMETERS</span><span style="color:var(--ink-secondary);">CET+01</span></div>
+            <div style="display:grid;grid-template-columns:2fr 1fr 1fr;gap:12px;padding:12px 14px;">
+              <div><div class="mono" style="font-size:10px;color:var(--ink-secondary);margin-bottom:4px;">TIMEZONE</div><input class="input-well" style="width:100%;" value="Europe/Amsterdam" /></div>
+              <div><div class="mono" style="font-size:10px;color:var(--ink-secondary);margin-bottom:4px;">PRE-BUFFER (MIN)</div><input class="input-well" style="width:100%;" value="15" /></div>
+              <div><div class="mono" style="font-size:10px;color:var(--ink-secondary);margin-bottom:4px;">POST-BUFFER (MIN)</div><input class="input-well" style="width:100%;" value="15" /></div>
+            </div>
+          </div>
+          <div class="ctrl-box">
+            <div class="ctrl-head"><span>OPERATING WINDOWS (24H)</span><span>MON–SUN</span></div>
+            <div class="ctrl-row"><span class="mono">MON–THU</span><span class="mono">09:00 → 17:00</span><span class="mono" style="text-align:right;color:var(--ink-secondary);">08h00m</span></div>
+            <div class="ctrl-row"><span class="mono">FRI</span><span class="mono">09:00 → 01:00 <span class="chip chip-buffer" style="height:16px;font-size:9px;">+1D</span></span><span class="mono" style="text-align:right;color:var(--signal-text);">NIGHT</span></div>
+            <div class="ctrl-row" style="opacity:0.55;"><span class="mono">SAT–SUN</span><span class="mono">OUT OF SERVICE</span><span class="mono" style="text-align:right;">—</span></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- CENTER VIEW 4: LOGIN -->
+      <div class="center-view" id="center-login">
+        <div class="login-stage">
+          <div class="login-console">
+            <div style="padding:14px 18px;border-bottom:1px solid var(--border-hairline);display:flex;justify-content:space-between;align-items:center;">
+              <div class="brand"><span class="brand-mark">M</span><span>MEETMESH // ACCESS</span></div>
+              <span class="mono" style="font-size:10px;color:var(--ink-secondary);">SIGNAL BOX</span>
+            </div>
+            <div style="padding:18px;display:flex;flex-direction:column;gap:14px;">
+              <div><div class="mono" style="font-size:10px;color:var(--ink-secondary);margin-bottom:4px;">OPERATOR EMAIL</div><input class="input-well" style="width:100%;" value="alice@meet-mesh.local" /></div>
+              <div><div class="mono" style="font-size:10px;color:var(--ink-secondary);margin-bottom:4px;">ACCESS KEY</div><input class="input-well" type="password" style="width:100%;" value="••••••••••••" /></div>
+              <button class="btn btn-primary mono" style="height:36px;width:100%;" data-center="timetable">AUTHENTICATE</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </main>
+
+    <!-- DOCKED RIGHT STATION INSPECTOR (Zero Modals) -->
+    <aside class="right-inspector" id="rightInspector" aria-label="Station Inspector">
+      <div class="insp-head">
+        <span>STATION INSPECTOR</span>
+        <span style="color:var(--signal-text);">LIVE</span>
+      </div>
+      <div class="insp-body" id="inspectorBody"></div>
+    </aside>
+  </div>
+
+  <script>
+    const INSPECTOR_DATA = {
+      'slot-conflict': {
+        chipClass: 'chip-conflict', chipText: 'CONFLICT · BUSY',
+        title: 'Design Critique — Sprint 14',
+        rows: [
+          ['WINDOW', 'WED 16 · 10:00–11:00'],
+          ['TRACK / PROV', 'T1 WORK · Datumprikker'],
+          ['EVALUATION', 'BusyConflict'],
+          ['BLOCKED BY', 'Security Audit (Google)'],
+          ['SUBMITTED', 'Unavailable']
+        ],
+        logs: [
+          ['11:04', 'SYNCED', '6/10 OPEN'],
+          ['09:15', 'SYNCED', '7/10 OPEN'],
+          ['08:02', 'QUEUED', '—']
+        ]
+      },
+      'slot-consensus': {
+        chipClass: 'chip-consensus', chipText: 'CONSENSUS · OPEN',
+        title: 'Q1 Planning Sync',
+        rows: [
+          ['WINDOW', 'WED 16 · 14:00–15:30'],
+          ['TRACK / PROV', 'T1 WORK · LettuceMeet'],
+          ['EVALUATION', 'Available'],
+          ['BUFFERS', '±15m clear'],
+          ['SUBMITTED', 'Available']
+        ],
+        logs: [
+          ['11:04', 'SYNCED', '12/16 OPEN'],
+          ['08:30', 'SYNCED', '12/16 OPEN']
+        ]
+      },
+      'slot-buffer': {
+        chipClass: 'chip-buffer', chipText: 'BUFFER · MAYBE',
+        title: 'Q1 Planning Sync',
+        rows: [
+          ['WINDOW', 'TUE 15 · 12:30–13:30'],
+          ['EVALUATION', 'BufferConflict'],
+          ['ADJACENT', 'SyncWorker Arch (12:30)'],
+          ['SUBMITTED', 'If needed (Maybe)']
+        ],
+        logs: [['11:04', 'SYNCED', '12/16 +2M']]
+      },
+      'poll-fault': {
+        chipClass: 'chip-conflict', chipText: 'FAULT · RETRY',
+        title: 'Partner Architecture Review',
+        rows: [
+          ['ERROR CODE', 'CalendarAuthFailed'],
+          ['TRACK / PROV', 'T1 WORK · Datumprikker'],
+          ['FAILURES', '3 consecutive'],
+          ['LAST TRY', '10:41 AMS']
+        ],
+        logs: [
+          ['10:41', 'FAULT', 'AuthFailed'],
+          ['10:11', 'FAULT', 'AuthFailed'],
+          ['09:41', 'FAULT', 'AuthFailed']
+        ]
+      },
+      'poll-q1': {
+        chipClass: 'chip-synced', chipText: 'SYNCED',
+        title: 'Q1 Planning Sync',
+        rows: [
+          ['TRACK / PROV', 'T1 WORK · LettuceMeet'],
+          ['CONSENSUS', '12/16 OPEN · 2 MAYBE'],
+          ['HOURS', 'Inherited (T1 09:00–17:00)'],
+          ['LAST SYNC', '11:04 AMS']
+        ],
+        logs: [
+          ['11:04', 'SYNCED', '12/16 OPEN'],
+          ['08:30', 'SYNCED', '11/16 OPEN']
+        ]
+      },
+      'slot-social': {
+        chipClass: 'chip-action', chipText: 'ACTION REQUIRED',
+        title: 'Friday Boardgame Night',
+        rows: [
+          ['TRACK / PROV', 'T2 SOCIAL · Timeful'],
+          ['ERROR CODE', 'AuthRequired'],
+          ['CONSENSUS', '4/6 OPEN'],
+          ['HOURS', 'T2 FRI–SUN 18:00–01:00']
+        ],
+        logs: [['09:50', 'ACTION', 'Token expired']]
+      },
+      'ev-standup': {
+        chipClass: 'chip-paused', chipText: 'CALENDAR BUSY',
+        title: 'Platform Standup',
+        rows: [['TIME', 'MON 14 · 09:30–10:30'], ['SOURCE', 'Google · Work Primary'], ['RULE', 'Blocks availability (±15m)']],
+        logs: [['11:00', 'WEBHOOK', 'Push received']]
+      },
+      'ev-arch': {
+        chipClass: 'chip-paused', chipText: 'CALENDAR BUSY',
+        title: 'SyncWorker Architecture',
+        rows: [['TIME', 'TUE 15 · 11:00–12:30'], ['SOURCE', 'Google · Engineering'], ['RULE', 'Blocks availability (±15m)']],
+        logs: [['11:00', 'WEBHOOK', 'Push received']]
+      },
+      'ev-audit': {
+        chipClass: 'chip-paused', chipText: 'CALENDAR BUSY',
+        title: 'Security Audit',
+        rows: [['TIME', 'WED 16 · 10:00–11:00'], ['SOURCE', 'Google · Work Primary'], ['CONFLICTS', 'Design Critique (10:00)']],
+        logs: [['11:00', 'WEBHOOK', 'Push received']]
+      },
+      'ev-release': {
+        chipClass: 'chip-paused', chipText: 'ICS FEED BUSY',
+        title: 'Release Dry-Run (ICS)',
+        rows: [['TIME', 'THU 17 · 12:00–14:00'], ['SOURCE', 'ICS · Releases Feed'], ['CACHE', 'TTL 15m']],
+        logs: [['11:20', 'FETCH', 'HTTP 304']]
+      }
+    };
+
+    const inspBody = document.getElementById('inspectorBody');
+    function renderInspector(key) {
+      const d = INSPECTOR_DATA[key] || INSPECTOR_DATA['slot-conflict'];
+      inspBody.innerHTML = `
+        <div><span class="chip ${d.chipClass} solari-tick">${d.chipText}</span></div>
+        <h2 class="insp-title">${d.title}</h2>
+        <div class="kv-box">
+          ${d.rows.map(([k, v]) => `<div class="kv-row"><span class="kv-k">${k}</span><span class="mono" style="text-align:right;">${v}</span></div>`).join('')}
+        </div>
+        <div style="display:flex;gap:6px;">
+          <button class="btn btn-primary mono" style="flex:1;" id="inspSyncBtn">SYNC NOW</button>
+          <button class="btn mono">OVERRIDES</button>
+        </div>
+        <div>
+          <div class="mono" style="font-size:10px;color:var(--ink-muted);letter-spacing:0.08em;margin-bottom:6px;">SYNC ATTEMPT LOG</div>
+          <div class="kv-box">
+            ${d.logs.map(([t, s, r]) => `<div class="log-row"><span style="color:var(--ink-secondary);">${t}</span><span>${s}</span><span style="color:var(--ink-secondary);">${r}</span></div>`).join('')}
+          </div>
+        </div>`;
+      const syncBtn = document.getElementById('inspSyncBtn');
+      if (syncBtn) syncBtn.addEventListener('click', runSyncDemo);
+    }
+    renderInspector('slot-conflict');
+
+    document.querySelectorAll('[data-inspect]').forEach(el => {
+      el.addEventListener('click', () => {
+        document.querySelectorAll('.grid-item.selected, .dep-row.selected').forEach(x => x.classList.remove('selected'));
+        el.classList.add('selected');
+        renderInspector(el.dataset.inspect);
+      });
+    });
+
+    // Center navigation
+    const shell = document.getElementById('shell');
+    const leftRail = document.getElementById('leftRail');
+    const rightInspector = document.getElementById('rightInspector');
+
+    function setCenter(name) {
+      document.querySelectorAll('.center-view').forEach(v => {
+        const isMatch = v.id === 'center-' + name;
+        v.classList.toggle('active', isMatch);
+        v.style.display = isMatch ? (name === 'timetable' ? 'flex' : 'block') : 'none';
+      });
+      document.querySelectorAll('[data-center]').forEach(b => b.classList.toggle('active', b.dataset.center === name));
+      const isLogin = name === 'login';
+      shell.classList.toggle('login-mode', isLogin);
+      leftRail.style.display = isLogin ? 'none' : 'flex';
+      rightInspector.style.display = isLogin ? 'none' : 'flex';
+    }
+    document.querySelectorAll('[data-center]').forEach(b => b.addEventListener('click', () => setCenter(b.dataset.center)));
+
+    // Live track filtering
+    document.querySelectorAll('[data-track]').forEach(b => {
+      b.addEventListener('click', () => {
+        document.querySelectorAll('[data-track]').forEach(x => x.classList.remove('active'));
+        b.classList.add('active');
+        const t = b.dataset.track;
+        document.querySelectorAll('[data-track-item]').forEach(item => {
+          item.style.opacity = (t === 'all' || item.dataset.trackItem === t) ? '1' : '0.18';
+        });
+      });
+    });
+
+    // Live calendar source toggles
+    document.querySelectorAll('[data-src-toggle]').forEach(cb => {
+      cb.addEventListener('change', () => {
+        const src = cb.dataset.srcToggle;
+        document.querySelectorAll(`[data-src="${src}"]`).forEach(ev => {
+          ev.classList.toggle('hidden-src', !cb.checked);
+        });
+      });
+    });
+
+    // Solari demo
+    function triggerSolari(el) { el.classList.remove('solari-tick'); void el.offsetWidth; el.classList.add('solari-tick'); }
+    function runSyncDemo() {
+      setCenter('polls');
+      const row = document.getElementById('pbSyncRow');
+      const chip = document.getElementById('pbSyncChip');
+      const ratio = document.getElementById('pbSyncRatio');
+      row.classList.add('rail-syncing');
+      chip.className = 'chip chip-syncing';
+      chip.textContent = 'SYNCING';
+      triggerSolari(chip);
+      setTimeout(() => {
+        row.classList.remove('rail-syncing');
+        chip.className = 'chip chip-synced';
+        chip.textContent = 'SYNCED';
+        ratio.textContent = ratio.textContent === '12/16' ? '13/16' : '12/16';
+        triggerSolari(chip);
+        triggerSolari(ratio);
+      }, 1300);
+    }
+    document.getElementById('solariDemoBtn').addEventListener('click', runSyncDemo);
+  </script>
+</body>
+</html>

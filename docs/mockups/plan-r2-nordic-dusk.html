@@ -1,0 +1,1229 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MeetMesh — R2: Nordic Dusk (Petrol-Slate &amp; Unified Poll-Calendar Split)</title>
+  <style>
+    :root {
+      --font-sans: "IBM Plex Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+      /* R2: Nordic Dusk — Abyssal Petrol-Slate & Arctic Teal */
+      --bg-well: #091015;
+      --bg-canvas: #0D151B;
+      --bg-surface: #131E26;
+      --bg-elevated: #1A2934;
+      --bg-active: #213442;
+      --bg-today: #11222C;
+
+      --border-hairline: #213240;
+      --border-strong: #2E4456;
+      --border-hover: #416078;
+
+      --ink-primary: #E6EEF4;
+      --ink-secondary: #93A8B8;
+      --ink-muted: #768C9E;
+      --ink-on-accent: #08171A;
+
+      --accent: #2DD4BF;
+      --accent-hover: #5EEAD4;
+      --accent-soft: #102B2B;
+      --accent-border: #1F6B64;
+      --accent-text: #5EEAD4;
+
+      /* Semantic Status Chips (WCAG AAA on Petrol-Slate) */
+      --avail-bg: #102B26; --avail-border: #1F6658; --avail-ink: #6EE7C8; --avail-bar: #34D399;
+      --maybe-bg: #2A2212; --maybe-border: #6E5320; --maybe-ink: #FCD36A; --maybe-bar: #F5B951;
+      --conf-bg:  #2D161C; --conf-border:  #7A303E; --conf-ink:  #FCA5B0; --conf-bar:  #F47174;
+      --sync-bg:  #102B2B; --sync-border:  #1F6B64; --sync-ink:  #5EEAD4; --sync-bar:  #2DD4BF;
+      --mute-bg:  #182530; --mute-border:  #2E4456; --mute-ink:  #93A8B8;
+
+      /* Purple-free Nordic Calendar Accents */
+      --cal-1: #E08A5B; --cal-1-bg: #241D1A;
+      --cal-2: #56A8E8; --cal-2-bg: #132332;
+      --cal-3: #38BFA7; --cal-3-bg: #102624;
+      --cal-4: #D8A648; --cal-4-bg: #242116;
+
+      --hatch-a: #0D151B;
+      --hatch-b: #131E26;
+
+      --top-highlight: inset 0 1px 0 rgba(230, 238, 244, 0.06);
+      --r-chip: 4px;
+      --r-ctrl: 6px;
+      --r-card: 8px;
+      --r-panel: 10px;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+    html, body {
+      margin: 0; padding: 0; height: 100%;
+      background: var(--bg-canvas);
+      color: var(--ink-primary);
+      font-family: var(--font-sans);
+      font-size: 13px;
+      line-height: 1.45;
+      -webkit-font-smoothing: antialiased;
+    }
+    .mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums lining-nums; }
+    .num { font-variant-numeric: tabular-nums lining-nums; }
+    button, input { font: inherit; color: inherit; }
+    button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+    /* Mechanical Detent & Arctic Sweep */
+    @keyframes detent-tick {
+      0% { transform: translateY(-2px); box-shadow: inset 0 1px 0 0 var(--accent); }
+      55% { transform: translateY(0); box-shadow: inset 0 1px 0 0 var(--accent); }
+      100% { transform: translateY(0); box-shadow: inset 0 1px 0 0 transparent; }
+    }
+    .detent-tick { animation: detent-tick 150ms cubic-bezier(0.2, 0.9, 0.3, 1.0) both; }
+
+    @keyframes sync-sweep {
+      0% { background-position: 200% 0; }
+      100% { background-position: -200% 0; }
+    }
+    .sync-sweep { position: relative; }
+    .sync-sweep::after {
+      content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 2px;
+      background: linear-gradient(90deg, transparent 0%, var(--accent) 42%, #99F6E4 50%, var(--accent) 58%, transparent 100%);
+      background-size: 200% 100%;
+      animation: sync-sweep 1.15s linear infinite;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .detent-tick { animation: none; outline: 1px solid var(--accent); }
+      .sync-sweep::after { animation: none; background: var(--accent); }
+    }
+
+    /* Chips */
+    .chip {
+      display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+      height: 20px; padding: 0 7px; border-radius: var(--r-chip);
+      font-size: 11px; font-weight: 600; line-height: 1;
+      border: 1px solid transparent; white-space: nowrap;
+    }
+    .chip-dot { width: 5px; height: 5px; border-radius: 50%; flex-shrink: 0; }
+    .chip-available { background: var(--avail-bg); border-color: var(--avail-border); color: var(--avail-ink); }
+    .chip-maybe     { background: var(--maybe-bg); border-color: var(--maybe-border); color: var(--maybe-ink); }
+    .chip-conflict  { background: var(--conf-bg);  border-color: var(--conf-border);  color: var(--conf-ink); }
+    .chip-syncing   { background: var(--sync-bg);  border-color: var(--sync-border);  color: var(--sync-ink); }
+    .chip-muted     { background: var(--mute-bg);  border-color: var(--mute-border);  color: var(--mute-ink); }
+
+    /* Buttons */
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      height: 30px; padding: 0 11px; border-radius: var(--r-ctrl);
+      border: 1px solid var(--border-strong);
+      background: var(--bg-elevated); color: var(--ink-primary);
+      box-shadow: var(--top-highlight);
+      font-size: 12px; font-weight: 500; cursor: pointer; white-space: nowrap;
+    }
+    .btn:hover { border-color: var(--border-hover); background: var(--bg-active); }
+    .btn-primary {
+      background: var(--accent); border-color: var(--accent); color: var(--ink-on-accent); font-weight: 700;
+    }
+    .btn-primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
+    .btn-danger { background: var(--conf-bg); border-color: var(--conf-border); color: var(--conf-ink); }
+    .btn-sm { height: 26px; padding: 0 9px; font-size: 11px; }
+
+    @media (pointer: coarse) {
+      .btn, .rail-btn, .poll-card { min-height: 44px; }
+    }
+
+    /* SHELL: 56px Icon Rail + Main Viewport */
+    .nordic-shell {
+      display: grid;
+      grid-template-columns: 56px minmax(0, 1fr);
+      height: 100vh;
+      overflow: hidden;
+    }
+
+    /* 56px Slim Icon Rail */
+    .icon-rail {
+      background: var(--bg-well);
+      border-right: 1px solid var(--border-hairline);
+      display: flex; flex-direction: column; align-items: center;
+      padding: 12px 0; gap: 8px;
+    }
+    .brand-mark {
+      width: 32px; height: 32px; border-radius: 8px;
+      background: var(--accent); color: var(--ink-on-accent);
+      display: grid; place-items: center;
+      font-family: var(--font-mono); font-weight: 700; font-size: 14px;
+      margin-bottom: 10px;
+      box-shadow: 0 0 14px rgba(45, 212, 191, 0.25);
+    }
+    .rail-btn {
+      position: relative;
+      width: 38px; height: 38px; border-radius: 8px;
+      border: 1px solid transparent; background: transparent;
+      color: var(--ink-muted); cursor: pointer;
+      display: grid; place-items: center;
+      transition: all 120ms ease;
+    }
+    .rail-btn:hover { background: var(--bg-surface); color: var(--ink-primary); }
+    .rail-btn.active {
+      background: var(--accent-soft); border-color: var(--accent-border); color: var(--accent-text);
+    }
+    .rail-badge {
+      position: absolute; top: 4px; right: 4px;
+      width: 8px; height: 8px; border-radius: 50%;
+      background: var(--conf-bar); border: 1.5px solid var(--bg-well);
+    }
+    .rail-spacer { flex: 1; }
+    .rail-add {
+      width: 36px; height: 36px; border-radius: 8px;
+      border: 0; background: var(--accent); color: var(--ink-on-accent);
+      font-size: 18px; font-weight: 700; cursor: pointer;
+      display: grid; place-items: center;
+    }
+    .rail-add:hover { background: var(--accent-hover); }
+    .rail-avatar {
+      width: 32px; height: 32px; border-radius: 50%;
+      background: var(--bg-elevated); border: 1px solid var(--border-strong);
+      color: var(--ink-primary); font-size: 11px; font-weight: 700;
+      display: grid; place-items: center; margin-top: 6px;
+    }
+
+    /* Right Workspace Area */
+    .workspace-col {
+      display: flex; flex-direction: column; min-width: 0; overflow: hidden;
+    }
+
+    /* Top Header (46px) */
+    .topbar {
+      height: 46px;
+      background: var(--bg-surface);
+      border-bottom: 1px solid var(--border-hairline);
+      padding: 0 16px;
+      display: flex; align-items: center; justify-content: space-between; gap: 12px;
+      flex-shrink: 0;
+    }
+    .top-title { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 14px; }
+    .variant-tag {
+      font-family: var(--font-mono); font-size: 10px; font-weight: 600;
+      color: var(--accent-text); background: var(--accent-soft);
+      border: 1px solid var(--accent-border); padding: 2px 7px; border-radius: 999px;
+    }
+    .clock-pill {
+      display: inline-flex; align-items: center; gap: 6px;
+      height: 26px; padding: 0 9px; border-radius: var(--r-chip);
+      background: var(--bg-well); border: 1px solid var(--border-hairline);
+      font-family: var(--font-mono); font-size: 11px; color: var(--ink-secondary);
+    }
+
+    /* Alert Strip */
+    .alert-bar {
+      background: var(--conf-bg);
+      border-bottom: 1px solid var(--conf-border);
+      border-left: 3px solid var(--conf-bar);
+      padding: 6px 16px;
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      font-size: 12px; flex-shrink: 0;
+    }
+
+    /* Views */
+    .view-pane { display: none; flex: 1; min-height: 0; overflow: hidden; }
+    .view-pane.active { display: flex; }
+
+    /* UNIFIED SPLIT-HORIZON WORKSPACE (330px Live Poll Master + 1fr Calendar) */
+    .split-horizon {
+      display: grid;
+      grid-template-columns: 330px minmax(0, 1fr);
+      width: 100%; height: 100%; overflow: hidden;
+    }
+
+    /* Live Poll Master Column */
+    .poll-master {
+      background: var(--bg-surface);
+      border-right: 1px solid var(--border-hairline);
+      display: flex; flex-direction: column; min-height: 0; overflow: hidden;
+    }
+    .master-head {
+      padding: 12px 14px 10px;
+      border-bottom: 1px solid var(--border-hairline);
+      display: flex; flex-direction: column; gap: 10px;
+    }
+    .master-title-row {
+      display: flex; align-items: center; justify-content: space-between;
+    }
+    .micro-heading {
+      font-family: var(--font-mono); font-size: 10px; font-weight: 700;
+      letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-muted);
+    }
+    .group-tabs {
+      display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px;
+      padding: 3px; background: var(--bg-well); border: 1px solid var(--border-hairline);
+      border-radius: var(--r-ctrl);
+    }
+    .group-tab {
+      border: 0; background: transparent; border-radius: 4px;
+      height: 25px; font-size: 11px; font-weight: 600; color: var(--ink-secondary);
+      cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 5px;
+    }
+    .group-tab:hover { color: var(--ink-primary); }
+    .group-tab.active { background: var(--bg-elevated); color: var(--ink-primary); box-shadow: var(--top-highlight); }
+
+    /* Contextual Event Callout Card (when user clicks a calendar event) */
+    .event-callout {
+      margin: 10px 12px 0;
+      padding: 12px;
+      background: var(--bg-elevated);
+      border: 1px solid var(--accent-border);
+      border-radius: var(--r-card);
+      box-shadow: var(--top-highlight);
+      display: none;
+      flex-direction: column; gap: 10px;
+    }
+    .event-callout.visible { display: flex; }
+
+    .master-list {
+      flex: 1; overflow-y: auto; padding: 10px 12px;
+      display: flex; flex-direction: column; gap: 8px;
+    }
+
+    /* Rich Interactive Poll Card with Availability Bar & Inline Accordion */
+    .poll-card {
+      flex-shrink: 0;
+      background: var(--bg-elevated);
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--r-card);
+      box-shadow: var(--top-highlight);
+      overflow: hidden;
+      transition: border-color 120ms ease, opacity 120ms ease;
+    }
+    .poll-card:hover { border-color: var(--border-hover); }
+    .poll-card.expanded { border-color: var(--accent); background: #1B2C38; }
+    .poll-card-trigger {
+      width: 100%; border: 0; background: transparent; padding: 11px 12px;
+      text-align: left; cursor: pointer; display: flex; flex-direction: column; gap: 7px;
+    }
+    .pc-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+    .pc-title { font-weight: 600; font-size: 13px; color: var(--ink-primary); }
+    .pc-meta {
+      display: flex; align-items: center; justify-content: space-between;
+      font-size: 11px; color: var(--ink-secondary);
+    }
+
+    /* Proportional 3-Segment Availability Bar */
+    .avail-bar {
+      display: flex; height: 5px; width: 100%; border-radius: 999px;
+      overflow: hidden; background: var(--bg-well); gap: 1px;
+    }
+    .ab-ok   { background: var(--avail-bar); }
+    .ab-may  { background: var(--maybe-bar); }
+    .ab-conf { background: var(--conf-bar); }
+
+    /* Inline Accordion Drawer inside Expanded Poll Card */
+    .pc-accordion {
+      display: none;
+      border-top: 1px solid var(--border-hairline);
+      background: rgba(9, 16, 21, 0.55);
+      padding: 10px 12px 12px;
+      flex-direction: column; gap: 10px;
+    }
+    .poll-card.expanded .pc-accordion { display: flex; }
+
+    .kv-list {
+      display: flex; flex-direction: column; gap: 4px; font-size: 11px;
+    }
+    .kv-row { display: flex; justify-content: space-between; gap: 8px; }
+    .kv-k { color: var(--ink-muted); }
+    .kv-v { color: var(--ink-primary); text-align: right; }
+
+    /* Master Column Calendars Footer */
+    .master-calendars {
+      border-top: 1px solid var(--border-hairline);
+      background: var(--bg-well);
+      padding: 10px 14px;
+      display: flex; flex-direction: column; gap: 6px;
+    }
+    .cal-row {
+      display: flex; align-items: center; justify-content: space-between;
+      font-size: 12px; color: var(--ink-secondary); cursor: pointer;
+    }
+    .cal-row:hover { color: var(--ink-primary); }
+    .cal-dot { width: 8px; height: 8px; border-radius: 3px; display: inline-block; margin-right: 8px; }
+
+    /* Calendar Canvas */
+    .calendar-pane {
+      display: flex; flex-direction: column; min-width: 0; overflow: hidden;
+      background: var(--bg-canvas);
+    }
+    .cal-toolbar {
+      background: var(--bg-surface);
+      border-bottom: 1px solid var(--border-hairline);
+      padding: 8px 14px;
+      display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+    }
+    .segmented {
+      display: inline-flex; border: 1px solid var(--border-strong);
+      border-radius: var(--r-ctrl); overflow: hidden; background: var(--bg-well);
+    }
+    .segmented button {
+      border: 0; border-right: 1px solid var(--border-hairline); background: transparent;
+      height: 26px; padding: 0 10px; font-size: 11px; font-weight: 600;
+      color: var(--ink-secondary); cursor: pointer;
+    }
+    .segmented button:last-child { border-right: 0; }
+    .segmented button.active { background: var(--accent); color: var(--ink-on-accent); font-weight: 700; }
+
+    .spotlight-banner {
+      display: none; align-items: center; justify-content: space-between; gap: 8px;
+      padding: 5px 14px; background: var(--accent-soft);
+      border-bottom: 1px solid var(--accent-border); font-size: 11px; color: var(--accent-text);
+    }
+    .spotlight-banner.active { display: flex; }
+
+    .scroll-area { flex: 1; overflow: auto; }
+
+    .tt-inner { min-width: 620px; }
+    .tt-head {
+      display: grid; grid-template-columns: 52px repeat(7, minmax(0, 1fr));
+      background: var(--bg-surface); border-bottom: 1px solid var(--border-strong);
+      position: sticky; top: 0; z-index: 10;
+    }
+    .tt-body { display: grid; grid-template-columns: 52px repeat(7, minmax(0, 1fr)); }
+
+    /* 5-Day Workweek Toggle Mode */
+    .tt-inner.workweek .tt-head,
+    .tt-inner.workweek .tt-body {
+      grid-template-columns: 52px repeat(5, minmax(0, 1fr));
+    }
+    .tt-inner.workweek .weekend-col { display: none; }
+
+    .tt-tz {
+      border-right: 1px solid var(--border-hairline); display: grid; place-items: center;
+      font-family: var(--font-mono); font-size: 10px; color: var(--ink-muted);
+    }
+    .tt-day {
+      border-right: 1px solid var(--border-hairline); padding: 8px 10px 7px;
+      display: flex; flex-direction: column; gap: 5px;
+    }
+    .tt-day:last-child { border-right: 0; }
+    .tt-day.today { border-top: 2px solid var(--accent); background: var(--bg-today); padding-top: 6px; }
+    .tt-day-top { display: flex; justify-content: space-between; align-items: baseline; }
+    .tt-day .dow { font-size: 11px; color: var(--ink-secondary); }
+    .tt-day .dom { font-family: var(--font-mono); font-size: 14px; font-weight: 700; }
+    .tt-day.today .dom { color: var(--accent-text); }
+
+    /* Daily Availability Mini-Heatmap Pips */
+    .day-pips { display: flex; gap: 3px; height: 4px; }
+    .pip { flex: 1; max-width: 18px; border-radius: 2px; background: var(--border-hairline); }
+    .pip.ok { background: var(--avail-bar); }
+    .pip.may { background: var(--maybe-bar); }
+    .pip.conf { background: var(--conf-bar); }
+
+    .tt-gutter { background: var(--bg-surface); border-right: 1px solid var(--border-hairline); }
+    .tt-hour {
+      height: 48px; padding: 4px 6px 0 0; text-align: right;
+      font-family: var(--font-mono); font-size: 10px; color: var(--ink-muted);
+      border-bottom: 1px solid var(--border-hairline);
+    }
+    .tt-col {
+      position: relative; height: 528px; border-right: 1px solid var(--border-hairline);
+      background-image: linear-gradient(to bottom, var(--border-hairline) 1px, transparent 1px);
+      background-size: 100% 48px;
+    }
+    .tt-col:last-child { border-right: 0; }
+    .tt-col.today-col { background-color: rgba(17, 34, 44, 0.55); }
+    .off-hours {
+      position: absolute; left: 0; right: 0;
+      background-image: repeating-linear-gradient(-45deg, var(--hatch-a), var(--hatch-a) 5px, var(--hatch-b) 5px, var(--hatch-b) 6px);
+      pointer-events: none;
+    }
+
+    /* Luminous Arctic Teal Now Needle */
+    .now-needle {
+      position: absolute; left: 0; right: 0; top: 169px; height: 2px;
+      background: var(--accent);
+      box-shadow: 0 0 8px rgba(45, 212, 191, 0.55);
+      z-index: 12; pointer-events: none;
+    }
+    .now-flag {
+      position: absolute; right: 4px; top: -10px;
+      background: var(--accent); color: var(--ink-on-accent);
+      font-family: var(--font-mono); font-size: 10px; font-weight: 700;
+      padding: 1px 5px; border-radius: 3px;
+    }
+
+    .grid-item {
+      position: absolute; left: 4px; right: 4px; border-radius: var(--r-ctrl);
+      padding: 4px 6px; font-size: 11px; text-align: left; cursor: pointer;
+      overflow: hidden; border: 1px solid transparent;
+      box-shadow: var(--top-highlight);
+      transition: opacity 140ms ease, transform 100ms ease, border-color 120ms ease;
+    }
+    .grid-item:hover { border-color: var(--border-hover); z-index: 8; }
+    .grid-item.selected { outline: 2px solid var(--accent); outline-offset: -1px; z-index: 9; }
+    .grid-item.spotlighted { outline: 1.5px solid var(--accent); box-shadow: 0 0 12px rgba(45, 212, 191, 0.2); z-index: 9; }
+    .grid-item.dimmed, .grid-item.hidden-src { opacity: 0.16; }
+
+    .ev-c2 { background: var(--cal-2-bg); border-left: 3px solid var(--cal-2); }
+    .ev-c3 { background: var(--cal-3-bg); border-left: 3px solid var(--cal-3); }
+    .ev-c4 { background: var(--cal-4-bg); border-left: 3px solid var(--cal-4); }
+
+    .sl-avail { background: var(--avail-bg); border-color: var(--avail-border); border-left: 3px solid var(--avail-bar); }
+    .sl-maybe { background: var(--maybe-bg); border-color: var(--maybe-border); border-left: 3px dashed var(--maybe-bar); }
+    .sl-conf  { background: var(--conf-bg);  border-color: var(--conf-border);  border-left: 3px solid var(--conf-bar); }
+
+    .gi-sub { font-size: 10px; display: block; line-height: 1.2; font-weight: 600; }
+    .gi-title { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; }
+
+    /* Full Polls View */
+    .full-pane { flex: 1; display: flex; flex-direction: column; overflow: hidden; width: 100%; }
+    .poll-head {
+      display: grid; grid-template-columns: 124px 1fr 140px 104px 80px 64px;
+      padding: 9px 18px; background: var(--bg-surface);
+      border-bottom: 1px solid var(--border-strong);
+      font-family: var(--font-mono); font-size: 10px; letter-spacing: 0.06em;
+      text-transform: uppercase; color: var(--ink-muted);
+    }
+    .poll-row {
+      display: grid; grid-template-columns: 124px 1fr 140px 104px 80px 64px;
+      align-items: center; min-height: 48px; padding: 8px 18px;
+      border: 0; border-bottom: 1px solid var(--border-hairline); border-left: 2px solid transparent;
+      background: var(--bg-canvas); width: 100%; text-align: left; cursor: pointer;
+    }
+    .poll-row:hover { background: var(--bg-elevated); }
+    .poll-row.selected { background: var(--bg-elevated); border-left-color: var(--accent); }
+
+    /* Settings & Login */
+    .settings-wrap { padding: 20px; display: flex; flex-direction: column; gap: 16px; max-width: 780px; }
+    .card { background: var(--bg-surface); border: 1px solid var(--border-strong); border-radius: var(--r-panel); overflow: hidden; box-shadow: var(--top-highlight); }
+    .card-head {
+      padding: 11px 16px; border-bottom: 1px solid var(--border-hairline);
+      display: flex; justify-content: space-between; align-items: center; font-weight: 700; font-size: 13px;
+    }
+    .win-row {
+      display: grid; grid-template-columns: 96px 1fr 84px; align-items: center;
+      padding: 9px 16px; border-bottom: 1px solid var(--border-hairline);
+    }
+    .win-row:last-child { border-bottom: 0; }
+    .input-well {
+      height: 34px; background: var(--bg-well); border: 1px solid var(--border-strong);
+      border-radius: var(--r-ctrl); padding: 0 10px; font-family: var(--font-mono); font-size: 12px; color: var(--ink-primary);
+    }
+    .field-lbl { display: block; font-size: 12px; color: var(--ink-secondary); margin-bottom: 5px; }
+
+    .login-stage { flex: 1; width: 100%; display: grid; place-items: center; padding: 24px; }
+    .login-card {
+      width: 100%; max-width: 370px; background: var(--bg-surface);
+      border: 1px solid var(--border-strong); border-top: 2px solid var(--accent);
+      border-radius: var(--r-panel); overflow: hidden; box-shadow: var(--top-highlight);
+    }
+
+    @media (max-width: 1024px) {
+      .split-horizon { grid-template-columns: 1fr; overflow: auto; }
+      .poll-master { border-right: 0; border-bottom: 1px solid var(--border-strong); max-height: 440px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="nordic-shell">
+    <!-- 56px SLIM ICON RAIL -->
+    <nav class="icon-rail" aria-label="Primary navigation">
+      <div class="brand-mark" title="MeetMesh">M</div>
+
+      <button class="rail-btn active" data-nav="calendar" title="Unified Workspace (Polls + Calendar)" aria-label="Workspace">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/>
+        </svg>
+      </button>
+
+      <button class="rail-btn" data-nav="polls" title="All Polls Directory" aria-label="Polls">
+        <span class="rail-badge"></span>
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><circle cx="4" cy="6" r="1"/><circle cx="4" cy="12" r="1"/><circle cx="4" cy="18" r="1"/>
+        </svg>
+      </button>
+
+      <button class="rail-btn" data-nav="settings" title="Settings &amp; Working Hours" aria-label="Settings">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+        </svg>
+      </button>
+
+      <button class="rail-btn" data-nav="login" title="Sign in Preview" aria-label="Sign in">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><polyline points="10 17 15 12 10 7"/><line x1="15" y1="12" x2="3" y2="12"/>
+        </svg>
+      </button>
+
+      <div class="rail-spacer"></div>
+      <button class="rail-add" title="Add poll" aria-label="Add poll">+</button>
+      <div class="rail-avatar" title="Alice">AL</div>
+    </nav>
+
+    <!-- RIGHT WORKSPACE -->
+    <div class="workspace-col">
+      <header class="topbar">
+        <div class="top-title">
+          <span>MeetMesh</span>
+          <span class="variant-tag">R2 · Nordic Dusk</span>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;">
+          <button class="chip chip-conflict" style="cursor:pointer;" data-nav="polls">
+            <span class="chip-dot" style="background:var(--conf-bar);"></span>2 sync issues
+          </button>
+          <button class="btn btn-sm" id="simSyncBtn">Simulate sync</button>
+          <span class="clock-pill">11:32 AMS</span>
+          <span style="font-size:12px;color:var(--ink-secondary);">Alice</span>
+        </div>
+      </header>
+
+      <div class="alert-bar" id="alertBar">
+        <div style="display:flex;align-items:center;gap:8px;min-width:0;">
+          <span class="chip chip-conflict">Failed</span>
+          <span class="mono" style="font-size:11px;color:var(--conf-ink);">CalendarAuthFailed</span>
+          <span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Partner Architecture Review</span>
+        </div>
+        <button class="btn btn-sm btn-danger" data-inspect="poll-failed">Inspect</button>
+      </div>
+
+      <!-- VIEW 1: UNIFIED SPLIT-HORIZON (LIVE POLL MASTER + CALENDAR) -->
+      <section class="view-pane active" id="view-calendar">
+        <div class="split-horizon">
+          <!-- LIVE POLL MASTER COLUMN -->
+          <aside class="poll-master" aria-label="Live Polls &amp; Filters">
+            <div class="master-head">
+              <div class="master-title-row">
+                <span class="micro-heading">LIVE POLLS · CLICK TO SPOTLIGHT</span>
+                <button class="btn btn-primary btn-sm">+ Poll</button>
+              </div>
+              <div class="group-tabs">
+                <button class="group-tab active" data-group="all">All <span class="mono">5</span></button>
+                <button class="group-tab" data-group="work">Work <span class="mono">3</span></button>
+                <button class="group-tab" data-group="social">Social <span class="mono">2</span></button>
+              </div>
+            </div>
+
+            <!-- Contextual Event Inspector Callout (appears when a calendar event is clicked) -->
+            <div class="event-callout" id="eventCallout"></div>
+
+            <!-- Interactive Poll Cards with Inline Accordion & Availability Progress Bar -->
+            <div class="master-list" id="pollMasterList">
+              <!-- Poll 1: Design Critique (expanded by default) -->
+              <article class="poll-card expanded" data-group-item="work" data-poll-card="design" data-inspect="slot-conflict">
+                <button class="poll-card-trigger" type="button">
+                  <div class="pc-top">
+                    <span class="chip chip-conflict"><span class="chip-dot" style="background:var(--conf-bar);"></span>Conflict · Paused</span>
+                    <span class="mono" style="font-size:11px;color:var(--ink-muted);">08:15</span>
+                  </div>
+                  <div class="pc-title">Design Critique — Sprint 14</div>
+                  <div class="avail-bar" title="6 available, 2 maybe, 2 conflict">
+                    <span class="ab-ok" style="width:60%;"></span>
+                    <span class="ab-may" style="width:20%;"></span>
+                    <span class="ab-conf" style="width:20%;"></span>
+                  </div>
+                  <div class="pc-meta">
+                    <span>Work · Datumprikker</span>
+                    <span class="mono" style="color:var(--ink-primary);font-weight:600;">6/10</span>
+                  </div>
+                </button>
+                <div class="pc-accordion">
+                  <div class="kv-list">
+                    <div class="kv-row"><span class="kv-k">Next conflict</span><span class="kv-v mono">Wed 16 · 10:00–11:00</span></div>
+                    <div class="kv-row"><span class="kv-k">Overlaps</span><span class="kv-v mono" style="color:var(--conf-ink);">Security Audit (Google)</span></div>
+                    <div class="kv-row"><span class="kv-k">Vote sent</span><span class="kv-v mono">Unavailable</span></div>
+                  </div>
+                  <div style="display:flex;gap:6px;">
+                    <button class="btn btn-primary btn-sm master-sync-btn" style="flex:1;">Sync now</button>
+                    <button class="btn btn-sm">Edit</button>
+                  </div>
+                </div>
+              </article>
+
+              <!-- Poll 2: Q1 Planning Sync -->
+              <article class="poll-card" id="masterDemoCard" data-group-item="work" data-poll-card="q1" data-inspect="poll-q1">
+                <button class="poll-card-trigger" type="button">
+                  <div class="pc-top">
+                    <span class="chip chip-available" id="masterDemoChip"><span class="chip-dot" style="background:var(--avail-bar);"></span>Synced</span>
+                    <span class="mono" style="font-size:11px;color:var(--ink-muted);">11:04</span>
+                  </div>
+                  <div class="pc-title">Q1 Planning Sync</div>
+                  <div class="avail-bar" title="12 available, 2 maybe, 2 conflict">
+                    <span class="ab-ok" style="width:75%;"></span>
+                    <span class="ab-may" style="width:12.5%;"></span>
+                    <span class="ab-conf" style="width:12.5%;"></span>
+                  </div>
+                  <div class="pc-meta">
+                    <span>Work · LettuceMeet</span>
+                    <span class="mono" id="masterDemoRatio" style="color:var(--avail-ink);font-weight:600;">12/16</span>
+                  </div>
+                </button>
+                <div class="pc-accordion">
+                  <div class="kv-list">
+                    <div class="kv-row"><span class="kv-k">Availability</span><span class="kv-v mono">12 open · 2 if needed</span></div>
+                    <div class="kv-row"><span class="kv-k">Working hours</span><span class="kv-v mono">Inherited (09:00–17:00)</span></div>
+                    <div class="kv-row"><span class="kv-k">Buffers</span><span class="kv-v mono">±15m active</span></div>
+                  </div>
+                  <div style="display:flex;gap:6px;">
+                    <button class="btn btn-primary btn-sm master-sync-btn" style="flex:1;">Sync now</button>
+                    <button class="btn btn-sm">Edit</button>
+                  </div>
+                </div>
+              </article>
+
+              <!-- Poll 3: Partner Architecture Review (Failed) -->
+              <article class="poll-card" data-group-item="work" data-poll-card="partner" data-inspect="poll-failed">
+                <button class="poll-card-trigger" type="button">
+                  <div class="pc-top">
+                    <span class="chip chip-conflict"><span class="chip-dot" style="background:var(--conf-bar);"></span>Failed</span>
+                    <span class="mono" style="font-size:11px;color:var(--ink-muted);">10:41</span>
+                  </div>
+                  <div class="pc-title">Partner Architecture Review</div>
+                  <div class="avail-bar"><span class="ab-conf" style="width:100%;"></span></div>
+                  <div class="pc-meta">
+                    <span class="mono" style="color:var(--conf-ink);">CalendarAuthFailed</span>
+                    <span class="mono" style="color:var(--conf-ink);font-weight:600;">0/12</span>
+                  </div>
+                </button>
+                <div class="pc-accordion">
+                  <div class="kv-list">
+                    <div class="kv-row"><span class="kv-k">Error code</span><span class="kv-v mono" style="color:var(--conf-ink);">CalendarAuthFailed</span></div>
+                    <div class="kv-row"><span class="kv-k">Attempts</span><span class="kv-v mono">3 failures</span></div>
+                    <div class="kv-row"><span class="kv-k">Provider</span><span class="kv-v mono">Datumprikker</span></div>
+                  </div>
+                  <div style="display:flex;gap:6px;">
+                    <button class="btn btn-danger btn-sm master-sync-btn" style="flex:1;">Retry sync</button>
+                    <button class="btn btn-sm" data-nav="settings">Calendars</button>
+                  </div>
+                </div>
+              </article>
+
+              <!-- Poll 4: Friday Boardgame Night -->
+              <article class="poll-card" data-group-item="social" data-poll-card="boardgame" data-inspect="poll-social">
+                <button class="poll-card-trigger" type="button">
+                  <div class="pc-top">
+                    <span class="chip chip-maybe"><span class="chip-dot" style="background:var(--maybe-bar);"></span>Action required</span>
+                    <span class="mono" style="font-size:11px;color:var(--ink-muted);">09:50</span>
+                  </div>
+                  <div class="pc-title">Friday Boardgame Night</div>
+                  <div class="avail-bar">
+                    <span class="ab-ok" style="width:66%;"></span>
+                    <span class="ab-may" style="width:34%;"></span>
+                  </div>
+                  <div class="pc-meta">
+                    <span>Social · Timeful</span>
+                    <span class="mono" style="color:var(--maybe-ink);font-weight:600;">4/6</span>
+                  </div>
+                </button>
+                <div class="pc-accordion">
+                  <div class="kv-list">
+                    <div class="kv-row"><span class="kv-k">Issue</span><span class="kv-v mono" style="color:var(--maybe-ink);">AuthRequired</span></div>
+                    <div class="kv-row"><span class="kv-k">Hours</span><span class="kv-v mono">Fri–Sun 18:00–01:00</span></div>
+                  </div>
+                  <div style="display:flex;gap:6px;">
+                    <button class="btn btn-primary btn-sm master-sync-btn" style="flex:1;">Reconnect</button>
+                    <button class="btn btn-sm">Edit</button>
+                  </div>
+                </div>
+              </article>
+
+              <!-- Poll 5: Winter Dinner Meetup -->
+              <article class="poll-card" data-group-item="social" data-poll-card="dinner" data-inspect="poll-q1">
+                <button class="poll-card-trigger" type="button">
+                  <div class="pc-top">
+                    <span class="chip chip-available"><span class="chip-dot" style="background:var(--avail-bar);"></span>Synced</span>
+                    <span class="mono" style="font-size:11px;color:var(--ink-muted);">11:28</span>
+                  </div>
+                  <div class="pc-title">Winter Dinner Meetup</div>
+                  <div class="avail-bar"><span class="ab-ok" style="width:100%;"></span></div>
+                  <div class="pc-meta">
+                    <span>Social · LettuceMeet</span>
+                    <span class="mono" style="color:var(--avail-ink);font-weight:600;">8/8</span>
+                  </div>
+                </button>
+                <div class="pc-accordion">
+                  <div class="kv-list">
+                    <div class="kv-row"><span class="kv-k">Availability</span><span class="kv-v mono">8/8 all open</span></div>
+                    <div class="kv-row"><span class="kv-k">Last synced</span><span class="kv-v mono">11:28</span></div>
+                  </div>
+                  <div style="display:flex;gap:6px;">
+                    <button class="btn btn-primary btn-sm master-sync-btn" style="flex:1;">Sync now</button>
+                    <button class="btn btn-sm">Edit</button>
+                  </div>
+                </div>
+              </article>
+            </div>
+
+            <!-- Calendar Sources Footer -->
+            <div class="master-calendars">
+              <div class="micro-heading" style="margin-bottom:2px;">CALENDARS</div>
+              <label class="cal-row">
+                <span><span class="cal-dot" style="background:var(--cal-2);"></span>Work Primary</span>
+                <input type="checkbox" checked data-cal-toggle="c2" />
+              </label>
+              <label class="cal-row">
+                <span><span class="cal-dot" style="background:var(--cal-3);"></span>Engineering</span>
+                <input type="checkbox" checked data-cal-toggle="c3" />
+              </label>
+              <label class="cal-row">
+                <span><span class="cal-dot" style="background:var(--cal-4);"></span>Releases (.ics)</span>
+                <input type="checkbox" checked data-cal-toggle="c4" />
+              </label>
+            </div>
+          </aside>
+
+          <!-- SYNCHRONIZED CALENDAR CANVAS -->
+          <div class="calendar-pane">
+            <div class="cal-toolbar">
+              <div style="display:flex;align-items:center;gap:10px;">
+                <div class="segmented">
+                  <button type="button" id="prevBtn">&lt;</button>
+                  <button type="button" id="todayBtn">Today</button>
+                  <button type="button" id="nextBtn">&gt;</button>
+                </div>
+                <span class="num" id="rangeLabel" style="font-size:15px;font-weight:700;">14–20 Dec 2026</span>
+              </div>
+
+              <div style="display:flex;align-items:center;gap:8px;">
+                <div class="segmented" id="daySpanToggle">
+                  <button type="button" data-span="5">5-day Workweek</button>
+                  <button type="button" class="active" data-span="7">7-day Full</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="spotlight-banner" id="spotlightBanner">
+              <span id="spotlightLabel">Spotlighting poll slots on schedule</span>
+              <button class="btn btn-sm" id="clearSpotlightBtn" style="height:22px;font-size:10px;">Show all</button>
+            </div>
+
+            <div class="scroll-area">
+              <div class="tt-inner" id="ttInner">
+                <div class="tt-head">
+                  <div class="tt-tz">AMS</div>
+                  <div class="tt-day">
+                    <div class="tt-day-top"><span class="dow">Mon</span><span class="dom">14</span></div>
+                    <div class="day-pips" title="Mon: 1 available"><span class="pip ok"></span></div>
+                  </div>
+                  <div class="tt-day">
+                    <div class="tt-day-top"><span class="dow">Tue</span><span class="dom">15</span></div>
+                    <div class="day-pips" title="Tue: 1 if needed"><span class="pip may"></span></div>
+                  </div>
+                  <div class="tt-day today">
+                    <div class="tt-day-top"><span class="dow">Wed</span><span class="dom">16</span></div>
+                    <div class="day-pips" title="Wed: 1 conflict, 1 available"><span class="pip conf"></span><span class="pip ok"></span></div>
+                  </div>
+                  <div class="tt-day">
+                    <div class="tt-day-top"><span class="dow">Thu</span><span class="dom">17</span></div>
+                    <div class="day-pips" title="Thu: 1 available"><span class="pip ok"></span></div>
+                  </div>
+                  <div class="tt-day">
+                    <div class="tt-day-top"><span class="dow">Fri</span><span class="dom">18</span></div>
+                    <div class="day-pips" title="Fri: 1 available, 1 if needed"><span class="pip ok"></span><span class="pip may"></span></div>
+                  </div>
+                  <div class="tt-day weekend-col">
+                    <div class="tt-day-top"><span class="dow">Sat</span><span class="dom">19</span></div>
+                    <div class="day-pips" title="Sat: 1 available"><span class="pip ok"></span></div>
+                  </div>
+                  <div class="tt-day weekend-col">
+                    <div class="tt-day-top"><span class="dow">Sun</span><span class="dom">20</span></div>
+                    <div class="day-pips"><span class="pip"></span></div>
+                  </div>
+                </div>
+
+                <div class="tt-body">
+                  <div class="tt-gutter">
+                    <div class="tt-hour">08:00</div><div class="tt-hour">09:00</div><div class="tt-hour">10:00</div>
+                    <div class="tt-hour">11:00</div><div class="tt-hour">12:00</div><div class="tt-hour">13:00</div>
+                    <div class="tt-hour">14:00</div><div class="tt-hour">15:00</div><div class="tt-hour">16:00</div>
+                    <div class="tt-hour">17:00</div><div class="tt-hour">18:00</div>
+                  </div>
+
+                  <!-- Mon -->
+                  <div class="tt-col">
+                    <div class="off-hours" style="top:0;height:48px;"></div>
+                    <div class="off-hours" style="top:432px;height:96px;"></div>
+                    <button class="grid-item ev-c2" data-cal="c2" data-inspect="ev-standup" style="top:72px;height:48px;">
+                      <span class="gi-sub mono" style="color:var(--cal-2);">09:30</span>
+                      <span class="gi-title">Platform Standup</span>
+                    </button>
+                    <button class="grid-item sl-avail" data-group-item="work" data-poll-id="q1" data-inspect="slot-available" style="top:240px;height:72px;">
+                      <span class="gi-sub" style="color:var(--avail-ink);">Available</span>
+                      <span class="gi-title">Q1 Planning Sync</span>
+                    </button>
+                  </div>
+
+                  <!-- Tue -->
+                  <div class="tt-col">
+                    <div class="off-hours" style="top:0;height:48px;"></div>
+                    <div class="off-hours" style="top:432px;height:96px;"></div>
+                    <button class="grid-item ev-c3" data-cal="c3" data-inspect="ev-arch" style="top:144px;height:72px;">
+                      <span class="gi-sub mono" style="color:var(--cal-3);">11:00</span>
+                      <span class="gi-title">SyncWorker Review</span>
+                    </button>
+                    <button class="grid-item sl-maybe" data-group-item="work" data-poll-id="q1" data-inspect="slot-maybe" style="top:216px;height:48px;">
+                      <span class="gi-sub" style="color:var(--maybe-ink);">If needed</span>
+                      <span class="gi-title">Q1 Planning Sync</span>
+                    </button>
+                  </div>
+
+                  <!-- Wed (Today) -->
+                  <div class="tt-col today-col">
+                    <div class="off-hours" style="top:0;height:48px;"></div>
+                    <div class="off-hours" style="top:432px;height:96px;"></div>
+                    <div class="now-needle"><span class="now-flag">11:32</span></div>
+                    <button class="grid-item ev-c2" data-cal="c2" data-inspect="ev-audit" style="top:96px;height:48px;right:52%;">
+                      <span class="gi-sub mono" style="color:var(--cal-2);">10:00</span>
+                      <span class="gi-title">Audit</span>
+                    </button>
+                    <button class="grid-item sl-conf selected" data-group-item="work" data-poll-id="design" data-inspect="slot-conflict" style="top:96px;height:48px;left:50%;">
+                      <span class="gi-sub" style="color:var(--conf-ink);">Conflict</span>
+                      <span class="gi-title">Design Critique</span>
+                    </button>
+                    <button class="grid-item sl-avail" data-group-item="work" data-poll-id="q1" data-inspect="slot-available" style="top:288px;height:72px;">
+                      <span class="gi-sub" style="color:var(--avail-ink);">Available</span>
+                      <span class="gi-title">Q1 Planning Sync</span>
+                    </button>
+                  </div>
+
+                  <!-- Thu -->
+                  <div class="tt-col">
+                    <div class="off-hours" style="top:0;height:48px;"></div>
+                    <div class="off-hours" style="top:432px;height:96px;"></div>
+                    <button class="grid-item ev-c4" data-cal="c4" data-inspect="ev-release" style="top:192px;height:96px;">
+                      <span class="gi-sub mono" style="color:var(--cal-4);">12:00</span>
+                      <span class="gi-title">Release Dry-Run</span>
+                    </button>
+                    <button class="grid-item sl-avail" data-group-item="work" data-poll-id="design" data-inspect="slot-available" style="top:336px;height:48px;">
+                      <span class="gi-sub" style="color:var(--avail-ink);">Available</span>
+                      <span class="gi-title">Design Critique</span>
+                    </button>
+                  </div>
+
+                  <!-- Fri -->
+                  <div class="tt-col">
+                    <div class="off-hours" style="top:0;height:48px;"></div>
+                    <div class="off-hours" style="top:432px;height:96px;"></div>
+                    <button class="grid-item sl-avail" data-group-item="work" data-poll-id="q1" data-inspect="slot-available" style="top:144px;height:48px;">
+                      <span class="gi-sub" style="color:var(--avail-ink);">Available</span>
+                      <span class="gi-title">Q1 Planning Sync</span>
+                    </button>
+                    <button class="grid-item sl-maybe" data-group-item="social" data-poll-id="boardgame" data-inspect="poll-social" style="top:456px;height:60px;">
+                      <span class="gi-sub" style="color:var(--maybe-ink);">If needed</span>
+                      <span class="gi-title">Boardgame Night</span>
+                    </button>
+                  </div>
+
+                  <!-- Sat -->
+                  <div class="tt-col weekend-col">
+                    <div class="off-hours" style="top:0;height:528px;"></div>
+                    <button class="grid-item sl-avail" data-group-item="social" data-poll-id="boardgame" data-inspect="poll-social" style="top:288px;height:96px;">
+                      <span class="gi-sub" style="color:var(--avail-ink);">Available</span>
+                      <span class="gi-title">Boardgame Night</span>
+                    </button>
+                  </div>
+
+                  <!-- Sun -->
+                  <div class="tt-col weekend-col">
+                    <div class="off-hours" style="top:0;height:528px;"></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- VIEW 2: FULL POLLS TABLE -->
+      <section class="view-pane" id="view-polls">
+        <div class="full-pane">
+          <div class="cal-toolbar">
+            <div class="segmented">
+              <button type="button" class="active">Active (5)</button>
+              <button type="button">Alerts (2)</button>
+              <button type="button">Archived (3)</button>
+            </div>
+            <button type="button" class="btn btn-primary btn-sm">+ Add poll</button>
+          </div>
+          <div class="poll-head">
+            <div>Status</div><div>Poll</div><div>Availability</div><div>Provider</div><div>Slots</div><div style="text-align:right;">Synced</div>
+          </div>
+          <div class="scroll-area">
+            <button class="poll-row selected" id="demoRow" data-group-item="work" data-inspect="poll-q1">
+              <span><span class="chip chip-available" id="demoChip">Synced</span></span>
+              <span style="font-weight:600;">Q1 Planning Sync</span>
+              <span><div class="avail-bar" style="max-width:110px;"><span class="ab-ok" style="width:75%;"></span><span class="ab-may" style="width:13%;"></span><span class="ab-conf" style="width:12%;"></span></div></span>
+              <span style="color:var(--ink-secondary);font-size:12px;">LettuceMeet</span>
+              <span class="mono" id="demoRatio" style="color:var(--avail-ink);font-size:12px;">12/16</span>
+              <span class="mono" style="color:var(--ink-secondary);font-size:11px;text-align:right;">11:04</span>
+            </button>
+            <button class="poll-row" data-group-item="work" data-inspect="poll-failed">
+              <span><span class="chip chip-conflict">Failed</span></span>
+              <span style="font-weight:600;">Partner Architecture Review</span>
+              <span><div class="avail-bar" style="max-width:110px;"><span class="ab-conf" style="width:100%;"></span></div></span>
+              <span style="color:var(--ink-secondary);font-size:12px;">Datumprikker</span>
+              <span class="mono" style="color:var(--conf-ink);font-size:12px;">0/12</span>
+              <span class="mono" style="color:var(--ink-secondary);font-size:11px;text-align:right;">10:41</span>
+            </button>
+            <button class="poll-row" data-group-item="work" data-inspect="slot-conflict">
+              <span><span class="chip chip-muted">Paused</span></span>
+              <span style="font-weight:600;">Design Critique — Sprint 14</span>
+              <span><div class="avail-bar" style="max-width:110px;"><span class="ab-ok" style="width:60%;"></span><span class="ab-may" style="width:20%;"></span><span class="ab-conf" style="width:20%;"></span></div></span>
+              <span style="color:var(--ink-secondary);font-size:12px;">Datumprikker</span>
+              <span class="mono" style="color:var(--ink-secondary);font-size:12px;">6/10</span>
+              <span class="mono" style="color:var(--ink-secondary);font-size:11px;text-align:right;">08:15</span>
+            </button>
+            <button class="poll-row" data-group-item="social" data-inspect="poll-social">
+              <span><span class="chip chip-maybe">Action required</span></span>
+              <span style="font-weight:600;">Friday Boardgame Night</span>
+              <span><div class="avail-bar" style="max-width:110px;"><span class="ab-ok" style="width:66%;"></span><span class="ab-may" style="width:34%;"></span></div></span>
+              <span style="color:var(--ink-secondary);font-size:12px;">Timeful</span>
+              <span class="mono" style="color:var(--maybe-ink);font-size:12px;">4/6</span>
+              <span class="mono" style="color:var(--ink-secondary);font-size:11px;text-align:right;">09:50</span>
+            </button>
+            <button class="poll-row" data-group-item="social" data-inspect="poll-q1">
+              <span><span class="chip chip-available">Synced</span></span>
+              <span style="font-weight:600;">Winter Dinner Meetup</span>
+              <span><div class="avail-bar" style="max-width:110px;"><span class="ab-ok" style="width:100%;"></span></div></span>
+              <span style="color:var(--ink-secondary);font-size:12px;">LettuceMeet</span>
+              <span class="mono" style="color:var(--avail-ink);font-size:12px;">8/8</span>
+              <span class="mono" style="color:var(--ink-secondary);font-size:11px;text-align:right;">11:28</span>
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- VIEW 3: SETTINGS -->
+      <section class="view-pane" id="view-settings">
+        <div class="full-pane">
+          <div class="cal-toolbar">
+            <div class="segmented">
+              <button type="button" class="active">Availability</button>
+              <button type="button">Calendars</button>
+              <button type="button">Alerts</button>
+              <button type="button">Account</button>
+            </div>
+            <button type="button" class="btn btn-primary btn-sm">Save settings</button>
+          </div>
+          <div class="scroll-area">
+            <div class="settings-wrap">
+              <div class="card">
+                <div class="card-head"><span>Working hours &amp; buffers</span><span class="mono" style="font-size:11px;color:var(--accent-text);font-weight:500;">CET +01:00</span></div>
+                <div style="display:grid;grid-template-columns:2fr 1fr 1fr;gap:12px;padding:14px 16px;">
+                  <div><label class="field-lbl">Timezone</label><input class="input-well" style="width:100%;" value="Europe/Amsterdam" /></div>
+                  <div><label class="field-lbl">Buffer before (min)</label><input class="input-well" style="width:100%;" value="15" /></div>
+                  <div><label class="field-lbl">Buffer after (min)</label><input class="input-well" style="width:100%;" value="15" /></div>
+                </div>
+              </div>
+              <div class="card">
+                <div class="card-head">
+                  <span>Weekly schedule</span>
+                  <div style="display:flex;gap:6px;">
+                    <button class="btn btn-sm">Workdays</button>
+                    <button class="btn btn-sm">Evenings</button>
+                  </div>
+                </div>
+                <div class="win-row"><span class="mono">Mon – Thu</span><span class="mono">09:00 – 17:00</span><span class="mono" style="text-align:right;color:var(--ink-secondary);">08h 00m</span></div>
+                <div class="win-row"><span class="mono">Fri</span><span class="mono">09:00 – 01:00 <span class="chip chip-maybe" style="height:16px;font-size:10px;margin-left:4px;">+1d</span></span><span class="mono" style="text-align:right;color:var(--accent-text);">Overnight</span></div>
+                <div class="win-row" style="opacity:0.55;"><span class="mono">Sat – Sun</span><span style="color:var(--ink-muted);">Off</span><span class="mono" style="text-align:right;color:var(--ink-muted);">—</span></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- VIEW 4: SIGN IN -->
+      <section class="view-pane" id="view-login">
+        <div class="login-stage">
+          <div class="login-card">
+            <div style="padding:16px 20px;border-bottom:1px solid var(--border-hairline);display:flex;justify-content:space-between;align-items:center;">
+              <div style="display:flex;align-items:center;gap:10px;font-weight:700;"><span class="brand-mark" style="margin:0;width:24px;height:24px;font-size:12px;">M</span><span>MeetMesh</span></div>
+              <span class="chip chip-muted">Invite-only</span>
+            </div>
+            <div style="padding:20px;display:flex;flex-direction:column;gap:14px;">
+              <div><label class="field-lbl">Email</label><input class="input-well" style="width:100%;" value="alice@meet-mesh.local" /></div>
+              <div><label class="field-lbl">Password</label><input class="input-well" type="password" style="width:100%;" value="••••••••••••" /></div>
+              <button class="btn btn-primary" style="height:36px;width:100%;" data-nav="calendar">Sign in</button>
+            </div>
+            <div style="padding:10px 20px;border-top:1px solid var(--border-hairline);background:var(--bg-well);display:flex;justify-content:space-between;font-size:11px;color:var(--ink-muted);">
+              <span class="mono">v1.0</span><span>Privacy · Terms</span>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <script>
+    const DETAILS = {
+      'slot-conflict': {
+        chipClass: 'chip-conflict', chipText: 'Conflict', title: 'Design Critique — Sprint 14',
+        rows: [['Time', 'Wed 16 · 10:00–11:00'], ['Poll group', 'Work · Datumprikker'], ['Evaluation', 'Busy conflict'], ['Overlaps', 'Security Audit (Google)'], ['Vote sent', 'Unavailable']]
+      },
+      'slot-available': {
+        chipClass: 'chip-available', chipText: 'Available', title: 'Q1 Planning Sync',
+        rows: [['Time', 'Wed 16 · 14:00–15:30'], ['Poll group', 'Work · LettuceMeet'], ['Evaluation', 'Open within working hours'], ['Buffers', '±15m clear'], ['Vote sent', 'Available']]
+      },
+      'slot-maybe': {
+        chipClass: 'chip-maybe', chipText: 'If needed', title: 'Q1 Planning Sync',
+        rows: [['Time', 'Tue 15 · 12:30–13:30'], ['Evaluation', 'Buffer conflict'], ['Adjacent', 'SyncWorker Review (12:30)'], ['Vote sent', 'If needed']]
+      },
+      'poll-failed': {
+        chipClass: 'chip-conflict', chipText: 'Failed', title: 'Partner Architecture Review',
+        rows: [['Error', 'CalendarAuthFailed'], ['Poll group', 'Work · Datumprikker'], ['Failures', '3 attempts'], ['Updated', '10:41']]
+      },
+      'poll-q1': {
+        chipClass: 'chip-available', chipText: 'Synced', title: 'Q1 Planning Sync',
+        rows: [['Poll group', 'Work · LettuceMeet'], ['Availability', '12/16 available · 2 maybe'], ['Working hours', 'Inherited (09:00–17:00)'], ['Last synced', '11:04']]
+      },
+      'poll-social': {
+        chipClass: 'chip-maybe', chipText: 'Action required', title: 'Friday Boardgame Night',
+        rows: [['Poll group', 'Social · Timeful'], ['Error', 'AuthRequired'], ['Availability', '4/6 available'], ['Working hours', 'Fri–Sun 18:00–01:00']]
+      },
+      'ev-standup': { chipClass: 'chip-muted', chipText: 'Calendar event', title: 'Platform Standup', rows: [['Time', 'Mon 14 · 09:30–10:30'], ['Calendar', 'Work Primary (Google)'], ['Availability', 'Blocks (±15m buffer)']] },
+      'ev-arch':    { chipClass: 'chip-muted', chipText: 'Calendar event', title: 'SyncWorker Review', rows: [['Time', 'Tue 15 · 11:00–12:30'], ['Calendar', 'Engineering (Google)'], ['Availability', 'Blocks (±15m buffer)']] },
+      'ev-audit':   { chipClass: 'chip-muted', chipText: 'Calendar event', title: 'Security Audit', rows: [['Time', 'Wed 16 · 10:00–11:00'], ['Calendar', 'Work Primary (Google)'], ['Conflicts with', 'Design Critique']] },
+      'ev-release': { chipClass: 'chip-muted', chipText: 'Subscribed feed', title: 'Release Dry-Run', rows: [['Time', 'Thu 17 · 12:00–14:00'], ['Calendar', 'Releases (.ics)'], ['Cache', '15 min TTL']] }
+    };
+
+    const alertBar = document.getElementById('alertBar');
+    const eventCallout = document.getElementById('eventCallout');
+    const spotlightBanner = document.getElementById('spotlightBanner');
+    const spotlightLabel = document.getElementById('spotlightLabel');
+
+    function navigate(view) {
+      document.querySelectorAll('.view-pane').forEach(v => v.classList.toggle('active', v.id === 'view-' + view));
+      document.querySelectorAll('.rail-btn[data-nav]').forEach(b => b.classList.toggle('active', b.dataset.nav === view));
+      alertBar.style.display = view === 'login' ? 'none' : 'flex';
+    }
+    document.querySelectorAll('[data-nav]').forEach(b => b.addEventListener('click', () => navigate(b.dataset.nav)));
+
+    function showCallout(key) {
+      const d = DETAILS[key];
+      if (!d) return;
+      navigate('calendar');
+      eventCallout.innerHTML = `
+        <div style="display:flex;align-items:center;justify-content:space-between;">
+          <span class="chip ${d.chipClass} detent-tick">${d.chipText}</span>
+          <button class="btn btn-sm" id="closeCalloutBtn" style="height:22px;padding:0 7px;font-size:10px;">Dismiss</button>
+        </div>
+        <div style="font-weight:700;font-size:14px;">${d.title}</div>
+        <div class="kv-list">
+          ${d.rows.map(([k, v]) => `<div class="kv-row"><span class="kv-k">${k}</span><span class="kv-v mono">${v}</span></div>`).join('')}
+        </div>`;
+      eventCallout.classList.add('visible');
+      document.getElementById('closeCalloutBtn')?.addEventListener('click', () => eventCallout.classList.remove('visible'));
+    }
+
+    // Cross-highlighting between Master Poll Cards and Calendar Slots
+    function setSpotlight(pollId, label) {
+      const items = document.querySelectorAll('.grid-item[data-poll-id]');
+      if (!pollId) {
+        items.forEach(x => { x.classList.remove('spotlighted', 'dimmed'); });
+        spotlightBanner.classList.remove('active');
+        return;
+      }
+      let matched = 0;
+      items.forEach(x => {
+        const hit = x.dataset.pollId === pollId;
+        x.classList.toggle('spotlighted', hit);
+        x.classList.toggle('dimmed', !hit);
+        if (hit) matched++;
+      });
+      spotlightLabel.textContent = matched > 0
+        ? `Spotlighting "${label}" (${matched} slots on this week)`
+        : `"${label}" has no synced slots on this week`;
+      spotlightBanner.classList.add('active');
+    }
+
+    document.getElementById('clearSpotlightBtn').addEventListener('click', () => setSpotlight(null));
+
+    document.querySelectorAll('.poll-card').forEach(card => {
+      card.querySelector('.poll-card-trigger').addEventListener('click', () => {
+        const wasExpanded = card.classList.contains('expanded');
+        document.querySelectorAll('.poll-card').forEach(c => c.classList.remove('expanded'));
+        eventCallout.classList.remove('visible');
+        if (!wasExpanded) {
+          card.classList.add('expanded');
+          setSpotlight(card.dataset.pollCard, card.querySelector('.pc-title').textContent);
+        } else {
+          setSpotlight(null);
+        }
+      });
+    });
+
+    // Clicking calendar items or alert inspect buttons
+    document.querySelectorAll('.grid-item[data-inspect], .alert-bar [data-inspect], .poll-row[data-inspect]').forEach(el => {
+      el.addEventListener('click', () => {
+        document.querySelectorAll('.grid-item.selected, .poll-row.selected').forEach(x => x.classList.remove('selected'));
+        el.classList.add('selected');
+        showCallout(el.dataset.inspect);
+      });
+    });
+
+    // Live Poll Group Filter
+    document.querySelectorAll('[data-group]').forEach(b => {
+      b.addEventListener('click', () => {
+        const g = b.dataset.group;
+        document.querySelectorAll('[data-group]').forEach(x => x.classList.toggle('active', x.dataset.group === g));
+        document.querySelectorAll('[data-group-item]').forEach(item => {
+          item.style.opacity = (g === 'all' || item.dataset.groupItem === g) ? '1' : '0.2';
+        });
+      });
+    });
+
+    // Live Calendar Source Toggles
+    document.querySelectorAll('[data-cal-toggle]').forEach(cb => {
+      cb.addEventListener('change', () => {
+        document.querySelectorAll(`[data-cal="${cb.dataset.calToggle}"]`).forEach(ev => {
+          ev.classList.toggle('hidden-src', !cb.checked);
+        });
+      });
+    });
+
+    // 5-day Workweek / 7-day Full toggle
+    const ttInner = document.getElementById('ttInner');
+    document.querySelectorAll('#daySpanToggle button').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('#daySpanToggle button').forEach(x => x.classList.remove('active'));
+        btn.classList.add('active');
+        ttInner.classList.toggle('workweek', btn.dataset.span === '5');
+      });
+    });
+
+    // Week steppers + Detent
+    function tick(el) { el.classList.remove('detent-tick'); void el.offsetWidth; el.classList.add('detent-tick'); }
+    const ranges = ['07–13 Dec 2026', '14–20 Dec 2026', '21–27 Dec 2026'];
+    let idx = 1;
+    const rangeLbl = document.getElementById('rangeLabel');
+    document.getElementById('prevBtn').addEventListener('click', () => { idx = Math.max(0, idx - 1); rangeLbl.textContent = ranges[idx]; tick(rangeLbl); });
+    document.getElementById('todayBtn').addEventListener('click', () => { idx = 1; rangeLbl.textContent = ranges[idx]; tick(rangeLbl); });
+    document.getElementById('nextBtn').addEventListener('click', () => { idx = Math.min(2, idx + 1); rangeLbl.textContent = ranges[idx]; tick(rangeLbl); });
+
+    function simulateSync() {
+      const mCard = document.getElementById('masterDemoCard');
+      const mChip = document.getElementById('masterDemoChip');
+      const mRatio = document.getElementById('masterDemoRatio');
+      const row = document.getElementById('demoRow');
+      const chip = document.getElementById('demoChip');
+      const ratio = document.getElementById('demoRatio');
+
+      mCard.classList.add('sync-sweep');
+      row.classList.add('sync-sweep');
+      mChip.className = 'chip chip-syncing';
+      mChip.textContent = 'Syncing';
+      chip.className = 'chip chip-syncing';
+      chip.textContent = 'Syncing';
+      tick(mChip); tick(chip);
+
+      setTimeout(() => {
+        mCard.classList.remove('sync-sweep');
+        row.classList.remove('sync-sweep');
+        const nextVal = mRatio.textContent === '12/16' ? '13/16' : '12/16';
+        mChip.className = 'chip chip-available';
+        mChip.innerHTML = '<span class="chip-dot" style="background:var(--avail-bar);"></span>Synced';
+        chip.className = 'chip chip-available';
+        chip.textContent = 'Synced';
+        mRatio.textContent = nextVal;
+        ratio.textContent = nextVal;
+        tick(mChip); tick(mRatio); tick(chip); tick(ratio);
+      }, 1250);
+    }
+    document.getElementById('simSyncBtn').addEventListener('click', simulateSync);
+    document.querySelectorAll('.master-sync-btn').forEach(b => b.addEventListener('click', simulateSync));
+  </script>
+</body>
+</html>
