@@ -580,7 +580,7 @@ describe('CalendarWorkspace', () => {
     expect(monthAlpesBars[0]).toHaveAttribute('data-span-cols', '4');
   });
 
-  it('renders distinct Yes and Maybe working-hours bands and toggleable event buffer zones on the week grid', async () => {
+  it('renders distinct Available and If needed working-hours bands and toggleable event buffer zones on the week grid', async () => {
     const scheduleWithMaybe: CalendarScheduleDto = {
       ...sampleSchedule,
       effectiveWeeklyWindows: [
@@ -616,9 +616,6 @@ describe('CalendarWorkspace', () => {
           pollGroups={[]}
           calendars={null}
           settings={sampleSettings}
-          defaultName="Ruben"
-          defaultEmail="ruben@example.com"
-          retryingIds={new Set()}
           lens="all"
           anchorDateKey="2026-12-14"
           highlightedPollId={null}
@@ -626,8 +623,6 @@ describe('CalendarWorkspace', () => {
           onChangeAnchorDateKey={vi.fn()}
           onHighlightPoll={vi.fn()}
           onRetryPoll={vi.fn()}
-          onEditPoll={vi.fn()}
-          onOpenSources={vi.fn()}
         />
       </QueryClientProvider>,
     );
@@ -646,9 +641,14 @@ describe('CalendarWorkspace', () => {
     expect(screen.getAllByTestId('event-buffer-band').length).toBe(2);
     expect(screen.getByText(/Event buffer \(15m \/ 15m\)/i)).toBeInTheDocument();
 
-    // Toggling "Show event buffers" off hides buffer bands
+    // Toggling "Show event buffers" off hides buffer bands and surfaces a dismissible active-filter chip
     fireEvent.click(screen.getByRole('button', { name: /filters/i }));
     fireEvent.click(screen.getByRole('checkbox', { name: /show event buffers/i }));
     expect(screen.queryAllByTestId('event-buffer-band')).toHaveLength(0);
+    expect(screen.getByText(/Event buffers hidden/i)).toBeInTheDocument();
+
+    // Dismissing the active-filter chip restores buffer bands
+    fireEvent.click(screen.getByRole('button', { name: /show event buffers/i }));
+    expect(screen.getAllByTestId('event-buffer-band').length).toBe(2);
   });
 });

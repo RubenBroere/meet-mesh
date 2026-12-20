@@ -143,8 +143,8 @@ describe('PollEditDrawer', () => {
 
     // Click quick preset 30m (sets both while linked)
     fireEvent.click(screen.getByRole('button', { name: '30m' }));
-    // Unlink to split before / after and change after to 10
-    fireEvent.click(screen.getByRole('button', { name: /linked/i }));
+    // Switch to Split mode and change after to 10
+    fireEvent.click(screen.getByRole('button', { name: 'Split' }));
     fireEvent.change(screen.getByLabelText(/after event/i), { target: { value: '10' } });
 
     fireEvent.click(screen.getByRole('button', { name: /save & re-sync/i }));
