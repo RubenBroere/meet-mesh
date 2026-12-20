@@ -4,9 +4,16 @@ import type {
   DayOfWeekName,
   PollSlotVote,
   ScheduleCalendarEventDto,
+  ScheduleEventSource,
+  SchedulePollOverlayDto,
+  SchedulePollSlotDto,
   SlotEvaluationStatus,
   WorkingWindowAvailability,
 } from '../../types';
+
+export type SelectedScheduleItem =
+  | { kind: 'event'; event: ScheduleCalendarEventDto }
+  | { kind: 'pollSlot'; poll: SchedulePollOverlayDto; slot: SchedulePollSlotDto };
 
 export interface ZonedDateParts {
   year: number;
@@ -89,6 +96,7 @@ export interface SpanningBarLayout<T> {
 }
 
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
+const HIDDEN_CALENDARS_STORAGE_KEY = 'meetmesh.calendar.hiddenSources';
 
 const ISO_DAY_NAMES: DayOfWeekName[] = [
   'Monday',
@@ -132,26 +140,27 @@ const MONTH_LONG_NAMES = [
   'December',
 ];
 
+/** Purple-free 8-color calendar & group palette (DESIGN.md §3.3). */
 export const CALENDAR_PALETTE = [
-  { dot: 'bg-sky-400', border: 'border-l-sky-400', chip: 'bg-sky-500/15 text-sky-200 ring-sky-500/30' },
-  { dot: 'bg-violet-400', border: 'border-l-violet-400', chip: 'bg-violet-500/15 text-violet-200 ring-violet-500/30' },
-  { dot: 'bg-teal-400', border: 'border-l-teal-400', chip: 'bg-teal-500/15 text-teal-200 ring-teal-500/30' },
-  { dot: 'bg-fuchsia-400', border: 'border-l-fuchsia-400', chip: 'bg-fuchsia-500/15 text-fuchsia-200 ring-fuchsia-500/30' },
-  { dot: 'bg-cyan-400', border: 'border-l-cyan-400', chip: 'bg-cyan-500/15 text-cyan-200 ring-cyan-500/30' },
-  { dot: 'bg-blue-400', border: 'border-l-blue-400', chip: 'bg-blue-500/15 text-blue-200 ring-blue-500/30' },
-  { dot: 'bg-orange-400', border: 'border-l-orange-400', chip: 'bg-orange-500/15 text-orange-200 ring-orange-500/30' },
-  { dot: 'bg-pink-400', border: 'border-l-pink-400', chip: 'bg-pink-500/15 text-pink-200 ring-pink-500/30' },
+  { name: 'Warm Copper', bar: '#D99045', surface: '#1E1914' },
+  { name: 'Muted Cyan', bar: '#529FAE', surface: '#141E21' },
+  { name: 'Seafoam Teal', bar: '#4E9E8E', surface: '#141F1D' },
+  { name: 'Soft Ochre', bar: '#C7A049', surface: '#1F1C14' },
+  { name: 'Slate Steel', bar: '#5E92C6', surface: '#141D26' },
+  { name: 'Moss Olive', bar: '#7EA650', surface: '#192014' },
+  { name: 'Clay Coral', bar: '#C97860', surface: '#221816' },
+  { name: 'Neutral Silver', bar: '#96948F', surface: '#1D1E21' },
 ] as const;
 
 export const GROUP_DOT_COLORS = [
-  'bg-indigo-400',
-  'bg-emerald-400',
-  'bg-amber-400',
-  'bg-rose-400',
-  'bg-cyan-400',
-  'bg-fuchsia-400',
-  'bg-lime-400',
-  'bg-orange-400',
+  '#D99045',
+  '#529FAE',
+  '#4E9E8E',
+  '#C7A049',
+  '#5E92C6',
+  '#7EA650',
+  '#C97860',
+  '#96948F',
 ] as const;
 
 function hashString(input: string): number {
@@ -167,14 +176,41 @@ export function getCalendarAccent(calendarKey: string) {
 }
 
 export function getGroupDotColor(groupId: string | null | undefined): string {
-  if (!groupId) return 'bg-slate-400';
+  if (!groupId) return '#898782';
   return GROUP_DOT_COLORS[hashString(groupId) % GROUP_DOT_COLORS.length]!;
+}
+
+export function calendarVisibilityKey(source: ScheduleEventSource, calendarKey: string): string {
+  return `${source}:${calendarKey.toLowerCase()}`;
+}
+
+export function loadHiddenCalendarKeys(): Set<string> {
+  try {
+    const raw = window.localStorage.getItem(HIDDEN_CALENDARS_STORAGE_KEY);
+    if (!raw) return new Set();
+    const parsed: unknown = JSON.parse(raw);
+    if (Array.isArray(parsed)) {
+      return new Set(parsed.filter((v): v is string => typeof v === 'string'));
+    }
+  } catch {
+    // Ignore storage read errors
+  }
+  return new Set();
+}
+
+export function saveHiddenCalendarKeys(keys: Set<string>): void {
+  try {
+    window.localStorage.setItem(HIDDEN_CALENDARS_STORAGE_KEY, JSON.stringify(Array.from(keys)));
+  } catch {
+    // Ignore storage write errors
+  }
 }
 
 const validTimeZoneCache = new Map<string, boolean>();
 const zonedPartsFormatterCache = new Map<string, Intl.DateTimeFormat>();
 const timeRangeFormatterCache = new Map<string, Intl.DateTimeFormat>();
 const dayDateFormatterCache = new Map<string, Intl.DateTimeFormat>();
+const shortTzFormatterCache = new Map<string, Intl.DateTimeFormat>();
 
 function getZonedPartsFormatter(timeZone: string): Intl.DateTimeFormat {
   let formatter = zonedPartsFormatterCache.get(timeZone);
@@ -196,11 +232,11 @@ function getZonedPartsFormatter(timeZone: string): Intl.DateTimeFormat {
 function getTimeRangeFormatter(timeZone: string): Intl.DateTimeFormat {
   let formatter = timeRangeFormatterCache.get(timeZone);
   if (!formatter) {
-    formatter = new Intl.DateTimeFormat(undefined, {
+    formatter = new Intl.DateTimeFormat('en-GB', {
       timeZone,
       hour: '2-digit',
       minute: '2-digit',
-      hour12: false,
+      hourCycle: 'h23',
     });
     timeRangeFormatterCache.set(timeZone, formatter);
   }
@@ -221,6 +257,18 @@ function getDayDateFormatter(timeZone: string): Intl.DateTimeFormat {
   return formatter;
 }
 
+function getShortTzFormatter(timeZone: string): Intl.DateTimeFormat {
+  let formatter = shortTzFormatterCache.get(timeZone);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat('en-GB', {
+      timeZone,
+      timeZoneName: 'short',
+    });
+    shortTzFormatterCache.set(timeZone, formatter);
+  }
+  return formatter;
+}
+
 export function resolveSafeTimeZone(timeZoneId: string | null | undefined): string {
   const fallback = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
   if (!timeZoneId) return fallback;
@@ -236,6 +284,30 @@ export function resolveSafeTimeZone(timeZoneId: string | null | undefined): stri
     validTimeZoneCache.set(timeZoneId, false);
     return fallback;
   }
+}
+
+export function getShortTimeZoneLabel(timeZone: string, date: Date = new Date()): string {
+  try {
+    const parts = getShortTzFormatter(timeZone).formatToParts(date);
+    const tzPart = parts.find((p) => p.type === 'timeZoneName')?.value;
+    if (tzPart) return tzPart;
+  } catch {
+    // Fallback below
+  }
+  return timeZone.split('/').pop()?.replace(/_/g, ' ') ?? 'UTC';
+}
+
+export function formatClockWithShortTz(date: Date, timeZone: string): string {
+  const hhmm = getTimeRangeFormatter(timeZone).format(date);
+  const tz = getShortTimeZoneLabel(timeZone, date);
+  return `${hhmm} ${tz}`;
+}
+
+export function formatHourMinute(iso: string | null | undefined, timeZone: string): string {
+  if (!iso) return '—';
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '—';
+  return getTimeRangeFormatter(timeZone).format(date);
 }
 
 export function formatDateKey(year: number, month: number, day: number): string {
@@ -430,12 +502,11 @@ function parseHhMmToMinutes(raw: string): number | null {
 }
 
 function mergeMinuteRanges(ranges: MinuteRange[]): MinuteRange[] {
-  const valid = ranges.filter((r) => r.endMin > r.startMin);
-  if (valid.length === 0) return [];
-  valid.sort((a, b) => a.startMin - b.startMin || a.endMin - b.endMin);
-  const merged: MinuteRange[] = [{ ...valid[0]! }];
-  for (let i = 1; i < valid.length; i++) {
-    const cur = valid[i]!;
+  if (ranges.length === 0) return [];
+  const sorted = [...ranges].sort((a, b) => a.startMin - b.startMin || a.endMin - b.endMin);
+  const merged: MinuteRange[] = [{ ...sorted[0]! }];
+  for (let i = 1; i < sorted.length; i++) {
+    const cur = sorted[i]!;
     const last = merged[merged.length - 1]!;
     if (cur.startMin <= last.endMin) {
       last.endMin = Math.max(last.endMin, cur.endMin);
@@ -446,10 +517,7 @@ function mergeMinuteRanges(ranges: MinuteRange[]): MinuteRange[] {
   return merged;
 }
 
-function subtractMinuteRanges(
-  base: MinuteRange[],
-  subtract: MinuteRange[],
-): MinuteRange[] {
+function subtractMinuteRanges(base: MinuteRange[], subtract: MinuteRange[]): MinuteRange[] {
   if (base.length === 0 || subtract.length === 0) return base;
   const result: MinuteRange[] = [];
 
@@ -570,6 +638,31 @@ export function getEventBufferRangesForDay(
   return subtractMinuteRanges(mergedBuffers, mergedBusy);
 }
 
+/** Complement of merged working ranges in [0, 1440] for diagonal off-hours hatching. */
+export function getOffHoursRangesForDay(workingRanges: MinuteRange[]): MinuteRange[] {
+  if (workingRanges.length === 0) {
+    return [{ startMin: 0, endMin: 1440 }];
+  }
+
+  const off: MinuteRange[] = [];
+  let cursor = 0;
+
+  for (const range of workingRanges) {
+    const start = Math.max(0, Math.min(1440, range.startMin));
+    const end = Math.max(0, Math.min(1440, range.endMin));
+    if (start > cursor) {
+      off.push({ startMin: cursor, endMin: start });
+    }
+    cursor = Math.max(cursor, end);
+  }
+
+  if (cursor < 1440) {
+    off.push({ startMin: cursor, endMin: 1440 });
+  }
+
+  return off;
+}
+
 export function getEarliestWorkingHour(windows: DailyWorkingWindow[]): number {
   let earliest = 8 * 60;
   let found = false;
@@ -604,7 +697,6 @@ export function getEventDateSpan(
   const rawEndDateKey = formatDateKey(ep.year, ep.month, ep.day);
 
   const startMinutes = sp.hour * 60 + sp.minute;
-  // Exclusive end at exact midnight belongs to the previous calendar day
   const endAtMidnight = ep.hour === 0 && ep.minute === 0 && rawEndDateKey > startDateKey;
   const endDateKey = endAtMidnight ? addDaysToDateKey(rawEndDateKey, -1) : rawEndDateKey;
   const endMinutes = endAtMidnight ? 1440 : ep.hour * 60 + ep.minute;
@@ -643,8 +735,6 @@ export function getTimedEventDaySlice(
   }
 
   if (isBannerSpan(false, span)) {
-    // >=24h (or full-day) timed events render in the top spanning banner; also render
-    // partial start/end boundary days in the 24-hour grid so start and end times stay clear.
     if (dayDateKey === span.startDateKey && span.startMinutes > 0) {
       return { startMin: span.startMinutes, endMin: 1440, kind: 'multiDayStart' };
     }
@@ -728,8 +818,6 @@ export function layoutSpanningBars<T>(
       a.originalIndex - b.originalIndex,
   );
 
-  // Use a column occupancy bitmask per lane (week rows are 7 columns) so single-day items
-  // can still tuck cleanly into free columns left of a multi-day bar.
   const laneMasks: number[] = [];
   const bars: PositionedSpanningBar<T>[] = [];
 
@@ -773,7 +861,6 @@ export function sliceIntervalToDayMinutes(
   const startKey = formatDateKey(sp.year, sp.month, sp.day);
   const endKey = formatDateKey(ep.year, ep.month, ep.day);
 
-  // Exclusive end at exact midnight belongs to the previous day
   const endAtMidnight = ep.hour === 0 && ep.minute === 0;
   const effectiveLastKey = endAtMidnight ? addDaysToDateKey(endKey, -1) : endKey;
 
@@ -806,7 +893,6 @@ export function packOverlappingBlocks<T>(
     (a, b) => a.startMin - b.startMin || b.endMin - a.endMin,
   );
 
-  // Partition into overlap clusters so each cluster computes its own column count
   const clusters: Array<Array<{ item: T; startMin: number; endMin: number }>> = [];
   let currentCluster: Array<{ item: T; startMin: number; endMin: number }> = [];
   let clusterMaxEnd = -1;

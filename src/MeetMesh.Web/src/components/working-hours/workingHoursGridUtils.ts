@@ -287,7 +287,7 @@ export function formatDragSelectionReadout(
   const startLabel = formatMinutesToHhMm(minSlot * stepMinutes);
   const endLabel = formatMinutesToHhMm((maxSlot + 1) * stepMinutes);
   const stateLabel =
-    paintValue === 'Available' ? 'Yes' : paintValue === 'Maybe' ? 'Maybe' : 'No';
+    paintValue === 'Available' ? 'Available' : paintValue === 'Maybe' ? 'If needed' : 'Off';
   return `${dayLabel} · ${startLabel}–${endLabel} (${stateLabel})`;
 }
 

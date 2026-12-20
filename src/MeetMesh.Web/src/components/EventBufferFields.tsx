@@ -1,7 +1,14 @@
 import { useId, useState } from 'react';
-import { Link2, Unlink2 } from 'lucide-react';
+import { SegmentedControl } from './ui/SegmentedControl';
 
 export const BUFFER_PRESET_MINUTES = [0, 5, 10, 15, 30] as const;
+
+type LinkMode = 'linked' | 'split';
+
+const LINK_MODE_OPTIONS = [
+  { value: 'linked' as const, label: 'Linked' },
+  { value: 'split' as const, label: 'Split' },
+];
 
 interface DirectModeProps {
   mode: 'direct';
@@ -55,10 +62,12 @@ export function EventBufferFields(props: EventBufferFieldsProps) {
   const afterId = useId();
   const combinedId = useId();
 
-  const handleToggleLink = () => {
+  const handleLinkModeChange = (nextMode: LinkMode) => {
     if (disabled) return;
-    if (!linked) {
-      // Sync after -> before (or if before is empty in inherit mode, use after)
+    const nextLinked = nextMode === 'linked';
+    if (nextLinked === linked) return;
+
+    if (nextLinked) {
       if (props.mode === 'direct') {
         props.onChange(props.beforeMinutes, props.beforeMinutes);
       } else {
@@ -126,49 +135,38 @@ export function EventBufferFields(props: EventBufferFieldsProps) {
       : undefined;
 
   const inputClass = compact
-    ? 'w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white placeholder-slate-500 focus:border-indigo-500 focus:outline-none disabled:opacity-40'
-    : 'w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white placeholder-slate-500 focus:border-indigo-500 focus:outline-none disabled:opacity-40';
+    ? 'input-well !h-[28px] font-mono text-[12px] num'
+    : 'input-well font-mono num';
 
   return (
-    <div className="space-y-2">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <div className="text-xs font-medium text-slate-200">Event Buffers</div>
+    <div className="space-y-2.5">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div className="min-w-0">
+          <div className="text-[12px] font-bold text-ink-primary">Event buffers</div>
           {!props.hideCaption && (
-            <p className="text-[11px] text-slate-400">
+            <p className="text-[11px] leading-[16px] text-ink-muted">
               Time kept free before and after busy calendar events (prep, travel, or wrap-up).
             </p>
           )}
         </div>
 
-        <button
-          type="button"
-          disabled={disabled}
-          aria-pressed={linked}
-          onClick={handleToggleLink}
-          className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium transition disabled:opacity-40 ${
-            linked
-              ? 'border-indigo-500/40 bg-indigo-500/15 text-indigo-200 hover:bg-indigo-500/25'
-              : 'border-slate-700 bg-slate-800/80 text-slate-300 hover:bg-slate-700 hover:text-white'
-          }`}
-          title={
-            linked
-              ? 'Before and after buffers are linked — click to set separately'
-              : 'Before and after buffers are separate — click to link them'
-          }
-        >
-          {linked ? (
-            <Link2 className="h-3 w-3" aria-hidden="true" />
-          ) : (
-            <Unlink2 className="h-3 w-3" aria-hidden="true" />
-          )}
-          {linked ? 'Linked' : 'Split before / after'}
-        </button>
+        <div className={disabled ? 'pointer-events-none opacity-45' : ''}>
+          <SegmentedControl
+            options={LINK_MODE_OPTIONS}
+            value={linked ? 'linked' : 'split'}
+            onChange={handleLinkModeChange}
+            ariaLabel="Buffer link mode"
+            mode="toggle"
+          />
+        </div>
       </div>
 
       {linked ? (
         <div>
-          <label htmlFor={combinedId} className="mb-1 block text-xs font-medium text-slate-300">
+          <label
+            htmlFor={combinedId}
+            className="mb-1 block text-[12px] font-medium text-ink-secondary"
+          >
             Before &amp; after events (min)
           </label>
           <input
@@ -194,7 +192,10 @@ export function EventBufferFields(props: EventBufferFieldsProps) {
       ) : (
         <div className="grid gap-3 sm:grid-cols-2">
           <div>
-            <label htmlFor={beforeId} className="mb-1 block text-xs font-medium text-slate-300">
+            <label
+              htmlFor={beforeId}
+              className="mb-1 block text-[12px] font-medium text-ink-secondary"
+            >
               Before event (min)
             </label>
             <input
@@ -218,7 +219,10 @@ export function EventBufferFields(props: EventBufferFieldsProps) {
           </div>
 
           <div>
-            <label htmlFor={afterId} className="mb-1 block text-xs font-medium text-slate-300">
+            <label
+              htmlFor={afterId}
+              className="mb-1 block text-[12px] font-medium text-ink-secondary"
+            >
               After event (min)
             </label>
             <input
@@ -243,33 +247,34 @@ export function EventBufferFields(props: EventBufferFieldsProps) {
         </div>
       )}
 
-      <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-        <span className="text-slate-500">Presets:</span>
-        {BUFFER_PRESET_MINUTES.map((mins) => {
-          const isActive = activeSymmetricMinutes === mins;
-          return (
-            <button
-              key={mins}
-              type="button"
-              disabled={disabled}
-              onClick={() => handlePresetClick(mins)}
-              title={`Set event buffer to ${mins} minutes before and after`}
-              className={`rounded-md border px-2 py-0.5 font-medium tabular-nums transition disabled:opacity-40 ${
-                isActive
-                  ? 'border-indigo-500/50 bg-indigo-600/25 text-indigo-200'
-                  : 'border-slate-700/80 bg-slate-800/70 text-slate-300 hover:bg-slate-700 hover:text-white'
-              }`}
-            >
-              {mins}m
-            </button>
-          );
-        })}
+      <div className="flex flex-wrap items-center gap-2 text-[11px]">
+        <span className="text-ink-muted">Presets:</span>
+        <div className="segmented" role="group" aria-label="Event buffer presets">
+          {BUFFER_PRESET_MINUTES.map((mins) => {
+            const isActive = activeSymmetricMinutes === mins;
+            return (
+              <button
+                key={mins}
+                type="button"
+                disabled={disabled}
+                aria-pressed={isActive}
+                onClick={() => handlePresetClick(mins)}
+                title={`Set event buffer to ${mins} minutes before and after`}
+                className={`segmented-btn font-mono text-[11px] num ${
+                  isActive ? 'segmented-btn-active' : ''
+                }`}
+              >
+                {mins}m
+              </button>
+            );
+          })}
+        </div>
         {props.mode === 'inherit' && !isUsingInherited && (
           <button
             type="button"
             disabled={disabled}
             onClick={handleClearToInherit}
-            className="rounded-md border border-slate-700/80 bg-slate-900 px-2 py-0.5 text-slate-400 hover:bg-slate-800 hover:text-slate-200 disabled:opacity-40"
+            className="btn btn-sm"
           >
             Inherit
           </button>

@@ -4,6 +4,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createQueryClient } from '../api/queryClient';
 import { CalendarWorkspace, type GroupLens } from '../components/schedule/CalendarWorkspace';
+import type { SelectedScheduleItem } from '../components/schedule/scheduleUtils';
 import type { CalendarScheduleDto, PollGroupDto, UserSettingsDto } from '../types';
 
 const sampleSettings: UserSettingsDto = {
@@ -136,7 +137,7 @@ describe('CalendarWorkspace', () => {
     vi.restoreAllMocks();
   });
 
-  it('unifies view filters in a toolbar popover with active-filter chips, opens details, and jumps to a poll start date', async () => {
+  it('unifies view filters in a toolbar popover with active-filter chips, emits item selection for Tier-1 inspector, and jumps to a poll start date', async () => {
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(() =>
       Promise.resolve(
         new Response(JSON.stringify(sampleSchedule), {
@@ -148,6 +149,7 @@ describe('CalendarWorkspace', () => {
     const onChangeLens = vi.fn();
     const onChangeAnchorDateKey = vi.fn();
     const onHighlightPoll = vi.fn();
+    const onSelectItem = vi.fn();
     const client = createQueryClient();
 
     render(
@@ -162,27 +164,21 @@ describe('CalendarWorkspace', () => {
             subscriptions: [],
           }}
           settings={sampleSettings}
-          defaultName="Ruben"
-          defaultEmail="ruben@example.com"
-          retryingIds={new Set()}
           lens="all"
           anchorDateKey="2026-12-14"
           highlightedPollId={null}
+          onSelectItem={onSelectItem}
           onChangeLens={onChangeLens}
           onChangeAnchorDateKey={onChangeAnchorDateKey}
           onHighlightPoll={onHighlightPoll}
           onRetryPoll={vi.fn()}
-          onEditPoll={vi.fn()}
-          onOpenSources={vi.fn()}
         />
       </QueryClientProvider>,
     );
 
-    // Wait for schedule data to render
     await waitFor(() => expect(screen.getByText('Team Standup')).toBeInTheDocument());
     expect(screen.getByText('Board Game Night')).toBeInTheDocument();
 
-    // No separate sub-bar or active filter chips when defaults are active
     expect(screen.queryByLabelText('Active filters')).not.toBeInTheDocument();
 
     // Open unified Filters popover
@@ -209,11 +205,18 @@ describe('CalendarWorkspace', () => {
     expect(onHighlightPoll).toHaveBeenCalledWith('poll-future');
     expect(screen.queryByRole('dialog', { name: 'Calendar filters' })).not.toBeInTheDocument();
 
-    // Clicking the ignored event opens the detail modal with its exclusion reason
+    // Clicking the ignored event delegates to the Tier-1 Details inspector callback
     fireEvent.click(screen.getByText('Optional Lunch'));
-    expect(screen.getByRole('dialog')).toBeInTheDocument();
-    expect(screen.getByText(/excluded by event filter/i)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: /close details/i }));
+    expect(onSelectItem).toHaveBeenCalledWith(
+      expect.objectContaining({
+        kind: 'event',
+        event: expect.objectContaining({
+          id: 'ev-ignored',
+          exclusionReason: 'FilteredOutByRule',
+        }),
+      }),
+      null,
+    );
 
     // Dismissing the ignored events chip hides ignored events again
     fireEvent.click(screen.getByRole('button', { name: 'Hide ignored events' }));
@@ -267,9 +270,6 @@ describe('CalendarWorkspace', () => {
           pollGroups={sampleGroups}
           calendars={null}
           settings={sampleSettings}
-          defaultName="Ruben"
-          defaultEmail="ruben@example.com"
-          retryingIds={new Set()}
           lens={lens}
           anchorDateKey={anchor}
           highlightedPollId={null}
@@ -277,8 +277,6 @@ describe('CalendarWorkspace', () => {
           onChangeAnchorDateKey={setAnchor}
           onHighlightPoll={vi.fn()}
           onRetryPoll={vi.fn()}
-          onEditPoll={vi.fn()}
-          onOpenSources={vi.fn()}
         />
       );
     }
@@ -289,7 +287,6 @@ describe('CalendarWorkspace', () => {
       </QueryClientProvider>,
     );
 
-    // Wait for initial week + adjacent prefetches (prev week 2026-12-06 and next week 2026-12-20)
     await waitFor(() => expect(screen.getByText('Team Standup')).toBeInTheDocument());
     await waitFor(() => {
       expect(requestedUrls.some((u) => u.includes('start=2026-12-20T00%3A00%3A00Z'))).toBe(true);
@@ -303,14 +300,12 @@ describe('CalendarWorkspace', () => {
       u.includes('start=2026-12-13T00%3A00%3A00Z'),
     ).length;
 
-    // Clicking Next Week renders prefetched data immediately without refetching next week
     fireEvent.click(screen.getByRole('button', { name: 'Next week' }));
     await waitFor(() => expect(screen.getByText('Next Week Sync')).toBeInTheDocument());
     expect(
       requestedUrls.filter((u) => u.includes('start=2026-12-20T00%3A00%3A00Z')).length,
     ).toBe(nextWeekFetchesBefore);
 
-    // Clicking Previous Week returns to cached Dec 14 week without refetching it
     fireEvent.click(screen.getByRole('button', { name: 'Previous week' }));
     await waitFor(() => expect(screen.getByText('Team Standup')).toBeInTheDocument());
     expect(
@@ -351,9 +346,6 @@ describe('CalendarWorkspace', () => {
           pollGroups={sampleGroups}
           calendars={null}
           settings={sampleSettings}
-          defaultName="Ruben"
-          defaultEmail="ruben@example.com"
-          retryingIds={new Set()}
           lens={lens}
           anchorDateKey={anchor}
           highlightedPollId={null}
@@ -361,8 +353,6 @@ describe('CalendarWorkspace', () => {
           onChangeAnchorDateKey={setAnchor}
           onHighlightPoll={vi.fn()}
           onRetryPoll={vi.fn()}
-          onEditPoll={vi.fn()}
-          onOpenSources={vi.fn()}
         />
       );
     }
@@ -375,14 +365,12 @@ describe('CalendarWorkspace', () => {
 
     await waitFor(() => expect(screen.getByText('Team Standup')).toBeInTheDocument());
 
-    // Trigger manual refresh
     fireEvent.click(screen.getByRole('button', { name: 'Refresh schedule' }));
     await waitFor(() => expect(screen.getByText('Freshly Synced Meeting')).toBeInTheDocument());
 
     const refreshCallsAfterClick = requestedUrls.filter((u) => u.includes('refresh=true'));
     expect(refreshCallsAfterClick).toHaveLength(1);
 
-    // Switching to Month view must NOT send refresh=true
     fireEvent.click(screen.getByRole('button', { name: 'Month' }));
     await waitFor(() => expect(screen.getByText('December 2026')).toBeInTheDocument());
     expect(requestedUrls.filter((u) => u.includes('refresh=true'))).toHaveLength(1);
@@ -414,9 +402,6 @@ describe('CalendarWorkspace', () => {
           pollGroups={sampleGroups}
           calendars={null}
           settings={sampleSettings}
-          defaultName="Ruben"
-          defaultEmail="ruben@example.com"
-          retryingIds={new Set()}
           lens="all"
           anchorDateKey={anchor}
           highlightedPollId={null}
@@ -424,8 +409,6 @@ describe('CalendarWorkspace', () => {
           onChangeAnchorDateKey={setAnchor}
           onHighlightPoll={vi.fn()}
           onRetryPoll={vi.fn()}
-          onEditPoll={vi.fn()}
-          onOpenSources={vi.fn()}
         />
       );
     }
@@ -438,16 +421,15 @@ describe('CalendarWorkspace', () => {
 
     await waitFor(() => expect(screen.getByText('Team Standup')).toBeInTheDocument());
 
-    // Jump to an uncached future poll week (Jan 12, 2027 -> week starts Jan 11, query starts Jan 10)
     fireEvent.click(screen.getByRole('button', { name: /filters/i }));
     fireEvent.click(screen.getByRole('button', { name: 'Jump to January Offsite' }));
 
-    // Grid stays mounted (no "Loading schedule…" replacement), heading updates immediately, and progressbar appears
-    await waitFor(() => expect(screen.getByRole('progressbar', { name: 'Updating schedule' })).toBeInTheDocument());
+    await waitFor(() =>
+      expect(screen.getByRole('progressbar', { name: 'Updating schedule' })).toBeInTheDocument(),
+    );
     expect(screen.queryByText(/loading schedule/i)).not.toBeInTheDocument();
     expect(screen.getByText('Jan 11 – 17, 2027')).toBeInTheDocument();
 
-    // Resolve the future week fetch
     resolveFutureFetch(
       new Response(
         JSON.stringify({
@@ -472,7 +454,9 @@ describe('CalendarWorkspace', () => {
     );
 
     await waitFor(() => expect(screen.getByText('January Kickoff')).toBeInTheDocument());
-    expect(screen.queryByRole('progressbar', { name: 'Updating schedule' })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('progressbar', { name: 'Updating schedule' }),
+    ).not.toBeInTheDocument();
   });
 
   it('connects multi-day all-day and >=24h timed events as spanning bars with start/end timed blocks in Week and Month views', async () => {
@@ -528,6 +512,7 @@ describe('CalendarWorkspace', () => {
       ),
     );
 
+    let lastSelected: SelectedScheduleItem | null = null;
     const client = createQueryClient();
     render(
       <QueryClientProvider client={client}>
@@ -535,54 +520,52 @@ describe('CalendarWorkspace', () => {
           pollGroups={[]}
           calendars={null}
           settings={sampleSettings}
-          defaultName="Ruben"
-          defaultEmail="ruben@example.com"
-          retryingIds={new Set()}
           lens="all"
           anchorDateKey="2026-12-14"
           highlightedPollId={null}
+          onSelectItem={(item) => {
+            lastSelected = item;
+          }}
           onChangeLens={vi.fn()}
           onChangeAnchorDateKey={vi.fn()}
           onHighlightPoll={vi.fn()}
           onRetryPoll={vi.fn()}
-          onEditPoll={vi.fn()}
-          onOpenSources={vi.fn()}
         />
       </QueryClientProvider>,
     );
 
     const allDayGrid = await waitFor(() => screen.getByTestId('week-all-day-grid'));
 
-    // Portugal renders once as a 7-day spanning bar (not 7 disconnected pills)
     const portugalBars = within(allDayGrid).getAllByRole('button', { name: /Portugal/i });
     expect(portugalBars).toHaveLength(1);
     expect(portugalBars[0]).toHaveAttribute('data-span-cols', '7');
 
-    // Les Deux Alpes!! (>= 24h timed) renders once in the top spanning strip across 4 days (Tue-Fri)
-    const alpesBannerBars = within(allDayGrid).getAllByRole('button', { name: /Les Deux Alpes!!/i });
+    const alpesBannerBars = within(allDayGrid).getAllByRole('button', {
+      name: /Les Deux Alpes!!/i,
+    });
     expect(alpesBannerBars).toHaveLength(1);
     expect(alpesBannerBars[0]).toHaveAttribute('data-span-cols', '4');
 
-    // Short overnight (< 24h) does NOT appear in the top spanning strip
-    expect(within(allDayGrid).queryByRole('button', { name: /Late Flight/i })).not.toBeInTheDocument();
+    expect(
+      within(allDayGrid).queryByRole('button', { name: /Late Flight/i }),
+    ).not.toBeInTheDocument();
 
-    // In the 24h grid, Les Deux Alpes!! appears ONLY on start day (Tue 15:00->) and end day (->Fri 09:00), NOT Wed/Thu
     const allAlpesButtons = screen.getAllByRole('button', { name: /Les Deux Alpes!!/i });
-    expect(allAlpesButtons).toHaveLength(3); // 1 top banner + 1 start timed block + 1 end timed block
+    expect(allAlpesButtons).toHaveLength(3);
     expect(screen.getByText('Starts 15:00 →')).toBeInTheDocument();
     expect(screen.getByText('→ Ends 09:00')).toBeInTheDocument();
 
-    // Short overnight event renders start & end timed continuation blocks in the 24h grid
     const flightButtons = screen.getAllByRole('button', { name: /Late Flight/i });
     expect(flightButtons).toHaveLength(2);
     expect(flightButtons[0]).toHaveAttribute('data-segment-kind', 'overnightStart');
     expect(flightButtons[1]).toHaveAttribute('data-segment-kind', 'overnightEnd');
 
-    // Clicking the spanning bar opens the detail modal with full multi-day range
+    // Clicking the spanning bar emits the event for Tier-1 Details inspector
     fireEvent.click(alpesBannerBars[0]!);
-    const dialog = screen.getByRole('dialog', { name: 'Les Deux Alpes!!' });
-    expect(within(dialog).getByText(/15:00.*09:00/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: /close details/i }));
+    expect(lastSelected).toMatchObject({
+      kind: 'event',
+      event: { id: 'ev-alpes', title: 'Les Deux Alpes!!' },
+    });
 
     // Switching to Month view connects both Portugal and Les Deux Alpes!! into single spanning bars
     fireEvent.click(screen.getByRole('button', { name: 'Month' }));

@@ -1,6 +1,7 @@
-import { Calendar, Filter } from 'lucide-react';
 import type { PollGroupCalendarRule } from '../../types';
 import { CalendarFilterEditor, summarizeCalendarFilter } from '../CalendarFilterEditor';
+import { SegmentedControl } from '../ui/SegmentedControl';
+import { StatusChip } from '../ui/StatusChip';
 import { type GroupFormState, ruleMapKey, type UnifiedCalendarItem } from './types';
 
 interface Props {
@@ -10,6 +11,11 @@ interface Props {
   onChangeMode: (useCustomSelection: boolean) => void;
   onUpdateRule: (item: UnifiedCalendarItem, patch: Partial<PollGroupCalendarRule>) => void;
 }
+
+const MODE_OPTIONS = [
+  { value: 'global' as const, label: 'Global calendars' },
+  { value: 'custom' as const, label: 'Custom selection' },
+];
 
 export function PollGroupCalendarRulesEditor({
   form,
@@ -22,51 +28,30 @@ export function PollGroupCalendarRulesEditor({
   const unmatchedCount = Object.keys(form.rulesByKey).filter((k) => !knownKeys.has(k)).length;
 
   return (
-    <div className="space-y-4 rounded-lg border border-slate-800 bg-slate-950/40 p-4">
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex items-center gap-2 text-sm font-semibold text-white">
-          <Calendar className="h-4 w-4 text-indigo-400" aria-hidden="true" />
-          Calendars &amp; Filters
-        </div>
+    <div className="space-y-3 border-t border-hairline pt-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="text-[13px] font-bold text-ink-primary">Calendars &amp; filters</h3>
 
-        <div className="flex flex-wrap gap-2 text-xs">
-          <button
-            type="button"
-            aria-pressed={!form.useCustomCalendarSelection}
-            onClick={() => onChangeMode(false)}
-            className={`rounded-lg px-3 py-1.5 font-medium transition ${
-              !form.useCustomCalendarSelection
-                ? 'bg-indigo-600 text-white'
-                : 'border border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800'
-            }`}
-          >
-            Global calendars
-          </button>
-          <button
-            type="button"
-            aria-pressed={form.useCustomCalendarSelection}
-            onClick={() => onChangeMode(true)}
-            className={`rounded-lg px-3 py-1.5 font-medium transition ${
-              form.useCustomCalendarSelection
-                ? 'bg-indigo-600 text-white'
-                : 'border border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800'
-            }`}
-          >
-            Custom selection
-          </button>
-        </div>
+        <SegmentedControl
+          options={MODE_OPTIONS}
+          value={form.useCustomCalendarSelection ? 'custom' : 'global'}
+          onChange={(mode) => onChangeMode(mode === 'custom')}
+          ariaLabel="Calendar selection mode"
+          mode="toggle"
+        />
       </div>
 
       {!calendarsLoaded ? (
-        <p role="status" className="text-xs text-amber-300">
+        <p role="status" className="text-[12px] text-maybe-ink">
           Loading connected calendars…
         </p>
       ) : calendarItems.length === 0 ? (
-        <p className="text-xs text-slate-500">
-          No calendars connected yet. Add Google Calendar or an .ics feed from Calendar Sources.
+        <p className="text-[12px] text-ink-muted">
+          No calendars connected yet. Configure Google Calendar or .ics feeds under Settings →
+          Calendars.
         </p>
       ) : (
-        <div className="divide-y divide-slate-800 rounded-lg border border-slate-800 bg-slate-950/60">
+        <div className="divide-y divide-hairline overflow-hidden rounded-[var(--radius-control)] border border-hairline bg-canvas">
           {calendarItems.map((item) => {
             const key = ruleMapKey(item.sourceKind, item.calendarKey);
             const rule = form.rulesByKey[key] ?? {
@@ -86,50 +71,46 @@ export function PollGroupCalendarRulesEditor({
             const globalBadges = summarizeCalendarFilter(item.globalFilter);
 
             return (
-              <div key={key} className="space-y-3 p-3.5">
-                <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-                  <div className="flex items-start gap-3">
+              <div key={key} className="space-y-2.5 p-3">
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div className="flex min-w-0 items-start gap-2.5">
                     {form.useCustomCalendarSelection ? (
                       <input
                         type="checkbox"
                         aria-label={`Include calendar ${item.label}`}
                         checked={rule.isIncluded}
                         onChange={(e) => onUpdateRule(item, { isIncluded: e.target.checked })}
-                        className="mt-1 h-4 w-4 rounded border-slate-600 bg-slate-800 text-indigo-500"
+                        className="mt-0.5 h-3.5 w-3.5 shrink-0"
                       />
                     ) : (
                       <span
-                        className={`mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full ${
-                          item.globallyEnabled ? 'bg-emerald-400' : 'bg-slate-600'
+                        className={`mt-1.5 h-[7px] w-[7px] shrink-0 rounded-[var(--radius-chip)] ${
+                          item.globallyEnabled ? 'bg-available-bar' : 'bg-ink-muted'
                         }`}
                         title={item.globallyEnabled ? 'Enabled globally' : 'Disabled globally'}
                         aria-hidden="true"
                       />
                     )}
 
-                    <div>
-                      <div className="flex flex-wrap items-center gap-2 text-sm font-medium text-slate-100">
-                        {item.label}
-                        <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[11px] font-normal text-slate-400">
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5 text-[13px] font-medium text-ink-primary">
+                        <span className="truncate">{item.label}</span>
+                        <span className="text-[11px] font-normal text-ink-muted">
                           {item.sublabel}
                         </span>
-                        {!item.globallyEnabled && (
-                          <span className="rounded bg-amber-500/10 px-1.5 py-0.5 text-[11px] font-normal text-amber-300">
-                            globally off
-                          </span>
-                        )}
+                        {!item.globallyEnabled && <StatusChip tone="maybe">Globally off</StatusChip>}
                       </div>
 
                       {activeInGroup && rule.inheritGlobalFilter && (
-                        <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-400">
+                        <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-ink-muted">
                           <span>Filter:</span>
                           {globalBadges.length === 0 ? (
-                            <span className="text-slate-500">All busy events (global)</span>
+                            <span>All busy events (global)</span>
                           ) : (
                             globalBadges.map((b) => (
                               <span
                                 key={b}
-                                className="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-indigo-300"
+                                className="rounded-[var(--radius-chip)] border border-hairline bg-surface px-1.5 py-0.5 font-mono text-[10px] text-accent-text"
                               >
                                 {b}
                               </span>
@@ -141,38 +122,33 @@ export function PollGroupCalendarRulesEditor({
                   </div>
 
                   {activeInGroup && (
-                    <div className="flex shrink-0 items-center gap-2 text-xs">
-                      <button
-                        type="button"
-                        aria-expanded={!rule.inheritGlobalFilter}
-                        onClick={() =>
-                          onUpdateRule(item, {
-                            inheritGlobalFilter: !rule.inheritGlobalFilter,
-                            ...(rule.inheritGlobalFilter
-                              ? {
-                                  includeEventRegex: item.globalFilter.includeEventRegex,
-                                  excludeEventRegex: item.globalFilter.excludeEventRegex,
-                                  eventFilterFields: item.globalFilter.eventFilterFields,
-                                  ignoreAllDayEvents: item.globalFilter.ignoreAllDayEvents,
-                                }
-                              : {}),
-                          })
-                        }
-                        className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium transition ${
-                          !rule.inheritGlobalFilter
-                            ? 'border-indigo-500/40 bg-indigo-500/15 text-indigo-300'
-                            : 'border-slate-700 bg-slate-800 text-slate-300 hover:bg-slate-700'
-                        }`}
-                      >
-                        <Filter className="h-3.5 w-3.5" aria-hidden="true" />
-                        {rule.inheritGlobalFilter ? 'Override filter' : 'Using custom filter'}
-                      </button>
-                    </div>
+                    <button
+                      type="button"
+                      aria-expanded={!rule.inheritGlobalFilter}
+                      onClick={() =>
+                        onUpdateRule(item, {
+                          inheritGlobalFilter: !rule.inheritGlobalFilter,
+                          ...(rule.inheritGlobalFilter
+                            ? {
+                                includeEventRegex: item.globalFilter.includeEventRegex,
+                                excludeEventRegex: item.globalFilter.excludeEventRegex,
+                                eventFilterFields: item.globalFilter.eventFilterFields,
+                                ignoreAllDayEvents: item.globalFilter.ignoreAllDayEvents,
+                              }
+                            : {}),
+                        })
+                      }
+                      className={`btn btn-sm ${
+                        !rule.inheritGlobalFilter ? 'border-accent text-accent-text' : ''
+                      }`}
+                    >
+                      {rule.inheritGlobalFilter ? 'Override filter' : 'Custom filter'}
+                    </button>
                   )}
                 </div>
 
                 {activeInGroup && !rule.inheritGlobalFilter && (
-                  <div className="rounded-lg border border-indigo-500/20 bg-slate-900/80 p-3">
+                  <div className="rounded-[var(--radius-control)] border border-hairline bg-surface p-3">
                     <CalendarFilterEditor
                       compact
                       value={{
@@ -192,8 +168,9 @@ export function PollGroupCalendarRulesEditor({
       )}
 
       {calendarsLoaded && unmatchedCount > 0 && (
-        <p className="text-xs text-slate-400">
-          Note: {unmatchedCount} saved rule(s) belong to currently disconnected calendar(s) and will be preserved automatically.
+        <p className="text-[12px] text-ink-muted">
+          Note: {unmatchedCount} saved rule(s) belong to currently disconnected calendar(s) and will
+          be preserved automatically.
         </p>
       )}
     </div>

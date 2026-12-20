@@ -1,6 +1,5 @@
 import { useId, useMemo, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { Bell, Calendar, Clock, Globe, Save, Send, User } from 'lucide-react';
 import { invalidateSettingsAndPolls } from '../api/queryClient';
 import { useTestWebhook, useUpdateSettings } from '../generated/endpoints/settings/settings';
 import type {
@@ -10,11 +9,15 @@ import type {
   UserSettingsDto,
 } from '../types';
 import { AccountSettingsSection } from './AccountSettingsSection';
-import { CalendarPanel } from './CalendarPanel';
+import { GoogleCalendarsSection } from './calendar/GoogleCalendarsSection';
+import { SubscribedCalendarsSection } from './calendar/SubscribedCalendarsSection';
 import { EventBufferFields } from './EventBufferFields';
+import { AlertNotice } from './ui/AlertNotice';
+import { SectionCard } from './ui/SectionCard';
+import { SegmentedControl } from './ui/SegmentedControl';
 import { normalizeAndValidateWindows, WorkingWindowsEditor } from './WorkingWindowsEditor';
 
-type SettingsSection = 'availability' | 'calendars' | 'alerts' | 'account';
+export type SettingsSection = 'availability' | 'calendars' | 'alerts' | 'account';
 
 interface Props {
   user: AuthUserDto;
@@ -23,7 +26,8 @@ interface Props {
   oauthError: string | null;
   onDismissOAuthError: () => void;
   onAccountDeleted?: () => void;
-  initialSection?: SettingsSection;
+  section?: SettingsSection;
+  onChangeSection?: (next: SettingsSection) => void;
 }
 
 const FALLBACK_TIMEZONES = [
@@ -43,6 +47,13 @@ const FALLBACK_TIMEZONES = [
   'Asia/Tokyo',
   'Australia/Sydney',
   'Pacific/Auckland',
+];
+
+const SECTION_OPTIONS = [
+  { value: 'availability' as const, label: 'Availability' },
+  { value: 'calendars' as const, label: 'Calendars' },
+  { value: 'alerts' as const, label: 'Alerts' },
+  { value: 'account' as const, label: 'Account' },
 ];
 
 function getSupportedTimeZones(currentTz: string): string[] {
@@ -70,12 +81,20 @@ export function SettingsPanel({
   oauthError,
   onDismissOAuthError,
   onAccountDeleted,
-  initialSection = 'availability',
+  section: controlledSection,
+  onChangeSection,
 }: Props) {
   const queryClient = useQueryClient();
   const updateSettingsMutation = useUpdateSettings();
   const testWebhookMutation = useTestWebhook();
-  const [section, setSection] = useState<SettingsSection>(initialSection);
+
+  const [internalSection, setInternalSection] = useState<SettingsSection>('availability');
+  const section = controlledSection ?? internalSection;
+  const setSection = (next: SettingsSection) => {
+    setInternalSection(next);
+    onChangeSection?.(next);
+  };
+
   const [timeZoneId, setTimeZoneId] = useState(settings.timeZoneId);
   const [bufferBefore, setBufferBefore] = useState(settings.bufferBeforeMinutes);
   const [bufferAfter, setBufferAfter] = useState(settings.bufferAfterMinutes);
@@ -161,118 +180,86 @@ export function SettingsPanel({
     }
   };
 
-  const sections = [
-    { key: 'availability' as const, label: 'Availability', Icon: Clock },
-    { key: 'calendars' as const, label: 'Calendars', Icon: Calendar },
-    { key: 'alerts' as const, label: 'Alerts', Icon: Bell },
-    { key: 'account' as const, label: 'Account', Icon: User },
-  ];
-
   return (
-    <div className="space-y-5">
-      <div
-        role="tablist"
-        aria-label="Settings sections"
-        className="inline-flex rounded-lg border border-slate-800 bg-slate-900/70 p-1"
-      >
-        {sections.map(({ key, label, Icon }) => {
-          const active = section === key;
-          return (
-            <button
-              key={key}
-              type="button"
-              role="tab"
-              aria-selected={active}
-              onClick={() => setSection(key)}
-              className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium transition ${
-                active
-                  ? 'bg-indigo-600 text-white'
-                  : 'text-slate-400 hover:text-slate-100'
-              }`}
-            >
-              <Icon className="h-3.5 w-3.5" aria-hidden="true" />
-              {label}
-            </button>
-          );
-        })}
+    <div className="flex flex-col">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline bg-surface px-4 py-2">
+        <SegmentedControl
+          options={SECTION_OPTIONS}
+          value={section}
+          onChange={setSection}
+          ariaLabel="Settings sections"
+          mode="tabs"
+        />
       </div>
 
-      {section === 'calendars' ? (
-        <CalendarPanel
-          summary={calendars}
-          oauthError={oauthError}
-          onDismissOAuthError={onDismissOAuthError}
-        />
-      ) : section === 'account' ? (
-        <AccountSettingsSection user={user} onAccountDeleted={onAccountDeleted} />
-      ) : (
-        <form onSubmit={handleSave} className="space-y-5">
-          {section === 'availability' && (
-            <section className="rounded-xl border border-slate-800 bg-slate-900/70 p-5">
-              <h2 className="flex items-center gap-2 text-base font-semibold text-white">
-                <Clock className="h-4.5 w-4.5 text-indigo-400" aria-hidden="true" />
-                Working Hours &amp; Buffers
-              </h2>
+      <div className="max-w-[760px] space-y-4 p-4">
+        {section === 'calendars' ? (
+          <div className="space-y-4">
+            <GoogleCalendarsSection
+              summary={calendars}
+              oauthError={oauthError}
+              onDismissOAuthError={onDismissOAuthError}
+            />
+            <SubscribedCalendarsSection subscriptions={calendars?.subscriptions ?? []} />
+          </div>
+        ) : section === 'account' ? (
+          <AccountSettingsSection user={user} onAccountDeleted={onAccountDeleted} />
+        ) : (
+          <form onSubmit={handleSave} className="space-y-4">
+            {section === 'availability' && (
+              <SectionCard title="Working hours & buffers" bodyClassName="space-y-4 p-4">
+                <div className="grid gap-4 md:grid-cols-[minmax(0,240px)_1fr]">
+                  <div>
+                    <label
+                      htmlFor={tzInputId}
+                      className="mb-1 block text-[12px] font-medium text-ink-secondary"
+                    >
+                      Timezone
+                    </label>
+                    <input
+                      id={tzInputId}
+                      type="text"
+                      list={tzListId}
+                      required
+                      value={timeZoneId}
+                      onChange={(e) => setTimeZoneId(e.target.value)}
+                      placeholder="e.g. Europe/Amsterdam"
+                      className="input-well font-mono text-[12px]"
+                    />
+                    <datalist id={tzListId}>
+                      {tzOptions.map((tz) => (
+                        <option key={tz} value={tz} />
+                      ))}
+                    </datalist>
+                  </div>
 
-              <div className="mt-4 grid gap-4 md:grid-cols-[minmax(0,260px)_1fr]">
-                <div>
-                  <label
-                    htmlFor={tzInputId}
-                    className="mb-1 flex items-center gap-1.5 text-xs font-medium text-slate-300"
-                  >
-                    <Globe className="h-3.5 w-3.5" aria-hidden="true" /> Timezone
-                  </label>
-                  <input
-                    id={tzInputId}
-                    type="text"
-                    list={tzListId}
-                    required
-                    value={timeZoneId}
-                    onChange={(e) => setTimeZoneId(e.target.value)}
-                    placeholder="e.g. Europe/Amsterdam"
-                    className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white placeholder-slate-500 focus:border-indigo-500 focus:outline-none"
-                  />
-                  <datalist id={tzListId}>
-                    {tzOptions.map((tz) => (
-                      <option key={tz} value={tz} />
-                    ))}
-                  </datalist>
+                  <div className="rounded-[var(--radius-control)] border border-hairline bg-canvas p-3">
+                    <EventBufferFields
+                      mode="direct"
+                      beforeMinutes={bufferBefore}
+                      afterMinutes={bufferAfter}
+                      onChange={(nextBefore, nextAfter) => {
+                        setBufferBefore(nextBefore);
+                        setBufferAfter(nextAfter);
+                      }}
+                    />
+                  </div>
                 </div>
 
-                <div className="rounded-lg border border-slate-800/80 bg-slate-950/40 p-3.5">
-                  <EventBufferFields
-                    mode="direct"
-                    beforeMinutes={bufferBefore}
-                    afterMinutes={bufferAfter}
-                    onChange={(nextBefore, nextAfter) => {
-                      setBufferBefore(nextBefore);
-                      setBufferAfter(nextAfter);
-                    }}
-                  />
-                </div>
-              </div>
-
-              <div className="mt-5">
                 <WorkingWindowsEditor windows={windows} onChange={setWindows} />
-              </div>
-            </section>
-          )}
+              </SectionCard>
+            )}
 
-          {section === 'alerts' && (
-            <section className="rounded-xl border border-slate-800 bg-slate-900/70 p-5">
-              <h2 className="flex items-center gap-2 text-base font-semibold text-white">
-                <Bell className="h-4.5 w-4.5 text-indigo-400" aria-hidden="true" />
-                Failure Webhook <span className="text-xs font-normal text-slate-500">(optional)</span>
-              </h2>
-              <p className="mt-0.5 text-xs text-slate-400">
-                POST alerts on sync failures (Discord, Slack, ntfy, or custom endpoint).
-              </p>
-
-              <div className="mt-4">
+            {section === 'alerts' && (
+              <SectionCard
+                title="Failure webhook"
+                subtitle="Optional endpoint that receives POST alerts on sync failures (Discord, Slack, ntfy, or custom)."
+                bodyClassName="p-4"
+              >
                 <label htmlFor={webhookUrlId} className="sr-only">
                   Failure Webhook URL
                 </label>
-                <div className="flex flex-col gap-3 sm:flex-row">
+                <div className="flex flex-col gap-2 sm:flex-row">
                   <input
                     id={webhookUrlId}
                     type="url"
@@ -280,51 +267,31 @@ export function SettingsPanel({
                     value={webhookUrl}
                     onChange={(e) => setWebhookUrl(e.target.value)}
                     placeholder="https://ntfy.sh/meet-mesh-alerts"
-                    className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3.5 py-2 text-sm text-white placeholder-slate-500 focus:border-indigo-500 focus:outline-none"
+                    className="input-well font-mono text-[12px]"
                   />
                   <button
                     type="button"
                     disabled={testing || !webhookUrl.trim()}
                     onClick={handleTestWebhook}
-                    className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3.5 py-2 text-sm font-medium text-slate-200 hover:bg-slate-700 disabled:opacity-40"
+                    className="btn shrink-0"
                   >
-                    <Send className="h-4 w-4" aria-hidden="true" />
-                    {testing ? 'Sending…' : 'Send Test'}
+                    {testing ? 'Sending…' : 'Send test'}
                   </button>
                 </div>
-              </div>
-            </section>
-          )}
+              </SectionCard>
+            )}
 
-          {message && (
-            <div
-              role="status"
-              className="rounded-lg border border-emerald-500/30 bg-emerald-950/30 px-4 py-2.5 text-sm text-emerald-300"
-            >
-              {message}
-            </div>
-          )}
-          {error && (
-            <div
-              role="alert"
-              className="rounded-lg border border-rose-500/30 bg-rose-950/30 px-4 py-2.5 text-sm text-rose-300"
-            >
-              {error}
-            </div>
-          )}
+            {message && <AlertNotice tone="success">{message}</AlertNotice>}
+            {error && <AlertNotice tone="error">{error}</AlertNotice>}
 
-          <div className="flex justify-end">
-            <button
-              type="submit"
-              disabled={saving}
-              className="inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
-            >
-              <Save className="h-4 w-4" aria-hidden="true" />
-              {saving ? 'Saving…' : 'Save'}
-            </button>
-          </div>
-        </form>
-      )}
+            <div className="flex justify-end">
+              <button type="submit" disabled={saving} className="btn btn-primary">
+                {saving ? 'Saving…' : 'Save settings'}
+              </button>
+            </div>
+          </form>
+        )}
+      </div>
     </div>
   );
 }

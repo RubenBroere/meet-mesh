@@ -1,5 +1,4 @@
 import { useId, useState } from 'react';
-import { KeyRound, Save } from 'lucide-react';
 import { useUpdatePoll } from '../../generated/endpoints/polls/polls';
 import type {
   PollGroupDto,
@@ -9,6 +8,7 @@ import type {
 } from '../../types';
 import { supportsBufferOverlapAsMaybe } from '../../utils/pollUrl';
 import { EventBufferFields, parseOptionalBufferText } from '../EventBufferFields';
+import { AlertNotice } from '../ui/AlertNotice';
 
 interface OriginalOverrideSnapshot {
   participantName: string;
@@ -123,7 +123,6 @@ export function PollEditDrawer({
     }
 
     if (keepOverrides) {
-      // Restore the poll's original per-poll overrides when keepPollOverrides is enabled
       return {
         ...current,
         ...originalSnapshot,
@@ -244,11 +243,14 @@ export function PollEditDrawer({
   };
 
   return (
-    <div className="space-y-3 border-t border-slate-800 pt-3">
-      <div className="grid gap-3 sm:grid-cols-2">
+    <div className="space-y-4">
+      <div className="space-y-3">
         <div>
-          <label htmlFor={groupSelectId} className="mb-1 block text-xs font-medium text-slate-300">
-            Poll Group
+          <label
+            htmlFor={groupSelectId}
+            className="mb-1 block text-[12px] font-medium text-ink-secondary"
+          >
+            Poll group
           </label>
           <select
             id={groupSelectId}
@@ -266,7 +268,7 @@ export function PollEditDrawer({
                 setDraft(applyGroupDefaultsToDraft(draft, nextGroupId, draft.keepPollOverrides));
               }
             }}
-            className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs text-white"
+            className="input-well"
           >
             <option value="">None (Global settings)</option>
             {pollGroups.map((g) => (
@@ -278,14 +280,14 @@ export function PollEditDrawer({
         </div>
 
         {groupChanged && draft.pollGroupId !== '' && hasAnyOverride && (
-          <label className="flex cursor-pointer items-end pb-1.5 text-xs text-slate-300">
+          <label className="flex cursor-pointer items-center gap-2 text-[12px] text-ink-primary">
             <input
               type="checkbox"
               checked={draft.keepPollOverrides}
               onChange={(e) =>
                 setDraft(applyGroupDefaultsToDraft(draft, draft.pollGroupId, e.target.checked))
               }
-              className="mr-2 h-3.5 w-3.5 rounded border-slate-600 bg-slate-800 text-indigo-500"
+              className="h-3.5 w-3.5"
             />
             Keep existing per-poll overrides when moving
           </label>
@@ -293,14 +295,14 @@ export function PollEditDrawer({
       </div>
 
       {(!draft.pollGroupId || !groupChanged || draft.keepPollOverrides) && (
-        <div className="grid gap-3 rounded-lg border border-slate-800 bg-slate-900/70 p-3 sm:grid-cols-2">
+        <div className="space-y-3 rounded-[var(--radius-control)] border border-hairline bg-canvas p-3">
           <div className="space-y-1">
-            <div className="flex items-center justify-between text-xs">
-              <label htmlFor={nameInputId} className="font-medium text-slate-300">
-                Participant Name
+            <div className="flex items-center justify-between text-[12px]">
+              <label htmlFor={nameInputId} className="font-medium text-ink-secondary">
+                Participant name
               </label>
               {draft.pollGroupId && (
-                <label className="flex cursor-pointer items-center gap-1 text-[11px] text-slate-400">
+                <label className="flex cursor-pointer items-center gap-1.5 text-[11px] text-ink-muted">
                   <input
                     type="checkbox"
                     checked={draft.useCustomParticipantName}
@@ -310,7 +312,7 @@ export function PollEditDrawer({
                         useCustomParticipantName: e.target.checked,
                       })
                     }
-                    className="h-3 w-3 rounded border-slate-600 bg-slate-800 text-indigo-500"
+                    className="h-3 w-3"
                   />
                   Override group
                 </label>
@@ -323,17 +325,17 @@ export function PollEditDrawer({
               disabled={Boolean(draft.pollGroupId) && !draft.useCustomParticipantName}
               value={draft.participantName}
               onChange={(e) => setDraft({ ...draft, participantName: e.target.value })}
-              className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white disabled:opacity-40"
+              className="input-well"
             />
           </div>
 
           <div className="space-y-1">
-            <div className="flex items-center justify-between text-xs">
-              <label htmlFor={emailInputId} className="font-medium text-slate-300">
-                Participant Email
+            <div className="flex items-center justify-between text-[12px]">
+              <label htmlFor={emailInputId} className="font-medium text-ink-secondary">
+                Participant email
               </label>
               {draft.pollGroupId && (
-                <label className="flex cursor-pointer items-center gap-1 text-[11px] text-slate-400">
+                <label className="flex cursor-pointer items-center gap-1.5 text-[11px] text-ink-muted">
                   <input
                     type="checkbox"
                     checked={draft.useCustomParticipantEmail}
@@ -343,7 +345,7 @@ export function PollEditDrawer({
                         useCustomParticipantEmail: e.target.checked,
                       })
                     }
-                    className="h-3 w-3 rounded border-slate-600 bg-slate-800 text-indigo-500"
+                    className="h-3 w-3"
                   />
                   Override group
                 </label>
@@ -356,23 +358,23 @@ export function PollEditDrawer({
               disabled={Boolean(draft.pollGroupId) && !draft.useCustomParticipantEmail}
               value={draft.participantEmail}
               onChange={(e) => setDraft({ ...draft, participantEmail: e.target.value })}
-              className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white disabled:opacity-40"
+              className="input-well"
             />
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-            <label className="flex cursor-pointer items-center gap-2 text-slate-300">
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[12px]">
+            <label className="flex cursor-pointer items-center gap-2 text-ink-primary">
               <input
                 type="checkbox"
                 disabled={Boolean(draft.pollGroupId) && !draft.useCustomRespectWorkingHours}
                 checked={draft.respectWorkingHours}
                 onChange={(e) => setDraft({ ...draft, respectWorkingHours: e.target.checked })}
-                className="h-3.5 w-3.5 rounded border-slate-600 bg-slate-800 text-indigo-500 disabled:opacity-40"
+                className="h-3.5 w-3.5"
               />
               Respect working hours
             </label>
             {draft.pollGroupId && (
-              <label className="flex cursor-pointer items-center gap-1 text-[11px] text-slate-400">
+              <label className="flex cursor-pointer items-center gap-1.5 text-[11px] text-ink-muted">
                 <input
                   type="checkbox"
                   checked={draft.useCustomRespectWorkingHours}
@@ -382,7 +384,7 @@ export function PollEditDrawer({
                       useCustomRespectWorkingHours: e.target.checked,
                     })
                   }
-                  className="h-3 w-3 rounded border-slate-600 bg-slate-800 text-indigo-500"
+                  className="h-3 w-3"
                 />
                 Override
               </label>
@@ -390,8 +392,8 @@ export function PollEditDrawer({
           </div>
 
           {supportsBufferOverlapAsMaybe(poll.provider) && (
-            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-              <label className="flex cursor-pointer items-center gap-2 text-slate-300">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[12px]">
+              <label className="flex cursor-pointer items-center gap-2 text-ink-primary">
                 <input
                   type="checkbox"
                   disabled={
@@ -404,12 +406,12 @@ export function PollEditDrawer({
                       markBufferOverlapAsMaybe: e.target.checked,
                     })
                   }
-                  className="h-3.5 w-3.5 rounded border-slate-600 bg-slate-800 text-indigo-500 disabled:opacity-40"
+                  className="h-3.5 w-3.5"
                 />
-                Buffer overlap → Maybe
+                Buffer overlap → If needed
               </label>
               {draft.pollGroupId && (
-                <label className="flex cursor-pointer items-center gap-1 text-[11px] text-slate-400">
+                <label className="flex cursor-pointer items-center gap-1.5 text-[11px] text-ink-muted">
                   <input
                     type="checkbox"
                     checked={draft.useCustomMarkBufferOverlapAsMaybe}
@@ -419,7 +421,7 @@ export function PollEditDrawer({
                         useCustomMarkBufferOverlapAsMaybe: e.target.checked,
                       })
                     }
-                    className="h-3 w-3 rounded border-slate-600 bg-slate-800 text-indigo-500"
+                    className="h-3 w-3"
                   />
                   Override
                 </label>
@@ -427,7 +429,7 @@ export function PollEditDrawer({
             </div>
           )}
 
-          <div className="border-t border-slate-800 pt-3 sm:col-span-2">
+          <div className="border-t border-hairline pt-3">
             <EventBufferFields
               mode="inherit"
               compact
@@ -445,20 +447,16 @@ export function PollEditDrawer({
       )}
 
       {supportsProviderToken && (
-        <div className="space-y-2 rounded-lg border border-slate-800 bg-slate-900/70 p-3">
-          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-            <label
-              htmlFor={tokenInputId}
-              className="flex items-center gap-1.5 font-medium text-slate-300"
-            >
-              <KeyRound className="h-3.5 w-3.5 text-indigo-400" aria-hidden="true" />
-              {poll.provider === 'LettuceMeet' ? 'Session token' : 'Session cookie'}
-              <span className="font-normal text-slate-500">
+        <div className="space-y-2 rounded-[var(--radius-control)] border border-hairline bg-canvas p-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[12px]">
+            <label htmlFor={tokenInputId} className="font-medium text-ink-secondary">
+              {poll.provider === 'LettuceMeet' ? 'Session token' : 'Session cookie'}{' '}
+              <span className="font-normal text-ink-muted">
                 ({poll.hasProviderToken ? 'saved' : 'not set'})
               </span>
             </label>
             {poll.hasProviderToken && (
-              <label className="flex cursor-pointer items-center gap-1.5 text-[11px] text-rose-300">
+              <label className="flex cursor-pointer items-center gap-1.5 text-[11px] text-conflict-ink">
                 <input
                   type="checkbox"
                   checked={draft.clearProviderToken}
@@ -469,7 +467,7 @@ export function PollEditDrawer({
                       newProviderToken: e.target.checked ? '' : draft.newProviderToken,
                     })
                   }
-                  className="h-3 w-3 rounded border-slate-600 bg-slate-800 text-rose-500"
+                  className="h-3 w-3"
                 />
                 Clear saved token
               </label>
@@ -489,33 +487,19 @@ export function PollEditDrawer({
                   ? 'Optional session token'
                   : 'Optional session cookie'
             }
-            className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white placeholder-slate-500 disabled:opacity-40"
+            className="input-well"
           />
         </div>
       )}
 
-      {error && (
-        <p role="alert" className="text-xs text-rose-300">
-          {error}
-        </p>
-      )}
+      {error && <AlertNotice tone="error">{error}</AlertNotice>}
 
-      <div className="flex justify-end gap-2">
-        <button
-          type="button"
-          onClick={onCancel}
-          className="rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs text-slate-300 hover:bg-slate-700"
-        >
+      <div className="flex justify-end gap-2 border-t border-hairline pt-3">
+        <button type="button" onClick={onCancel} className="btn">
           Cancel
         </button>
-        <button
-          type="button"
-          disabled={saving}
-          onClick={handleSave}
-          className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
-        >
-          <Save className="h-3.5 w-3.5" aria-hidden="true" />
-          {saving ? 'Saving…' : 'Save & Re-sync'}
+        <button type="button" disabled={saving} onClick={handleSave} className="btn btn-primary">
+          {saving ? 'Saving…' : 'Save & re-sync'}
         </button>
       </div>
     </div>

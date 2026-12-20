@@ -1,4 +1,5 @@
 import { getAppVersionDisplay } from '../utils/appVersion';
+import { BrandMark } from './ui/BrandMark';
 
 interface Props {
   isAuthenticated?: boolean;
@@ -17,50 +18,47 @@ function handleSpaClick(e: React.MouseEvent<HTMLAnchorElement>, navigate?: () =>
 export function LandingPage({ isAuthenticated = false, onSignIn, onOpenWorkspace }: Props) {
   const appVersion = getAppVersionDisplay();
   const primaryHref = isAuthenticated ? '/app' : '/login';
-  const primaryLabel = isAuthenticated ? 'Open Workspace' : 'Sign in';
+  const primaryLabel = isAuthenticated ? 'Open workspace' : 'Sign in';
   const primaryAction = isAuthenticated ? onOpenWorkspace : onSignIn;
 
   return (
-    <div className="min-h-screen bg-[#020617] leading-[1.7] text-[#e2e8f0]">
+    <div className="min-h-screen bg-canvas text-ink-primary">
       <a
         href="#main-content"
-        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-lg focus:bg-indigo-600 focus:px-3 focus:py-2 focus:text-sm focus:font-medium focus:text-white"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-[var(--radius-control)] focus:bg-accent focus:px-3 focus:py-2 focus:text-[12px] focus:font-bold focus:text-ink-on-accent"
       >
         Skip to main content
       </a>
 
       <nav
         aria-label="Primary navigation"
-        className="sticky top-0 z-10 border-b border-[#1e293b] bg-[#020617]/92 backdrop-blur-sm"
+        className="sticky top-0 z-10 h-12 border-b border-hairline bg-surface"
       >
-        <div className="mx-auto flex max-w-[54rem] flex-wrap items-center justify-between gap-3 px-6 py-[0.85rem]">
-          <a
-            href="/"
-            className="inline-flex items-center gap-2 text-[0.95rem] font-bold text-white no-underline"
-          >
-            <span
-              aria-hidden="true"
-              className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-indigo-500/40 bg-indigo-600/22 text-[0.8rem] font-bold text-[#818cf8]"
-            >
-              M
-            </span>
-            <span>MeetMesh</span>
+        <div className="mx-auto flex h-full max-w-[760px] items-center justify-between gap-3 px-6">
+          <a href="/" className="no-underline">
+            <BrandMark />
           </a>
 
-          <div className="flex flex-wrap items-center gap-4 text-[0.85rem]">
-            <a href="/" aria-current="page" className="text-white no-underline">
+          <div className="flex flex-wrap items-center gap-4 text-[13px]">
+            <a href="/" aria-current="page" className="font-medium text-ink-primary no-underline">
               Home
             </a>
-            <a href="/privacy" className="text-[#94a3b8] no-underline hover:text-white">
+            <a
+              href="/privacy"
+              className="text-ink-secondary no-underline hover:text-ink-primary"
+            >
               Privacy Policy
             </a>
-            <a href="/terms" className="text-[#94a3b8] no-underline hover:text-white">
+            <a
+              href="/terms"
+              className="text-ink-secondary no-underline hover:text-ink-primary"
+            >
               Terms of Service
             </a>
             <a
               href={primaryHref}
               onClick={(e) => handleSpaClick(e, primaryAction)}
-              className="rounded-lg bg-[#4f46e5] px-[0.8rem] py-[0.35rem] font-semibold text-white no-underline hover:bg-[#6366f1]"
+              className="btn btn-primary btn-sm no-underline"
             >
               {primaryLabel}
             </a>
@@ -68,17 +66,17 @@ export function LandingPage({ isAuthenticated = false, onSignIn, onOpenWorkspace
         </div>
       </nav>
 
-      <main id="main-content" className="mx-auto max-w-[54rem] px-6 pt-10 pb-16">
-        <header className="mb-8 border-b border-[#1e293b] pb-6">
-          <h1 className="m-0 text-[2rem] leading-[1.2] font-bold text-white">MeetMesh</h1>
-          <p className="mt-2.5 mb-0 text-[0.95rem] text-[#94a3b8]">
+      <main id="main-content" className="mx-auto max-w-[760px] px-6 pt-9 pb-14">
+        <header className="mb-8 border-b border-hairline pb-6">
+          <h1 className="m-0 text-[22px] leading-[28px] font-bold text-ink-primary">MeetMesh</h1>
+          <p className="mt-2 mb-0 text-[14px] leading-[23px] text-ink-secondary">
             Invite-only, open-source calendar availability sync for scheduling polls.
           </p>
-          <div className="mt-4 flex flex-wrap items-center gap-4 text-[0.88rem]">
+          <div className="mt-4 flex flex-wrap items-center gap-4 text-[13px]">
             <a
               href={primaryHref}
               onClick={(e) => handleSpaClick(e, primaryAction)}
-              className="rounded-lg bg-[#4f46e5] px-3.5 py-1.5 font-semibold text-white no-underline hover:bg-[#6366f1]"
+              className="btn btn-primary no-underline"
             >
               {primaryLabel}
             </a>
@@ -86,66 +84,69 @@ export function LandingPage({ isAuthenticated = false, onSignIn, onOpenWorkspace
               href="https://github.com/RubenBroere/meet-mesh"
               target="_blank"
               rel="noopener noreferrer"
-              className="text-[#818cf8] underline-offset-2 hover:text-[#a5b4fc] hover:underline"
+              className="inline-flex items-center gap-1 text-accent-text underline-offset-2 hover:underline"
             >
               Source on GitHub
+              <span aria-hidden="true" className="text-[12px] text-ink-muted">
+                ↗
+              </span>
             </a>
           </div>
         </header>
 
-        <section className="mt-9">
-          <h2 className="mb-2.5 border-b border-[#1e293b]/85 pb-1.5 text-[1.22rem] font-bold text-[#f8fafc]">
+        <section className="mt-8">
+          <h2 className="mb-3 border-b border-hairline pb-1.5 text-[16px] leading-[22px] font-bold text-ink-primary">
             Overview
           </h2>
-          <p className="my-2.5 text-[0.95rem] text-[#cbd5e1]">
+          <p className="my-2.5 text-[14px] leading-[23px] text-ink-secondary">
             MeetMesh keeps your scheduling polls automatically in sync with your calendars. It
             connects to your Google Calendar (strictly read-only) and subscribed iCalendar (
-            <code className="rounded-[0.35rem] border border-[#1e293b] bg-[#0f172a] px-1.5 py-0.5 font-mono text-[0.84em] text-[#c7d2fe]">
+            <code className="rounded-[var(--radius-chip)] border border-hairline bg-well px-1.5 py-0.5 font-mono text-[12px] text-ink-primary">
               .ics
             </code>
             ) feeds, applies your working hours and meeting buffers, and mirrors your availability
             onto LettuceMeet, Datumprikker, and Timeful.
           </p>
-          <ul className="my-2 list-disc space-y-1.5 pl-5 text-[0.95rem] text-[#cbd5e1]">
+          <ul className="my-3 list-disc space-y-2 pl-5 text-[14px] leading-[23px] text-ink-secondary">
             <li>
-              <strong className="text-[#f8fafc]">Calendars:</strong> Selectable Google Calendars via
-              read-only OAuth 2.0 or any{' '}
-              <code className="rounded-[0.35rem] border border-[#1e293b] bg-[#0f172a] px-1.5 py-0.5 font-mono text-[0.84em] text-[#c7d2fe]">
+              <strong className="font-medium text-ink-primary">Calendars:</strong> Selectable Google
+              Calendars via read-only OAuth 2.0 or any{' '}
+              <code className="rounded-[var(--radius-chip)] border border-hairline bg-well px-1.5 py-0.5 font-mono text-[12px] text-ink-primary">
                 .ics
               </code>{' '}
               /{' '}
-              <code className="rounded-[0.35rem] border border-[#1e293b] bg-[#0f172a] px-1.5 py-0.5 font-mono text-[0.84em] text-[#c7d2fe]">
+              <code className="rounded-[var(--radius-chip)] border border-hairline bg-well px-1.5 py-0.5 font-mono text-[12px] text-ink-primary">
                 webcal://
               </code>{' '}
               feed.
             </li>
             <li>
-              <strong className="text-[#f8fafc]">Availability rules:</strong> IANA timezone working
-              hours, pre/post meeting buffers, poll groups, and per-calendar regex or all-day
-              filters.
+              <strong className="font-medium text-ink-primary">Availability rules:</strong> IANA
+              timezone working hours, pre/post meeting buffers, poll groups, and per-calendar regex
+              or all-day filters.
             </li>
             <li>
-              <strong className="text-[#f8fafc]">Automatic sync:</strong> Google Calendar push
-              notifications re-sync affected polls whenever your schedule changes.
+              <strong className="font-medium text-ink-primary">Automatic sync:</strong> Google
+              Calendar push notifications re-sync affected polls whenever your schedule changes.
             </li>
           </ul>
         </section>
 
-        <section className="mt-9">
-          <h2 className="mb-2.5 border-b border-[#1e293b]/85 pb-1.5 text-[1.22rem] font-bold text-[#f8fafc]">
+        <section className="mt-8">
+          <h2 className="mb-3 border-b border-hairline pb-1.5 text-[16px] leading-[22px] font-bold text-ink-primary">
             Google Calendar &amp; Privacy
           </h2>
-          <p className="my-2.5 text-[0.95rem] text-[#cbd5e1]">
+          <p className="my-2.5 text-[14px] leading-[23px] text-ink-secondary">
             Connecting Google Calendar is optional. When connected, MeetMesh requests only{' '}
-            <code className="rounded-[0.35rem] border border-[#1e293b] bg-[#0f172a] px-1.5 py-0.5 font-mono text-[0.84em] text-[#c7d2fe]">
+            <code className="rounded-[var(--radius-chip)] border border-hairline bg-well px-1.5 py-0.5 font-mono text-[12px] text-ink-primary">
               openid
             </code>
             ,{' '}
-            <code className="rounded-[0.35rem] border border-[#1e293b] bg-[#0f172a] px-1.5 py-0.5 font-mono text-[0.84em] text-[#c7d2fe]">
+            <code className="rounded-[var(--radius-chip)] border border-hairline bg-well px-1.5 py-0.5 font-mono text-[12px] text-ink-primary">
               email
             </code>
             , and{' '}
-            <code className="rounded-[0.35rem] border border-[#1e293b] bg-[#0f172a] px-1.5 py-0.5 font-mono text-[0.84em] text-[#c7d2fe] break-words">
+            <code className="rounded-[var(--radius-chip)] border border-hairline bg-well px-1.5 py-0.5 font-mono text-[12px] break-words text-ink-primary">
               https://www.googleapis.com/auth/calendar.readonly
             </code>
             . MeetMesh never creates, edits, or deletes calendar events and never shares raw event
@@ -153,15 +154,15 @@ export function LandingPage({ isAuthenticated = false, onSignIn, onOpenWorkspace
             at any time from Settings.
           </p>
 
-          <div className="my-4 rounded-xl border border-indigo-500/40 bg-indigo-950/40 px-5 py-4">
-            <p className="m-0 text-[0.95rem] text-[#e0e7ff]">
+          <div className="my-4 rounded-[var(--radius-control)] border border-border-strong border-l-[3px] border-l-accent bg-surface px-4 py-3.5">
+            <p className="m-0 text-[14px] leading-[23px] text-ink-primary">
               MeetMesh&rsquo;s use and transfer to any other app of information received from Google
               APIs adheres to the{' '}
               <a
                 href="https://developers.google.com/terms/api-services-user-data-policy"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="text-[#818cf8] underline-offset-2 hover:text-[#a5b4fc] hover:underline"
+                className="text-accent-text underline-offset-2 hover:underline"
               >
                 Google API Services User Data Policy
               </a>
@@ -169,48 +170,36 @@ export function LandingPage({ isAuthenticated = false, onSignIn, onOpenWorkspace
             </p>
           </div>
 
-          <p className="my-2.5 text-[0.95rem] text-[#cbd5e1]">
+          <p className="my-2.5 text-[14px] leading-[23px] text-ink-secondary">
             For full details on data handling, retention, and deletion, read our{' '}
-            <a
-              href="/privacy"
-              className="text-[#818cf8] underline-offset-2 hover:text-[#a5b4fc] hover:underline"
-            >
+            <a href="/privacy" className="text-accent-text underline-offset-2 hover:underline">
               Privacy Policy
             </a>{' '}
             and{' '}
-            <a
-              href="/terms"
-              className="text-[#818cf8] underline-offset-2 hover:text-[#a5b4fc] hover:underline"
-            >
+            <a href="/terms" className="text-accent-text underline-offset-2 hover:underline">
               Terms of Service
             </a>
             .
           </p>
         </section>
 
-        <footer className="mt-12 flex flex-wrap items-center justify-between gap-3 border-t border-[#1e293b] pt-5 text-[0.85rem] text-[#64748b]">
-          <span title={appVersion.title} data-testid="app-version">
+        <footer className="mt-10 flex flex-wrap items-center justify-between gap-3 border-t border-hairline pt-4 text-[12px] text-ink-muted">
+          <span title={appVersion.title} data-testid="app-version" className="font-mono num">
             MeetMesh {appVersion.label}
             {appVersion.commit ? ` · ${appVersion.commit}` : ''}
           </span>
 
           <div className="flex flex-wrap gap-4">
-            <a
-              href="/privacy"
-              className="text-[#818cf8] underline-offset-2 hover:text-[#a5b4fc] hover:underline"
-            >
+            <a href="/privacy" className="text-accent-text underline-offset-2 hover:underline">
               Privacy Policy
             </a>
-            <a
-              href="/terms"
-              className="text-[#818cf8] underline-offset-2 hover:text-[#a5b4fc] hover:underline"
-            >
+            <a href="/terms" className="text-accent-text underline-offset-2 hover:underline">
               Terms of Service
             </a>
             <a
               href={primaryHref}
               onClick={(e) => handleSpaClick(e, primaryAction)}
-              className="text-[#818cf8] underline-offset-2 hover:text-[#a5b4fc] hover:underline"
+              className="text-accent-text underline-offset-2 hover:underline"
             >
               {primaryLabel}
             </a>
@@ -218,7 +207,7 @@ export function LandingPage({ isAuthenticated = false, onSignIn, onOpenWorkspace
               href="https://github.com/RubenBroere/meet-mesh"
               target="_blank"
               rel="noopener noreferrer"
-              className="text-[#818cf8] underline-offset-2 hover:text-[#a5b4fc] hover:underline"
+              className="text-accent-text underline-offset-2 hover:underline"
             >
               GitHub
             </a>

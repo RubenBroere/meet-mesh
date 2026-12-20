@@ -2,14 +2,18 @@ import { describe, expect, it } from 'vitest';
 import {
   buildMonthDays,
   buildWeekDays,
+  CALENDAR_PALETTE,
+  formatClockWithShortTz,
   formatCompactDateRange,
   formatDateTimeRange,
   formatEvaluationStatus,
   getDateKeyForInstant,
   getEventBufferRangesForDay,
   getEventDateSpan,
+  getOffHoursRangesForDay,
   getTimedEventDaySlice,
   getWorkingRangesForDay,
+  GROUP_DOT_COLORS,
   isBannerSpan,
   layoutSpanningBars,
   packOverlappingBlocks,
@@ -350,5 +354,34 @@ describe('scheduleUtils', () => {
     expect(timedMulti).toContain('09:00');
     expect(timedMulti).toContain('10');
     expect(timedMulti).toContain('17');
+  });
+
+  it('computes off-hours complement ranges accurately for working days and off days', () => {
+    expect(getOffHoursRangesForDay([])).toEqual([{ startMin: 0, endMin: 1440 }]);
+    expect(getOffHoursRangesForDay([{ startMin: 540, endMin: 1020 }])).toEqual([
+      { startMin: 0, endMin: 540 },
+      { startMin: 1020, endMin: 1440 },
+    ]);
+    expect(
+      getOffHoursRangesForDay([
+        { startMin: 0, endMin: 120 },
+        { startMin: 780, endMin: 1020 },
+      ]),
+    ).toEqual([
+      { startMin: 120, endMin: 780 },
+      { startMin: 1020, endMin: 1440 },
+    ]);
+  });
+
+  it('exposes the purple-free 8-color calendar & group palettes and 24h clock helper', () => {
+    expect(CALENDAR_PALETTE).toHaveLength(8);
+    expect(GROUP_DOT_COLORS).toHaveLength(8);
+    for (const c of CALENDAR_PALETTE) {
+      expect(c.bar).toMatch(/^#[0-9A-F]{6}$/i);
+      expect(c.surface).toMatch(/^#[0-9A-F]{6}$/i);
+    }
+    expect(formatClockWithShortTz(new Date('2026-12-16T11:32:00Z'), 'UTC')).toMatch(
+      /^11:32\s+\S+/,
+    );
   });
 });

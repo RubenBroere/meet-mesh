@@ -1,8 +1,10 @@
 import { useId, useState } from 'react';
-import { ArrowLeft, CalendarClock, CheckCircle2, LogIn } from 'lucide-react';
 import { useLogin } from '../generated/endpoints/auth/auth';
 import type { AuthStateDto } from '../types';
 import { getAppVersionDisplay } from '../utils/appVersion';
+import { AlertNotice } from './ui/AlertNotice';
+import { BrandMark } from './ui/BrandMark';
+import { SectionCard } from './ui/SectionCard';
 
 interface Props {
   sessionExpiredNotice: boolean;
@@ -53,72 +55,72 @@ export function LoginView({
   };
 
   return (
-    <div className="flex min-h-screen flex-col items-center justify-center bg-gradient-to-b from-slate-950 via-slate-900 to-slate-950 p-6">
-      <div className="mb-4 w-full max-w-sm">
+    <div className="flex min-h-screen flex-col items-center justify-center bg-canvas p-6">
+      <div className="mb-3 w-full max-w-[360px]">
         <a
           href="/"
           onClick={(e) => {
-            if (!onNavigateHome || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) {
+            if (
+              !onNavigateHome ||
+              e.metaKey ||
+              e.ctrlKey ||
+              e.shiftKey ||
+              e.altKey ||
+              e.button !== 0
+            ) {
               return;
             }
             e.preventDefault();
             onNavigateHome();
           }}
-          className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-400 transition hover:text-indigo-300"
+          className="inline-flex items-center gap-1 text-[12px] font-medium text-ink-secondary hover:text-accent-text"
         >
-          <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+          <span aria-hidden="true">‹</span>
           Back to MeetMesh home
         </a>
       </div>
 
-      <div className="w-full max-w-sm rounded-2xl border border-slate-800 bg-slate-900/80 p-8 shadow-2xl">
-        <div className="mb-5 flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-600/20 text-indigo-400 ring-1 ring-indigo-500/40">
-            <CalendarClock className="h-5 w-5" aria-hidden="true" />
-          </div>
-          <div>
-            <h1 className="text-xl font-bold text-white">MeetMesh</h1>
-            <p className="text-xs text-slate-400">Calendar &amp; poll auto-sync</p>
-          </div>
+      <SectionCard
+        topAccent="accent"
+        className="w-full max-w-[360px]"
+        bodyClassName="space-y-4 p-6"
+      >
+        <div className="flex items-center justify-between gap-3 border-b border-hairline pb-4">
+          <BrandMark />
+          <span className="font-mono text-[10px] font-bold tracking-[0.07em] text-ink-muted uppercase">
+            Invite-only
+          </span>
         </div>
 
-        <p className="mb-5 text-xs leading-relaxed text-slate-400">
-          Invite-only calendar sync that reads your Google Calendar or <code className="text-slate-300">.ics</code>{' '}
-          availability (read-only) and mirrors it onto LettuceMeet, Datumprikker, and Timeful scheduling polls.
+        <p className="text-[12px] leading-[18px] text-ink-secondary">
+          Reads your Google Calendar or <code className="font-mono text-ink-primary">.ics</code>{' '}
+          feeds (read-only) to sync availability onto LettuceMeet, Datumprikker, and Timeful polls.
         </p>
 
         {sessionExpiredNotice && (
-          <div
-            role="alert"
-            className="mb-4 rounded-lg border border-amber-500/30 bg-amber-950/30 px-3.5 py-2 text-xs text-amber-200"
-          >
+          <AlertNotice tone="warning" role="alert">
             Session expired. Please sign in again.
-          </div>
+          </AlertNotice>
         )}
 
         {passwordResetSuccessNotice && (
-          <div
-            role="status"
-            className="mb-4 flex items-center gap-2 rounded-lg border border-emerald-500/30 bg-emerald-950/30 px-3.5 py-2 text-xs text-emerald-200"
-          >
-            <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" aria-hidden="true" />
-            <span>Password updated. Sign in with your new password.</span>
-          </div>
+          <AlertNotice tone="success">
+            Password updated. Sign in with your new password.
+          </AlertNotice>
         )}
 
         {accountDeletedNotice && (
-          <div
-            role="status"
-            className="mb-4 flex items-center gap-2 rounded-lg border border-emerald-500/30 bg-emerald-950/30 px-3.5 py-2 text-xs text-emerald-200"
-          >
-            <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" aria-hidden="true" />
-            <span>Your account and all associated data have been permanently deleted.</span>
-          </div>
+          <AlertNotice tone="success">
+            Your account and all associated data have been permanently deleted.
+          </AlertNotice>
         )}
 
-        <form onSubmit={handleSubmit} className="space-y-4" noValidate>
+        <form onSubmit={handleSubmit} className="space-y-3.5" noValidate>
           <div>
-            <label htmlFor={emailId} className="mb-1 block text-xs font-medium text-slate-300">
+            <label
+              htmlFor={emailId}
+              className="mb-1 block text-[12px] font-medium text-ink-secondary"
+            >
               Email
             </label>
             <input
@@ -129,12 +131,15 @@ export function LoginView({
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="you@example.com"
-              className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white placeholder-slate-500 focus:border-indigo-500 focus:outline-none"
+              className="input-well"
             />
           </div>
 
           <div>
-            <label htmlFor={passwordId} className="mb-1 block text-xs font-medium text-slate-300">
+            <label
+              htmlFor={passwordId}
+              className="mb-1 block text-[12px] font-medium text-ink-secondary"
+            >
               Password
             </label>
             <input
@@ -145,47 +150,33 @@ export function LoginView({
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder="Enter your password"
-              className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white placeholder-slate-500 focus:border-indigo-500 focus:outline-none"
+              className="input-well"
             />
           </div>
 
-          {error && (
-            <div
-              role="alert"
-              className="rounded-lg border border-rose-500/30 bg-rose-950/30 px-3.5 py-2 text-xs text-rose-200"
-            >
-              {error}
-            </div>
-          )}
+          {error && <AlertNotice tone="error">{error}</AlertNotice>}
 
           <button
             type="submit"
             disabled={loginMutation.isPending}
-            className="flex w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-indigo-500 disabled:opacity-50"
+            className="btn btn-primary w-full"
           >
-            <LogIn className="h-4 w-4" aria-hidden="true" />
             {loginMutation.isPending ? 'Signing in…' : 'Sign in'}
           </button>
         </form>
-      </div>
+      </SectionCard>
 
-      <div className="mt-5 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-xs text-slate-500">
-        <span title={appVersion.title} data-testid="app-version">
+      <div className="mt-4 flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 text-[11px] text-ink-muted num">
+        <span title={appVersion.title} data-testid="app-version" className="font-mono">
           MeetMesh {appVersion.label}
           {appVersion.commit ? ` · ${appVersion.commit}` : ''}
         </span>
         <span aria-hidden="true">·</span>
-        <a
-          href="/privacy"
-          className="text-slate-400 underline-offset-2 transition hover:text-indigo-300 hover:underline"
-        >
+        <a href="/privacy" className="text-ink-secondary hover:text-accent-text hover:underline">
           Privacy Policy
         </a>
         <span aria-hidden="true">·</span>
-        <a
-          href="/terms"
-          className="text-slate-400 underline-offset-2 transition hover:text-indigo-300 hover:underline"
-        >
+        <a href="/terms" className="text-ink-secondary hover:text-accent-text hover:underline">
           Terms of Service
         </a>
       </div>
