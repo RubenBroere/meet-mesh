@@ -21,13 +21,6 @@ import {
   verticalListSortingStrategy,
 } from '@dnd-kit/sortable';
 import { useQueryClient } from '@tanstack/react-query';
-import {
-  ChevronsDownUp,
-  ChevronsUpDown,
-  FolderPlus,
-  GripVertical,
-  Layers,
-} from 'lucide-react';
 import { invalidatePollsAndGroups, invalidateWorkspaceQueries } from '../api/queryClient';
 import {
   getGetPollGroupsQueryKey,
@@ -36,9 +29,7 @@ import {
 } from '../generated/endpoints/poll-groups/poll-groups';
 import {
   getGetPollsQueryKey,
-  useDeletePoll,
   useReorderPolls,
-  useUpdatePoll,
 } from '../generated/endpoints/polls/polls';
 import type {
   CalendarConnectionSummary,
@@ -72,7 +63,13 @@ import {
   UNGROUPED_KEY,
 } from './polls/pollTreeUtils';
 import { UngroupedTreeNode } from './polls/UngroupedTreeNode';
-import { getGroupDotColor } from './schedule/scheduleUtils';
+import type { GroupLens } from './schedule/CalendarWorkspace';
+import { getGroupDotColor, resolveSafeTimeZone } from './schedule/scheduleUtils';
+import { AlertNotice } from './ui/AlertNotice';
+import { SegmentedControl } from './ui/SegmentedControl';
+import { SlideOverSheet } from './ui/SlideOverSheet';
+
+export type PollsFilterTab = 'active' | 'errors' | 'archived';
 
 interface Props {
   polls: SyncedPollDto[];
@@ -82,12 +79,16 @@ interface Props {
   defaultName: string;
   defaultEmail: string;
   retryingIds: Set<string>;
-  onRetry: (pollId: string) => void;
-  onViewInCalendar?: (poll: SyncedPollDto) => void;
-  initialEditingPollId?: string | null;
+  lens?: GroupLens;
+  filter?: PollsFilterTab;
+  onChangeFilter?: (next: PollsFilterTab) => void;
+  selectedPollId?: string | null;
+  onSelectPoll?: (poll: SyncedPollDto) => void;
+  onOpenAddPoll?: (groupId?: string) => void;
+  recentlySyncedPollIds?: Set<string>;
+  inspectorOpen?: boolean;
+  onToggleInspector?: () => void;
 }
-
-type FilterTab = 'active' | 'errors' | 'archived';
 
 type ActiveDrag =
   | { type: 'group'; groupId: string }
@@ -99,11 +100,6 @@ interface PendingOverrideMove {
   targetGroup: PollGroupDto;
   orderedPollIds: string[];
 }
-
-type PendingDelete =
-  | { kind: 'poll'; poll: SyncedPollDto }
-  | { kind: 'group'; group: PollGroupDto }
-  | null;
 
 const POLLS_QUERY_KEY = getGetPollsQueryKey({ includeArchived: true });
 const POLL_GROUPS_QUERY_KEY = getGetPollGroupsQueryKey();
@@ -156,41 +152,41 @@ export function PollsPanel({
   defaultName,
   defaultEmail,
   retryingIds,
-  onRetry,
-  onViewInCalendar,
-  initialEditingPollId = null,
+  lens = 'all',
+  filter: controlledFilter,
+  onChangeFilter,
+  selectedPollId = null,
+  onSelectPoll,
+  onOpenAddPoll,
+  recentlySyncedPollIds = new Set(),
+  inspectorOpen,
+  onToggleInspector,
 }: Props) {
   const queryClient = useQueryClient();
-  const updatePollMutation = useUpdatePoll();
-  const deletePollMutation = useDeletePoll();
   const deletePollGroupMutation = useDeletePollGroup();
   const reorderPollsMutation = useReorderPolls();
   const reorderPollGroupsMutation = useReorderPollGroups();
 
+  const timeZone = resolveSafeTimeZone(settings?.timeZoneId);
   const calendarItems = useMemo(() => buildCalendarItems(calendars), [calendars]);
   const calendarsLoaded = calendars !== null;
 
-  const [filter, setFilter] = useState<FilterTab>('active');
-  const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(() => {
-    const initial = loadCollapsedGroups();
-    if (initialEditingPollId) {
-      const target = polls.find((p) => p.id === initialEditingPollId);
-      if (target) {
-        initial.delete(containerKeyForGroupId(target.pollGroupId));
-      }
-    }
-    return initial;
-  });
+  const [internalFilter, setInternalFilter] = useState<PollsFilterTab>('active');
+  const filter = controlledFilter ?? internalFilter;
+  const setFilter = (next: PollsFilterTab) => {
+    setInternalFilter(next);
+    onChangeFilter?.(next);
+  };
 
-  const [expandedPollId, setExpandedPollId] = useState<string | null>(null);
-  const [editingPollId, setEditingPollId] = useState<string | null>(initialEditingPollId);
-  const [busyPollIds, setBusyPollIds] = useState<Set<string>>(new Set());
-
+  const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(() => loadCollapsedGroups());
   const [editingGroupId, setEditingGroupId] = useState<string | 'new' | null>(null);
   const [initialGroupForm, setInitialGroupForm] = useState<GroupFormState | null>(null);
   const [deletingGroupId, setDeletingGroupId] = useState<string | null>(null);
+  const [pendingDeleteGroup, setPendingDeleteGroup] = useState<PollGroupDto | null>(null);
 
-  const [pendingDelete, setPendingDelete] = useState<PendingDelete>(null);
+  // Fallback Tier-2 sheet for standalone tests when onOpenAddPoll is not supplied by App
+  const [localAddPollGroupId, setLocalAddPollGroupId] = useState<string | null>(null);
+
   const [bannerMessage, setBannerMessage] = useState<string | null>(null);
   const [bannerError, setBannerError] = useState<string | null>(null);
 
@@ -257,37 +253,31 @@ export function PollsPanel({
     [updateCollapsedGroups],
   );
 
-  const allCollapsibleKeys = useMemo(
-    () => [...pollGroups.map((g) => g.id), UNGROUPED_KEY],
-    [pollGroups],
-  );
-  const allCollapsed =
-    allCollapsibleKeys.length > 0 && allCollapsibleKeys.every((k) => collapsedGroups.has(k));
+  const effectiveLens: GroupLens =
+    lens !== 'all' && lens !== 'global' && !pollGroups.some((g) => g.id === lens) ? 'all' : lens;
 
-  const handleToggleCollapseAll = () => {
-    if (allCollapsed) {
-      updateCollapsedGroups(() => new Set());
-    } else {
-      updateCollapsedGroups(() => new Set(allCollapsibleKeys));
-    }
-  };
+  const lensFilteredPolls = useMemo(() => {
+    if (effectiveLens === 'all') return polls;
+    if (effectiveLens === 'global') return polls.filter((p) => !p.pollGroupId);
+    return polls.filter((p) => p.pollGroupId === effectiveLens);
+  }, [polls, effectiveLens]);
 
-  const activeCount = polls.filter((p) => p.syncStatus !== 'Archived').length;
-  const errorCount = polls.filter(
+  const activeCount = lensFilteredPolls.filter((p) => p.syncStatus !== 'Archived').length;
+  const errorCount = lensFilteredPolls.filter(
     (p) => p.syncStatus === 'Failed' || p.syncStatus === 'ActionRequired',
   ).length;
-  const archivedCount = polls.filter((p) => p.syncStatus === 'Archived').length;
+  const archivedCount = lensFilteredPolls.filter((p) => p.syncStatus === 'Archived').length;
 
   const visiblePolls = useMemo(
     () =>
-      polls.filter((p) => {
+      lensFilteredPolls.filter((p) => {
         if (filter === 'archived') return p.syncStatus === 'Archived';
         if (filter === 'errors') {
           return p.syncStatus === 'Failed' || p.syncStatus === 'ActionRequired';
         }
         return p.syncStatus !== 'Archived';
       }),
-    [polls, filter],
+    [lensFilteredPolls, filter],
   );
 
   const pollsById = useMemo(() => new Map(polls.map((p) => [p.id, p])), [polls]);
@@ -299,10 +289,9 @@ export function PollsPanel({
   );
   const activeContainers = dragContainers ?? baseContainers;
 
-  const handleSelectFilter = (nextFilter: FilterTab) => {
+  const handleSelectFilter = (nextFilter: PollsFilterTab) => {
     setFilter(nextFilter);
     if (nextFilter === 'errors') {
-      // Auto-expand any branches that contain alert polls so alerts aren't hidden
       const alertBranchKeys = new Set(
         polls
           .filter((p) => p.syncStatus === 'Failed' || p.syncStatus === 'ActionRequired')
@@ -317,31 +306,6 @@ export function PollsPanel({
           return next;
         });
       }
-    }
-  };
-
-  const markBusy = (pollId: string, busy: boolean) => {
-    setBusyPollIds((prev) => {
-      const next = new Set(prev);
-      if (busy) next.add(pollId);
-      else next.delete(pollId);
-      return next;
-    });
-  };
-
-  const handleToggleEnabled = async (poll: SyncedPollDto) => {
-    setBannerError(null);
-    markBusy(poll.id, true);
-    try {
-      await updatePollMutation.mutateAsync({
-        id: poll.id,
-        data: { isEnabled: !poll.isEnabled },
-      });
-      await invalidatePollsAndGroups(queryClient);
-    } catch (err) {
-      setBannerError(err instanceof Error ? err.message : 'Failed to update poll status.');
-    } finally {
-      markBusy(poll.id, false);
     }
   };
 
@@ -364,35 +328,24 @@ export function PollsPanel({
     setInitialGroupForm(null);
   };
 
-  const handleConfirmDelete = async () => {
-    if (!pendingDelete) return;
-
-    if (pendingDelete.kind === 'poll') {
-      const pollId = pendingDelete.poll.id;
-      setBannerError(null);
-      markBusy(pollId, true);
-      try {
-        await deletePollMutation.mutateAsync({ id: pollId });
-        if (editingPollId === pollId) setEditingPollId(null);
-        if (expandedPollId === pollId) setExpandedPollId(null);
-        setPendingDelete(null);
-        await invalidatePollsAndGroups(queryClient);
-      } catch (err) {
-        setBannerError(err instanceof Error ? err.message : 'Failed to delete poll.');
-      } finally {
-        markBusy(pollId, false);
-      }
-      return;
+  const handleTriggerAddPoll = (groupId?: string) => {
+    if (onOpenAddPoll) {
+      onOpenAddPoll(groupId);
+    } else {
+      setLocalAddPollGroupId(groupId ?? '');
     }
+  };
 
-    const group = pendingDelete.group;
+  const handleConfirmDeleteGroup = async () => {
+    if (!pendingDeleteGroup) return;
+    const group = pendingDeleteGroup;
     setDeletingGroupId(group.id);
     setBannerMessage(null);
     setBannerError(null);
     try {
       await deletePollGroupMutation.mutateAsync({ id: group.id });
       if (editingGroupId === group.id) closeGroupForm();
-      setPendingDelete(null);
+      setPendingDeleteGroup(null);
       await invalidateWorkspaceQueries(queryClient);
       setBannerMessage(`Deleted poll group "${group.name}".`);
     } catch (err) {
@@ -418,10 +371,6 @@ export function PollsPanel({
         POLLS_QUERY_KEY,
         applyOptimisticPollReorder(prevPolls, targetGroup, orderedPollIds, keepPollOverrides),
       );
-    }
-
-    if (movedAcrossGroups && editingPollId === movedPoll.id) {
-      setEditingPollId(null);
     }
 
     const targetKey = containerKeyForGroupId(targetGroup?.id ?? null);
@@ -533,7 +482,6 @@ export function PollsPanel({
 
     setOverContainerKey(targetKey);
 
-    // Auto-expand collapsed target branch after brief hover so user can position inside it
     if (targetKey && collapsedGroups.has(targetKey)) {
       if (autoExpandTargetRef.current !== targetKey) {
         clearAutoExpandTimer();
@@ -556,7 +504,6 @@ export function PollsPanel({
       return;
     }
 
-    // Move poll across containers live for smooth sortable preview
     const nextContainers = movePollInContainers(
       currentContainers,
       activePollId,
@@ -670,7 +617,6 @@ export function PollsPanel({
       const targetGroupId = groupIdForContainerKey(finalKey);
       const targetGroup = targetGroupId ? (groupsById.get(targetGroupId) ?? null) : null;
 
-      // Prompt only when dragging a poll with custom per-poll overrides into another group
       if (movedAcrossGroups && targetGroup !== null && pollHasCustomOverrides(movedPoll)) {
         setActiveDrag(null);
         setOverContainerKey(null);
@@ -715,263 +661,263 @@ export function PollsPanel({
     .filter((p): p is SyncedPollDto => p !== undefined);
 
   const visibleGroups = useMemo(() => {
-    if (filter === 'active') return pollGroups;
-    // In Alerts or Archived views, show groups that have matching polls (or are currently hovered while dragging)
-    return pollGroups.filter(
+    const base =
+      effectiveLens === 'global'
+        ? []
+        : effectiveLens !== 'all'
+          ? pollGroups.filter((g) => g.id === effectiveLens)
+          : pollGroups;
+
+    if (filter === 'active') return base;
+    return base.filter(
       (g) => (activeContainers[g.id]?.length ?? 0) > 0 || overContainerKey === g.id,
     );
-  }, [filter, pollGroups, activeContainers, overContainerKey]);
+  }, [effectiveLens, filter, pollGroups, activeContainers, overContainerKey]);
 
   const showUngroupedBranch =
-    filter === 'active' ||
-    ungroupedPolls.length > 0 ||
-    isDraggingAnyPoll ||
-    pollGroups.length === 0;
+    effectiveLens === 'global' ||
+    (effectiveLens === 'all' &&
+      (filter === 'active' ||
+        ungroupedPolls.length > 0 ||
+        isDraggingAnyPoll ||
+        pollGroups.length === 0));
+
+  const allCollapsibleKeys = useMemo(
+    () => [
+      ...visibleGroups.map((g) => g.id),
+      ...(showUngroupedBranch ? [UNGROUPED_KEY] : []),
+    ],
+    [visibleGroups, showUngroupedBranch],
+  );
+  const allCollapsed =
+    allCollapsibleKeys.length > 0 && allCollapsibleKeys.every((k) => collapsedGroups.has(k));
+
+  const handleToggleCollapseAll = () => {
+    if (allCollapsed) {
+      updateCollapsedGroups(() => new Set());
+    } else {
+      updateCollapsedGroups(() => new Set(allCollapsibleKeys));
+    }
+  };
+
+  const filterOptions = [
+    { value: 'active' as const, label: `Active (${activeCount})` },
+    { value: 'errors' as const, label: `Alerts (${errorCount})` },
+    { value: 'archived' as const, label: `Archived (${archivedCount})` },
+  ];
 
   return (
-    <div className="space-y-5">
-      <AddPollForm
-        pollGroups={pollGroups}
-        settings={settings}
-        defaultName={defaultName}
-        defaultEmail={defaultEmail}
-      />
-
-      {editingGroupId && initialGroupForm && (
-        <PollGroupForm
-          key={editingGroupId}
-          editingGroupId={editingGroupId}
-          initialForm={initialGroupForm}
-          calendarItems={calendarItems}
-          calendarsLoaded={calendarsLoaded}
-          settings={settings}
-          onClose={closeGroupForm}
-          onSaved={async (msg) => {
-            await invalidateWorkspaceQueries(queryClient);
-            closeGroupForm();
-            setBannerMessage(msg);
-          }}
+    <div className="flex flex-col">
+      {/* Polls Toolbar */}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline bg-surface px-3 py-2">
+        <SegmentedControl
+          options={filterOptions}
+          value={filter}
+          onChange={handleSelectFilter}
+          ariaLabel="Filter polls by status"
+          mode="tabs"
         />
+
+        <div className="flex flex-wrap items-center gap-2">
+          {allCollapsibleKeys.length > 0 && (
+            <button type="button" onClick={handleToggleCollapseAll} className="btn btn-sm">
+              {allCollapsed ? 'Expand all' : 'Collapse all'}
+            </button>
+          )}
+
+          <button type="button" onClick={openCreateGroupForm} className="btn btn-sm">
+            New group
+          </button>
+
+          {onToggleInspector && (
+            <button
+              type="button"
+              onClick={onToggleInspector}
+              className="btn btn-sm hidden lg:inline-flex"
+            >
+              {inspectorOpen ? 'Hide details' : 'Show details'}
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Notices */}
+      {(bannerMessage || bannerError) && (
+        <div className="space-y-2 border-b border-hairline px-3 py-2">
+          {bannerMessage && (
+            <AlertNotice tone="success" onDismiss={() => setBannerMessage(null)}>
+              {bannerMessage}
+            </AlertNotice>
+          )}
+          {bannerError && (
+            <AlertNotice tone="error" onDismiss={() => setBannerError(null)}>
+              {bannerError}
+            </AlertNotice>
+          )}
+        </div>
       )}
 
-      <section className="rounded-xl border border-slate-800 bg-slate-900/50 p-4 sm:p-5">
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-          <div
-            role="tablist"
-            aria-label="Filter polls by status"
-            className="flex flex-wrap items-center gap-2"
-          >
-            {(
-              [
-                ['active', `Active (${activeCount})`],
-                ['errors', `Alerts (${errorCount})`],
-                ['archived', `Archived (${archivedCount})`],
-              ] as const
-            ).map(([key, label]) => (
-              <button
-                key={key}
-                role="tab"
-                aria-selected={filter === key}
-                type="button"
-                onClick={() => handleSelectFilter(key)}
-                className={`rounded-lg px-3 py-1.5 text-sm font-medium transition ${
-                  filter === key
-                    ? 'bg-indigo-600 text-white'
-                    : 'bg-slate-800/80 text-slate-300 hover:bg-slate-800'
-                }`}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
+      {/* Column Micro-Header */}
+      <div className="hidden grid-cols-[44px_112px_minmax(0,1fr)_92px_54px_46px] items-center gap-2.5 border-b border-border-strong bg-surface px-6 py-1.5 sm:grid">
+        <span className="micro-heading" />
+        <span className="micro-heading">Status</span>
+        <span className="micro-heading">Poll</span>
+        <span className="micro-heading">Provider</span>
+        <span className="micro-heading text-right">Slots</span>
+        <span className="micro-heading text-right">Sync</span>
+      </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            {pollGroups.length > 0 && (
-              <button
-                type="button"
-                onClick={handleToggleCollapseAll}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800/80 px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:bg-slate-800"
-              >
-                {allCollapsed ? (
-                  <>
-                    <ChevronsUpDown className="h-3.5 w-3.5" aria-hidden="true" />
-                    Expand all
-                  </>
-                ) : (
-                  <>
-                    <ChevronsDownUp className="h-3.5 w-3.5" aria-hidden="true" />
-                    Collapse all
-                  </>
-                )}
-              </button>
-            )}
-
-            {!editingGroupId && (
-              <button
-                type="button"
-                onClick={openCreateGroupForm}
-                className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-1.5 text-xs font-medium text-white transition hover:bg-indigo-500"
-              >
-                <FolderPlus className="h-4 w-4" aria-hidden="true" />
-                New Group
-              </button>
-            )}
-          </div>
+      {/* Tree Content */}
+      {filter !== 'active' && visiblePolls.length === 0 ? (
+        <div className="px-4 py-12 text-center text-[13px] text-ink-muted">
+          {filter === 'errors'
+            ? 'No polls with sync alerts right now.'
+            : 'No archived polls yet.'}
         </div>
+      ) : (
+        <DndContext
+          sensors={sensors}
+          collisionDetection={treeCollisionDetection}
+          onDragStart={handleDragStart}
+          onDragOver={handleDragOver}
+          onDragEnd={handleDragEnd}
+          onDragCancel={handleDragCancel}
+        >
+          <div>
+            <SortableContext items={groupDndIds} strategy={verticalListSortingStrategy}>
+              {visibleGroups.map((group) => {
+                const groupPollIds = activeContainers[group.id] ?? [];
+                const groupPolls = groupPollIds
+                  .map((id) => pollsById.get(id))
+                  .filter((p): p is SyncedPollDto => p !== undefined);
 
-        {bannerMessage && (
-          <div
-            role="status"
-            className="mb-4 rounded-lg border border-emerald-500/30 bg-emerald-950/30 px-3.5 py-2.5 text-sm text-emerald-300"
-          >
-            {bannerMessage}
-          </div>
-        )}
-
-        {bannerError && (
-          <div
-            role="alert"
-            className="mb-4 rounded-lg border border-rose-500/30 bg-rose-950/30 px-3.5 py-2.5 text-sm text-rose-300"
-          >
-            {bannerError}
-          </div>
-        )}
-
-        {filter !== 'active' && visiblePolls.length === 0 ? (
-          <div className="rounded-lg border border-dashed border-slate-800 py-10 text-center text-sm text-slate-500">
-            {filter === 'errors'
-              ? 'No polls with sync alerts right now.'
-              : 'No archived polls yet.'}
-          </div>
-        ) : (
-          <DndContext
-            sensors={sensors}
-            collisionDetection={treeCollisionDetection}
-            onDragStart={handleDragStart}
-            onDragOver={handleDragOver}
-            onDragEnd={handleDragEnd}
-            onDragCancel={handleDragCancel}
-          >
-            <div className="space-y-3">
-              <SortableContext items={groupDndIds} strategy={verticalListSortingStrategy}>
-                {visibleGroups.map((group) => {
-                  const groupPollIds = activeContainers[group.id] ?? [];
-                  const groupPolls = groupPollIds
-                    .map((id) => pollsById.get(id))
-                    .filter((p): p is SyncedPollDto => p !== undefined);
-
-                  return (
-                    <PollGroupTreeNode
-                      key={group.id}
-                      group={group}
-                      polls={groupPolls}
-                      allGroups={pollGroups}
-                      settings={settings}
-                      isCollapsed={collapsedGroups.has(group.id)}
-                      isDeleting={deletingGroupId === group.id}
-                      isPollDropTarget={isDraggingAnyPoll && overContainerKey === group.id}
-                      isDraggingAnyPoll={isDraggingAnyPoll}
-                      defaultName={defaultName}
-                      defaultEmail={defaultEmail}
-                      expandedPollId={expandedPollId}
-                      editingPollId={editingPollId}
-                      retryingIds={retryingIds}
-                      busyPollIds={busyPollIds}
-                      onToggleCollapse={() => toggleGroupCollapsed(group.id)}
-                      onEditGroup={() => openEditGroupForm(group)}
-                      onDeleteGroup={() => setPendingDelete({ kind: 'group', group })}
-                      onRetryPoll={onRetry}
-                      onToggleEditPoll={(id) =>
-                        setEditingPollId((prev) => (prev === id ? null : id))
-                      }
-                      onToggleExpandPoll={(id) =>
-                        setExpandedPollId((prev) => (prev === id ? null : id))
-                      }
-                      onToggleEnabledPoll={handleToggleEnabled}
-                      onRequestDeletePoll={(poll) => setPendingDelete({ kind: 'poll', poll })}
-                      onViewPollInCalendar={onViewInCalendar}
-                      onPollEditSaved={async () => {
-                        setEditingPollId(null);
-                        await invalidatePollsAndGroups(queryClient);
-                      }}
-                      onBanner={setBannerMessage}
-                    />
-                  );
-                })}
-              </SortableContext>
-
-              {showUngroupedBranch && (
-                <UngroupedTreeNode
-                  polls={ungroupedPolls}
-                  allGroups={pollGroups}
-                  settings={settings}
-                  isCollapsed={collapsedGroups.has(UNGROUPED_KEY)}
-                  isPollDropTarget={isDraggingAnyPoll && overContainerKey === UNGROUPED_KEY}
-                  isDraggingAnyPoll={isDraggingAnyPoll}
-                  defaultName={defaultName}
-                  defaultEmail={defaultEmail}
-                  expandedPollId={expandedPollId}
-                  editingPollId={editingPollId}
-                  retryingIds={retryingIds}
-                  busyPollIds={busyPollIds}
-                  onToggleCollapse={() => toggleGroupCollapsed(UNGROUPED_KEY)}
-                  onRetryPoll={onRetry}
-                  onToggleEditPoll={(id) =>
-                    setEditingPollId((prev) => (prev === id ? null : id))
-                  }
-                  onToggleExpandPoll={(id) =>
-                    setExpandedPollId((prev) => (prev === id ? null : id))
-                  }
-                  onToggleEnabledPoll={handleToggleEnabled}
-                  onRequestDeletePoll={(poll) => setPendingDelete({ kind: 'poll', poll })}
-                  onViewPollInCalendar={onViewInCalendar}
-                  onPollEditSaved={async () => {
-                    setEditingPollId(null);
-                    await invalidatePollsAndGroups(queryClient);
-                  }}
-                />
-              )}
-
-              {pollGroups.length === 0 && filter === 'active' && (
-                <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-dashed border-slate-800 bg-slate-950/40 px-4 py-3 text-xs text-slate-400">
-                  <span className="inline-flex items-center gap-2">
-                    <Layers className="h-4 w-4 text-indigo-400" aria-hidden="true" />
-                    Create a poll group to share custom working hours, calendars, or event filters — then drag polls right into it.
-                  </span>
-                </div>
-              )}
-            </div>
-
-            <DragOverlay dropAnimation={null}>
-              {activeDraggedPoll && (
-                <div className="flex items-center gap-2.5 rounded-lg border border-indigo-500/80 bg-slate-900/95 px-3.5 py-2.5 text-sm shadow-2xl ring-2 ring-indigo-500/30">
-                  <GripVertical className="h-4 w-4 text-indigo-400" aria-hidden="true" />
-                  <span className="font-medium text-white">
-                    {activeDraggedPoll.title ?? activeDraggedPoll.externalPollId}
-                  </span>
-                  <span className="rounded bg-slate-800 px-2 py-0.5 text-[11px] font-medium text-slate-300">
-                    {activeDraggedPoll.provider}
-                  </span>
-                </div>
-              )}
-
-              {activeDraggedGroup && (
-                <div className="flex items-center gap-2.5 rounded-xl border border-indigo-500/80 bg-slate-900/95 px-4 py-3 text-sm shadow-2xl ring-2 ring-indigo-500/30">
-                  <span
-                    className={`h-2.5 w-2.5 rounded-full ${getGroupDotColor(activeDraggedGroup.id)}`}
-                    aria-hidden="true"
+                return (
+                  <PollGroupTreeNode
+                    key={group.id}
+                    group={group}
+                    polls={groupPolls}
+                    timeZone={timeZone}
+                    isCollapsed={collapsedGroups.has(group.id)}
+                    isDeleting={deletingGroupId === group.id}
+                    isPollDropTarget={isDraggingAnyPoll && overContainerKey === group.id}
+                    isDraggingAnyPoll={isDraggingAnyPoll}
+                    selectedPollId={selectedPollId}
+                    retryingIds={retryingIds}
+                    recentlySyncedPollIds={recentlySyncedPollIds}
+                    onToggleCollapse={() => toggleGroupCollapsed(group.id)}
+                    onEditGroup={() => openEditGroupForm(group)}
+                    onNewPollInGroup={() => handleTriggerAddPoll(group.id)}
+                    onDeleteGroup={() => setPendingDeleteGroup(group)}
+                    onSelectPoll={(poll) => onSelectPoll?.(poll)}
                   />
-                  <span className="font-semibold text-white">{activeDraggedGroup.name}</span>
-                  <span className="rounded-full bg-indigo-500/15 px-2 py-0.5 text-[11px] font-medium text-indigo-300">
-                    {activeDraggedGroup.pollCount} poll
-                    {activeDraggedGroup.pollCount === 1 ? '' : 's'}
-                  </span>
-                </div>
-              )}
-            </DragOverlay>
-          </DndContext>
+                );
+              })}
+            </SortableContext>
+
+            {showUngroupedBranch && (
+              <UngroupedTreeNode
+                polls={ungroupedPolls}
+                allGroups={pollGroups}
+                timeZone={timeZone}
+                isCollapsed={collapsedGroups.has(UNGROUPED_KEY)}
+                isPollDropTarget={isDraggingAnyPoll && overContainerKey === UNGROUPED_KEY}
+                isDraggingAnyPoll={isDraggingAnyPoll}
+                selectedPollId={selectedPollId}
+                retryingIds={retryingIds}
+                recentlySyncedPollIds={recentlySyncedPollIds}
+                onToggleCollapse={() => toggleGroupCollapsed(UNGROUPED_KEY)}
+                onSelectPoll={(poll) => onSelectPoll?.(poll)}
+              />
+            )}
+
+            {pollGroups.length === 0 && filter === 'active' && (
+              <div className="border-b border-hairline bg-surface px-4 py-3 text-[12px] text-ink-secondary">
+                Create a poll group to share custom working hours, calendars, or event filters —
+                then drag polls into it.
+              </div>
+            )}
+          </div>
+
+          <DragOverlay dropAnimation={null}>
+            {activeDraggedPoll && (
+              <div className="flex items-center gap-2.5 rounded-[var(--radius-control)] border border-accent bg-elevated px-3 py-2 text-[13px]">
+                <span aria-hidden="true" className="font-mono text-[12px] text-ink-muted">
+                  ⋮⋮
+                </span>
+                <span className="font-medium text-ink-primary">
+                  {activeDraggedPoll.title ?? activeDraggedPoll.externalPollId}
+                </span>
+                <span className="text-[11px] text-ink-secondary">{activeDraggedPoll.provider}</span>
+              </div>
+            )}
+
+            {activeDraggedGroup && (
+              <div className="flex items-center gap-2.5 rounded-[var(--radius-control)] border border-accent bg-elevated px-3 py-2 text-[13px]">
+                <span
+                  className="h-[7px] w-[7px] rounded-[var(--radius-chip)]"
+                  style={{ backgroundColor: getGroupDotColor(activeDraggedGroup.id) }}
+                  aria-hidden="true"
+                />
+                <span className="font-bold text-ink-primary">{activeDraggedGroup.name}</span>
+                <span className="font-mono text-[11px] text-ink-muted num">
+                  {activeDraggedGroup.pollCount}
+                </span>
+              </div>
+            )}
+          </DragOverlay>
+        </DndContext>
+      )}
+
+      {/* Tier-2 Slide-Over Sheet: Create / Edit Poll Group (660px desktop for 7-day working hours grid) */}
+      <SlideOverSheet
+        open={Boolean(editingGroupId && initialGroupForm)}
+        title={
+          editingGroupId === 'new'
+            ? 'Create poll group'
+            : `Edit poll group — ${initialGroupForm?.name ?? ''}`
+        }
+        widthClassName="w-[660px] max-w-full"
+        closeLabel="Close poll group form"
+        onClose={closeGroupForm}
+      >
+        {editingGroupId && initialGroupForm && (
+          <PollGroupForm
+            key={editingGroupId}
+            editingGroupId={editingGroupId}
+            initialForm={initialGroupForm}
+            calendarItems={calendarItems}
+            calendarsLoaded={calendarsLoaded}
+            settings={settings}
+            onClose={closeGroupForm}
+            onSaved={async (msg) => {
+              await invalidateWorkspaceQueries(queryClient);
+              closeGroupForm();
+              setBannerMessage(msg);
+            }}
+          />
         )}
-      </section>
+      </SlideOverSheet>
+
+      {/* Fallback Tier-2 Add Poll Sheet when rendered standalone without App shell */}
+      <SlideOverSheet
+        open={localAddPollGroupId !== null}
+        title="Add poll"
+        closeLabel="Close add poll form"
+        onClose={() => setLocalAddPollGroupId(null)}
+      >
+        {localAddPollGroupId !== null && (
+          <AddPollForm
+            key={localAddPollGroupId}
+            pollGroups={pollGroups}
+            settings={settings}
+            defaultName={defaultName}
+            defaultEmail={defaultEmail}
+            initialGroupId={localAddPollGroupId}
+            onAdded={() => setLocalAddPollGroupId(null)}
+            onCancel={() => setLocalAddPollGroupId(null)}
+          />
+        )}
+      </SlideOverSheet>
 
       <MovePollOverridesDialog
         open={pendingOverrideMove !== null}
@@ -984,29 +930,19 @@ export function PollsPanel({
       />
 
       <ConfirmDialog
-        open={pendingDelete !== null}
-        title={
-          pendingDelete?.kind === 'group' ? 'Delete poll group?' : 'Delete tracked poll?'
-        }
+        open={pendingDeleteGroup !== null}
+        title="Delete poll group?"
         description={
-          pendingDelete?.kind === 'poll'
-            ? `Stop tracking "${pendingDelete.poll.title ?? pendingDelete.poll.externalPollId}" (${pendingDelete.poll.provider})? Existing votes already submitted on ${pendingDelete.poll.provider} will not be removed.`
-            : pendingDelete?.kind === 'group'
-              ? pendingDelete.group.pollCount > 0
-                ? `Delete poll group "${pendingDelete.group.name}"? Its ${pendingDelete.group.pollCount} assigned poll(s) will NOT be deleted — they will revert to global rules and re-sync.`
-                : `Delete poll group "${pendingDelete.group.name}"?`
-              : ''
+          pendingDeleteGroup
+            ? pendingDeleteGroup.pollCount > 0
+              ? `Delete poll group "${pendingDeleteGroup.name}"? Its ${pendingDeleteGroup.pollCount} assigned poll(s) will NOT be deleted — they will revert to global rules and re-sync.`
+              : `Delete poll group "${pendingDeleteGroup.name}"?`
+            : ''
         }
-        confirmLabel={pendingDelete?.kind === 'group' ? 'Delete Group' : 'Delete Poll'}
-        busy={
-          pendingDelete?.kind === 'poll'
-            ? busyPollIds.has(pendingDelete.poll.id)
-            : pendingDelete?.kind === 'group'
-              ? deletingGroupId === pendingDelete.group.id
-              : false
-        }
-        onConfirm={() => void handleConfirmDelete()}
-        onCancel={() => setPendingDelete(null)}
+        confirmLabel="Delete group"
+        busy={pendingDeleteGroup !== null && deletingGroupId === pendingDeleteGroup.id}
+        onConfirm={() => void handleConfirmDeleteGroup()}
+        onCancel={() => setPendingDeleteGroup(null)}
       />
     </div>
   );

@@ -1,15 +1,5 @@
 import { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import {
-  Calendar,
-  CheckCircle2,
-  Filter,
-  Radio,
-  RefreshCw,
-  Save,
-  Unplug,
-  X,
-} from 'lucide-react';
 import { invalidateCalendarsAndPolls } from '../../api/queryClient';
 import {
   useDisconnectCalendar,
@@ -24,11 +14,14 @@ import type {
   MonitoredCalendarDto,
 } from '../../types';
 import {
-  CalendarFilterEditor,
+  CalendarFilterEditorBox,
   hasActiveCalendarFilter,
   summarizeCalendarFilter,
 } from '../CalendarFilterEditor';
 import { ConfirmDialog } from '../ConfirmDialog';
+import { AlertNotice } from '../ui/AlertNotice';
+import { SectionCard } from '../ui/SectionCard';
+import { StatusChip } from '../ui/StatusChip';
 
 type GoogleBusyAction = 'refresh' | 'save' | 'renew' | 'disconnect' | null;
 
@@ -59,7 +52,8 @@ export function GoogleCalendarsSection({
   const [googleFilterDraft, setGoogleFilterDraft] = useState<CalendarFilterConfig | null>(null);
   const [savingGoogleFilter, setSavingGoogleFilter] = useState(false);
 
-  const savedSelected = summary?.calendars.filter((c) => c.isEnabled).map((c) => c.googleCalendarId) ?? [];
+  const savedSelected =
+    summary?.calendars.filter((c) => c.isEnabled).map((c) => c.googleCalendarId) ?? [];
   const effectiveSelected = selectedIds ?? savedSelected;
   const hasUnsavedSelection =
     selectedIds !== null &&
@@ -199,163 +193,128 @@ export function GoogleCalendarsSection({
     }
   };
 
-  return (
-    <section className="rounded-xl border border-slate-800 bg-slate-900/70 p-5">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h2 className="flex items-center gap-2 text-base font-semibold text-white">
-            <Calendar className="h-4.5 w-4.5 text-indigo-400" aria-hidden="true" />
-            Google Calendar
-          </h2>
-          {!summary?.isConnected && (
-            <p className="mt-0.5 text-xs text-slate-400">
-              Sync events automatically from your Google account.
-            </p>
-          )}
-        </div>
-
-        {!summary?.isConnected ? (
-          <button
-            type="button"
-            disabled={!isGoogleOAuthConfigured}
-            onClick={handleConnectGoogle}
-            className="inline-flex shrink-0 items-center gap-2 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-indigo-500 disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            <Calendar className="h-4 w-4" aria-hidden="true" />
-            Connect Google
-          </button>
-        ) : (
-          <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              disabled={isAnyBusy}
-              onClick={() => void handleRefreshGoogleList()}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-700 disabled:opacity-50"
-            >
-              <RefreshCw
-                className={`h-3.5 w-3.5 ${busyAction === 'refresh' ? 'animate-spin' : ''}`}
-                aria-hidden="true"
-              />
-              Refresh
-            </button>
-            {isGoogleOAuthConfigured && (
-              <button
-                type="button"
-                disabled={isAnyBusy}
-                onClick={handleConnectGoogle}
-                title="Re-authorize Google Calendar without removing your monitored calendars or event filters"
-                className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-500/40 bg-indigo-500/15 px-3 py-1.5 text-xs font-medium text-indigo-200 hover:bg-indigo-500/25 disabled:opacity-50"
-              >
-                <Calendar className="h-3.5 w-3.5" aria-hidden="true" />
-                Reconnect
-              </button>
-            )}
-            {needsWatchRenewal && (
-              <button
-                type="button"
-                disabled={isAnyBusy}
-                onClick={() => void handleRenewWatches()}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-700 disabled:opacity-50"
-              >
-                <Radio className="h-3.5 w-3.5" aria-hidden="true" />
-                {busyAction === 'renew' ? 'Renewing…' : 'Renew Watches'}
-              </button>
-            )}
-            <button
-              type="button"
-              disabled={isAnyBusy}
-              onClick={() => setConfirmDisconnectOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-rose-500/30 bg-rose-950/30 px-3 py-1.5 text-xs font-medium text-rose-300 hover:bg-rose-900/40 disabled:opacity-50"
-            >
-              <Unplug className="h-3.5 w-3.5" aria-hidden="true" />
-              Disconnect
-            </button>
-          </div>
-        )}
-      </div>
-
-      {!summary?.isConnected && !isGoogleOAuthConfigured && (
-        <div
-          role="status"
-          className="mt-4 rounded-lg border border-slate-700/80 bg-slate-950/60 px-3.5 py-2.5 text-xs text-slate-300"
+  const headerActions = !summary?.isConnected ? (
+    <button
+      type="button"
+      disabled={!isGoogleOAuthConfigured}
+      onClick={handleConnectGoogle}
+      className="btn btn-primary"
+    >
+      Connect Google
+    </button>
+  ) : (
+    <>
+      <button
+        type="button"
+        disabled={isAnyBusy}
+        onClick={() => void handleRefreshGoogleList()}
+        className="btn btn-sm"
+      >
+        {busyAction === 'refresh' ? 'Refreshing…' : 'Refresh'}
+      </button>
+      {isGoogleOAuthConfigured && (
+        <button
+          type="button"
+          disabled={isAnyBusy}
+          onClick={handleConnectGoogle}
+          title="Re-authorize Google Calendar without removing your monitored calendars or event filters"
+          className="btn btn-sm"
         >
-          Google OAuth is not configured on this server (<code>Google__ClientId</code> /{' '}
-          <code>Google__ClientSecret</code>). You can still subscribe to any iCalendar (<code>.ics</code>) URL below.
-        </div>
+          Reconnect
+        </button>
+      )}
+      {needsWatchRenewal && (
+        <button
+          type="button"
+          disabled={isAnyBusy}
+          onClick={() => void handleRenewWatches()}
+          className="btn btn-sm"
+        >
+          {busyAction === 'renew' ? 'Renewing…' : 'Renew watches'}
+        </button>
+      )}
+      <button
+        type="button"
+        disabled={isAnyBusy}
+        onClick={() => setConfirmDisconnectOpen(true)}
+        className="btn btn-danger btn-sm"
+      >
+        Disconnect
+      </button>
+    </>
+  );
+
+  return (
+    <SectionCard
+      title="Google Calendar"
+      subtitle={
+        !summary?.isConnected
+          ? 'Read-only OAuth sync for your Google calendars.'
+          : undefined
+      }
+      actions={headerActions}
+      bodyClassName="space-y-4 p-4"
+    >
+      {!summary?.isConnected && !isGoogleOAuthConfigured && (
+        <AlertNotice tone="info">
+          Google OAuth is not configured on this server (
+          <code className="font-mono text-accent-text">Google__ClientId</code> /{' '}
+          <code className="font-mono text-accent-text">Google__ClientSecret</code>). You can still
+          subscribe to any iCalendar (<code className="font-mono text-accent-text">.ics</code>) URL
+          below.
+        </AlertNotice>
       )}
 
       {oauthError && (
-        <div
-          role="alert"
-          className="mt-4 flex items-center justify-between gap-3 rounded-lg border border-rose-500/30 bg-rose-950/30 px-3.5 py-2.5 text-sm text-rose-300"
+        <AlertNotice
+          tone="error"
+          onDismiss={onDismissOAuthError}
+          dismissLabel="Dismiss Google OAuth error"
         >
-          <span>{oauthError}</span>
-          <button
-            type="button"
-            onClick={onDismissOAuthError}
-            aria-label="Dismiss Google OAuth error"
-            className="rounded p-1 text-rose-300 hover:bg-rose-900/40"
-          >
-            <X className="h-4 w-4" aria-hidden="true" />
-          </button>
-        </div>
+          {oauthError}
+        </AlertNotice>
       )}
-      {message && (
-        <div
-          role="status"
-          className="mt-4 rounded-lg border border-emerald-500/30 bg-emerald-950/30 px-3.5 py-2.5 text-sm text-emerald-300"
-        >
-          {message}
-        </div>
-      )}
-      {error && (
-        <div
-          role="alert"
-          className="mt-4 rounded-lg border border-rose-500/30 bg-rose-950/30 px-3.5 py-2.5 text-sm text-rose-300"
-        >
-          {error}
-        </div>
-      )}
+
+      {message && <AlertNotice tone="success">{message}</AlertNotice>}
+      {error && <AlertNotice tone="error">{error}</AlertNotice>}
 
       {summary?.isConnected && (
-        <div className="mt-6 space-y-4">
-          <div className="flex items-center gap-2 text-sm text-emerald-300">
-            <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
-            Connected as <span className="font-medium text-white">{summary.googleEmail}</span>
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center gap-2 text-[13px]">
+            <StatusChip tone="available">Connected</StatusChip>
+            <span className="font-medium text-ink-primary">{summary.googleEmail}</span>
           </div>
 
-          <div className="divide-y divide-slate-800 rounded-lg border border-slate-800 bg-slate-950/50">
+          <div className="divide-y divide-hairline overflow-hidden rounded-[var(--radius-control)] border border-hairline bg-canvas">
             {summary.calendars.map((cal) => {
               const checked = effectiveSelected.includes(cal.googleCalendarId);
               const filterBadges = summarizeCalendarFilter(cal);
               const isEditingFilter = editingGoogleFilterId === cal.id && googleFilterDraft !== null;
 
               return (
-                <div key={cal.id} className="px-4 py-3">
-                  <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                    <label className="flex cursor-pointer items-start gap-3">
+                <div key={cal.id} className="px-3.5 py-3">
+                  <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+                    <label className="flex min-w-0 cursor-pointer items-start gap-2.5">
                       <input
                         type="checkbox"
                         checked={checked}
                         onChange={() => toggleCalendar(cal.googleCalendarId)}
-                        className="mt-1 h-4 w-4 rounded border-slate-600 bg-slate-800 text-indigo-500 focus:ring-indigo-500"
+                        className="mt-0.5 h-3.5 w-3.5 shrink-0"
                       />
-                      <div>
-                        <div className="flex flex-wrap items-center gap-2 text-sm font-medium text-slate-100">
-                          {cal.summary}
-                          {cal.isPrimary && (
-                            <span className="rounded bg-indigo-500/20 px-1.5 py-0.5 text-[11px] font-medium text-indigo-300">
-                              Primary
-                            </span>
-                          )}
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2 text-[13px] font-medium text-ink-primary">
+                          <span className="truncate">{cal.summary}</span>
+                          {cal.isPrimary && <StatusChip tone="syncing">Primary</StatusChip>}
                         </div>
-                        <div className="font-mono text-xs text-slate-500">{cal.googleCalendarId}</div>
+                        <div className="truncate font-mono text-[11px] text-ink-muted">
+                          {cal.googleCalendarId}
+                        </div>
                         {filterBadges.length > 0 && (
                           <div className="mt-1.5 flex flex-wrap gap-1.5">
                             {filterBadges.map((badge) => (
                               <span
                                 key={badge}
-                                className="rounded bg-indigo-500/15 px-1.5 py-0.5 font-mono text-[11px] text-indigo-300 ring-1 ring-indigo-500/25"
+                                className="rounded-[var(--radius-chip)] border border-hairline bg-surface px-1.5 py-0.5 font-mono text-[10px] text-accent-text"
                               >
                                 {badge}
                               </span>
@@ -365,82 +324,46 @@ export function GoogleCalendarsSection({
                       </div>
                     </label>
 
-                    <div className="flex shrink-0 flex-wrap items-center gap-2.5">
-                      <div className="text-right text-xs">
+                    <div className="flex shrink-0 flex-wrap items-center gap-2">
+                      <span className="font-mono text-[11px] num">
                         {cal.hasActiveWebhook ? (
-                          <span className="inline-flex items-center gap-1 text-emerald-400">
-                            <Radio className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span className="text-available-ink">
                             Watch active
                             {cal.webhookExpiresAt
-                              ? ` (exp ${new Date(cal.webhookExpiresAt).toLocaleDateString()})`
+                              ? ` · exp ${new Date(cal.webhookExpiresAt).toLocaleDateString()}`
                               : ''}
                           </span>
                         ) : (
-                          <span className="text-slate-500">No push watch</span>
+                          <span className="text-ink-muted">No push watch</span>
                         )}
-                      </div>
+                      </span>
 
                       <button
                         type="button"
                         aria-expanded={isEditingFilter}
                         onClick={() => toggleGoogleFilterEditor(cal)}
-                        className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition ${
+                        className={`btn btn-sm ${
                           hasActiveCalendarFilter(cal) || isEditingFilter
-                            ? 'border-indigo-500/40 bg-indigo-500/15 text-indigo-300 hover:bg-indigo-500/25'
-                            : 'border-slate-700 bg-slate-800 text-slate-300 hover:bg-slate-700'
+                            ? 'border-accent text-accent-text'
+                            : ''
                         }`}
                       >
-                        <Filter className="h-3.5 w-3.5" aria-hidden="true" />
                         Filter
                       </button>
                     </div>
                   </div>
 
                   {isEditingFilter && googleFilterDraft && (
-                    <div className="mt-3 space-y-3 rounded-lg border border-slate-800 bg-slate-900/90 p-3.5">
-                      <CalendarFilterEditor
-                        compact
-                        value={googleFilterDraft}
-                        onChange={setGoogleFilterDraft}
-                      />
-                      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-800 pt-2.5">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setGoogleFilterDraft({
-                              includeEventRegex: null,
-                              excludeEventRegex: null,
-                              eventFilterFields: 'SummaryOnly',
-                              ignoreAllDayEvents: false,
-                            })
-                          }
-                          className="text-xs text-slate-400 hover:text-slate-200"
-                        >
-                          Reset filter
-                        </button>
-                        <div className="flex items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setEditingGoogleFilterId(null);
-                              setGoogleFilterDraft(null);
-                            }}
-                            className="rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs text-slate-300 hover:bg-slate-700"
-                          >
-                            Cancel
-                          </button>
-                          <button
-                            type="button"
-                            disabled={savingGoogleFilter}
-                            onClick={() => void handleSaveGoogleFilter(cal.id)}
-                            className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
-                          >
-                            <Save className="h-3.5 w-3.5" aria-hidden="true" />
-                            {savingGoogleFilter ? 'Saving…' : 'Save Filter'}
-                          </button>
-                        </div>
-                      </div>
-                    </div>
+                    <CalendarFilterEditorBox
+                      value={googleFilterDraft}
+                      saving={savingGoogleFilter}
+                      onChange={setGoogleFilterDraft}
+                      onCancel={() => {
+                        setEditingGoogleFilterId(null);
+                        setGoogleFilterDraft(null);
+                      }}
+                      onSave={() => void handleSaveGoogleFilter(cal.id)}
+                    />
                   )}
                 </div>
               );
@@ -449,15 +372,15 @@ export function GoogleCalendarsSection({
 
           <div className="flex items-center justify-end gap-3">
             {hasUnsavedSelection && (
-              <span className="text-xs text-amber-300">Unsaved selection changes</span>
+              <span className="text-[12px] text-maybe-ink">Unsaved selection changes</span>
             )}
             <button
               type="button"
               disabled={isAnyBusy}
               onClick={() => void handleSaveSelection()}
-              className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
+              className="btn btn-primary"
             >
-              {busyAction === 'save' ? 'Saving…' : 'Save Calendar Selection'}
+              {busyAction === 'save' ? 'Saving…' : 'Save calendar selection'}
             </button>
           </div>
         </div>
@@ -472,6 +395,6 @@ export function GoogleCalendarsSection({
         onConfirm={() => void handleConfirmDisconnect()}
         onCancel={() => setConfirmDisconnectOpen(false)}
       />
-    </section>
+    </SectionCard>
   );
 }

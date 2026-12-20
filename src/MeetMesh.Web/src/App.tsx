@@ -1,45 +1,55 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import {
-  Activity,
-  AlertTriangle,
-  Calendar,
-  CalendarClock,
-  Link2,
-  LogOut,
-  RefreshCw,
-  Settings,
-  Shield,
-  Users,
-  X,
-} from 'lucide-react';
 import { setUnauthorizedHandler } from './api/mutator';
 import { invalidatePollsAndGroups, invalidateWorkspaceQueries } from './api/queryClient';
 import { AdminUsersPanel } from './components/AdminUsersPanel';
+import { ConfirmDialog } from './components/ConfirmDialog';
+import { DetailsInspector, type InspectedItem } from './components/DetailsInspector';
 import { FailureAlertsBanner } from './components/FailureAlertsBanner';
 import { LandingPage } from './components/LandingPage';
 import { LoginView } from './components/LoginView';
-import { PollsPanel } from './components/PollsPanel';
-import { CalendarSourcesDrawer } from './components/schedule/CalendarSourcesDrawer';
-import { CalendarWorkspace, type GroupLens } from './components/schedule/CalendarWorkspace';
+import { AddPollForm } from './components/polls/AddPollForm';
+import { PollEditDrawer } from './components/polls/PollEditDrawer';
+import { PollsPanel, type PollsFilterTab } from './components/PollsPanel';
 import {
+  type CalendarViewMode,
+  CalendarWorkspace,
+  type GroupLens,
+} from './components/schedule/CalendarWorkspace';
+import {
+  calendarVisibilityKey,
+  formatClockWithShortTz,
+  getCalendarAccent,
   getDateKeyForInstant,
+  getGroupDotColor,
   getTodayDateKey,
+  loadHiddenCalendarKeys,
   resolveSafeTimeZone,
+  saveHiddenCalendarKeys,
+  type SelectedScheduleItem,
 } from './components/schedule/scheduleUtils';
-import { SettingsPanel } from './components/SettingsPanel';
+import { SettingsPanel, type SettingsSection } from './components/SettingsPanel';
 import {
   parseHashToken,
   TokenActionView,
   type ParsedHashToken,
 } from './components/TokenActionView';
+import { AlertNotice } from './components/ui/AlertNotice';
+import { BrandMark } from './components/ui/BrandMark';
+import { SectionCard } from './components/ui/SectionCard';
+import { SlideOverSheet } from './components/ui/SlideOverSheet';
 import { getGetMeQueryKey, useGetMe, useLogout } from './generated/endpoints/auth/auth';
 import {
   getGetCalendarScheduleQueryKey,
   useGetCalendars,
 } from './generated/endpoints/calendars/calendars';
 import { useGetPollGroups } from './generated/endpoints/poll-groups/poll-groups';
-import { useGetPolls, useRetrySyncPoll } from './generated/endpoints/polls/polls';
+import {
+  useDeletePoll,
+  useGetPolls,
+  useRetrySyncPoll,
+  useUpdatePoll,
+} from './generated/endpoints/polls/polls';
 import { useGetSettings } from './generated/endpoints/settings/settings';
 import type { AuthStateDto, SyncedPollDto } from './types';
 import { getAppVersionDisplay } from './utils/appVersion';
@@ -68,12 +78,16 @@ function isWorkspacePath(path: string): boolean {
   return path === '/app' || path.startsWith('/app/');
 }
 
+function hasOAuthRedirectParams(): boolean {
+  const params = new URLSearchParams(window.location.search);
+  return Boolean(params.get('calendarError') || params.get('calendar') === 'connected');
+}
+
 export function App() {
   const appVersion = getAppVersionDisplay();
   const queryClient = useQueryClient();
   const [pathname, setPathname] = useState<string>(() => {
-    const params = new URLSearchParams(window.location.search);
-    if (params.get('calendarError') || params.get('calendar') === 'connected') {
+    if (hasOAuthRedirectParams()) {
       return '/app';
     }
     return normalizePathname(window.location.pathname);
@@ -84,19 +98,47 @@ export function App() {
   const [hashToken, setHashToken] = useState<ParsedHashToken | null>(() =>
     parseHashToken(window.location.hash),
   );
-  const [activeTab, setActiveTab] = useState<Tab>('calendar');
-  const [sourcesDrawerOpen, setSourcesDrawerOpen] = useState(() => {
-    const params = new URLSearchParams(window.location.search);
-    return Boolean(params.get('calendarError') || params.get('calendar') === 'connected');
-  });
+
+  const [activeTab, setActiveTab] = useState<Tab>(() =>
+    hasOAuthRedirectParams() ? 'settings' : 'calendar',
+  );
+  const [settingsSection, setSettingsSection] = useState<SettingsSection>(() =>
+    hasOAuthRedirectParams() ? 'calendars' : 'availability',
+  );
+  const [calendarView, setCalendarView] = useState<CalendarViewMode>('week');
+  const [pollsFilter, setPollsFilter] = useState<PollsFilterTab>('active');
   const [calendarLens, setCalendarLens] = useState<GroupLens>('all');
   const [calendarAnchorDate, setCalendarAnchorDate] = useState<string>(() =>
     getTodayDateKey(resolveSafeTimeZone(null)),
   );
   const [highlightedPollId, setHighlightedPollId] = useState<string | null>(null);
-  const [editPollIdOnOpen, setEditPollIdOnOpen] = useState<string | null>(null);
+  const [hiddenCalendarKeys, setHiddenCalendarKeys] = useState<Set<string>>(() =>
+    loadHiddenCalendarKeys(),
+  );
+
+  // Tier-1 Details Inspector state (open by default >= 1200px, auto-hidden on Settings/Users)
+  const [inspectorPreference, setInspectorPreference] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= 1200 : true,
+  );
+  const [inspectedItem, setInspectedItem] = useState<InspectedItem | null>(null);
+
+  // Responsive <1024px slide-over sheets
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [mobileInspectorOpen, setMobileInspectorOpen] = useState(false);
+
+  // Tier-2 workspace-level form sheets
+  const [addPollSheet, setAddPollSheet] = useState<{ open: boolean; initialGroupId: string }>({
+    open: false,
+    initialGroupId: '',
+  });
+  const [editingPollId, setEditingPollId] = useState<string | null>(null);
+
+  // Tier-3 poll deletion dialog
+  const [pendingDeletePoll, setPendingDeletePoll] = useState<SyncedPollDto | null>(null);
 
   const [retryingIds, setRetryingIds] = useState<Set<string>>(new Set());
+  const [busyPollIds, setBusyPollIds] = useState<Set<string>>(new Set());
+  const [recentlySyncedPollIds, setRecentlySyncedPollIds] = useState<Set<string>>(new Set());
   const [actionError, setActionError] = useState<string | null>(null);
   const [dismissedQueryError, setDismissedQueryError] = useState<string | null>(null);
   const [oauthError, setOauthError] = useState<string | null>(() => {
@@ -104,6 +146,7 @@ export function App() {
     return calErr ? mapOAuthErrorCode(calErr) : null;
   });
   const [signingOut, setSigningOut] = useState(false);
+  const [clockNow, setClockNow] = useState<Date>(() => new Date());
 
   const navigateTo = (targetPath: string, replace = false) => {
     const normalized = normalizePathname(targetPath);
@@ -123,6 +166,12 @@ export function App() {
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
+  // Keep live 24h topbar clock accurate
+  useEffect(() => {
+    const id = window.setInterval(() => setClockNow(new Date()), 15_000);
+    return () => window.clearInterval(id);
   }, []);
 
   const meQuery = useGetMe();
@@ -175,18 +224,20 @@ export function App() {
   });
 
   const retrySyncMutation = useRetrySyncPoll();
+  const updatePollMutation = useUpdatePoll();
+  const deletePollMutation = useDeletePoll();
   const logoutMutation = useLogout();
-  const prevPollStatesRef = useRef<Map<string, { status: string; lastSyncedAt: string | null }> | null>(
-    null,
-  );
+  const prevPollStatesRef = useRef<
+    Map<string, { status: string; lastSyncedAt: string | null }> | null
+  >(null);
 
-  // Invalidate cached calendar schedules when a background poll finishes syncing
+  // Invalidate cached calendar schedules and trigger detent-tick when a background poll finishes syncing
   useEffect(() => {
     const currentPolls = pollsQuery.data;
     if (!currentPolls) return;
 
     const nextMap = new Map<string, { status: string; lastSyncedAt: string | null }>();
-    let anyCompletedSync = false;
+    const completedIds: string[] = [];
     const prevMap = prevPollStatesRef.current;
 
     for (const poll of currentPolls) {
@@ -197,20 +248,27 @@ export function App() {
         const wasInFlight = prev?.status === 'Pending' || prev?.status === 'Syncing';
         const isDone = poll.syncStatus !== 'Pending' && poll.syncStatus !== 'Syncing';
         if ((wasInFlight && isDone) || (prev && prev.lastSyncedAt !== nextState.lastSyncedAt)) {
-          anyCompletedSync = true;
+          completedIds.push(poll.id);
         }
       }
     }
 
     prevPollStatesRef.current = nextMap;
-    if (anyCompletedSync) {
+    if (completedIds.length > 0) {
       void queryClient.invalidateQueries({ queryKey: getGetCalendarScheduleQueryKey() });
+      const startTimer = window.setTimeout(() => {
+        setRecentlySyncedPollIds(new Set(completedIds));
+      }, 0);
+      const clearTimer = window.setTimeout(() => setRecentlySyncedPollIds(new Set()), 650);
+      return () => {
+        window.clearTimeout(startTimer);
+        window.clearTimeout(clearTimer);
+      };
     }
   }, [pollsQuery.data, queryClient]);
 
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    if (params.get('calendarError') || params.get('calendar') === 'connected') {
+    if (hasOAuthRedirectParams()) {
       window.history.replaceState({}, '', '/app');
     }
   }, []);
@@ -240,6 +298,23 @@ export function App() {
       ? workspaceErrorMessage
       : null);
 
+  const polls = useMemo(() => pollsQuery.data ?? [], [pollsQuery.data]);
+  const pollGroups = useMemo(() => pollGroupsQuery.data ?? [], [pollGroupsQuery.data]);
+  const calendars = calendarsQuery.data ?? null;
+  const settings = settingsQuery.data ?? null;
+
+  const pollsById = useMemo(() => new Map(polls.map((p) => [p.id, p])), [polls]);
+  const resolvedTimeZone = resolveSafeTimeZone(settings?.timeZoneId);
+
+  const markPollBusy = (pollId: string, busy: boolean) => {
+    setBusyPollIds((prev) => {
+      const next = new Set(prev);
+      if (busy) next.add(pollId);
+      else next.delete(pollId);
+      return next;
+    });
+  };
+
   const handleRetrySync = async (pollId: string) => {
     setRetryingIds((prev) => new Set(prev).add(pollId));
     setActionError(null);
@@ -254,6 +329,45 @@ export function App() {
         next.delete(pollId);
         return next;
       });
+    }
+  };
+
+  const handleToggleEnabledPoll = async (poll: SyncedPollDto) => {
+    setActionError(null);
+    markPollBusy(poll.id, true);
+    try {
+      await updatePollMutation.mutateAsync({
+        id: poll.id,
+        data: { isEnabled: !poll.isEnabled },
+      });
+      await invalidatePollsAndGroups(queryClient);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Failed to update poll status.');
+    } finally {
+      markPollBusy(poll.id, false);
+    }
+  };
+
+  const handleConfirmDeletePoll = async () => {
+    if (!pendingDeletePoll) return;
+    const pollId = pendingDeletePoll.id;
+    setActionError(null);
+    markPollBusy(pollId, true);
+    try {
+      await deletePollMutation.mutateAsync({ id: pollId });
+      if (editingPollId === pollId) setEditingPollId(null);
+      if (
+        (inspectedItem?.kind === 'poll' && inspectedItem.poll.id === pollId) ||
+        (inspectedItem?.kind === 'pollSlot' && inspectedItem.poll.pollId === pollId)
+      ) {
+        setInspectedItem(null);
+      }
+      setPendingDeletePoll(null);
+      await invalidatePollsAndGroups(queryClient);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Failed to delete poll.');
+    } finally {
+      markPollBusy(pollId, false);
     }
   };
 
@@ -303,18 +417,66 @@ export function App() {
       setSessionExpiredNotice(false);
       setAccountDeletedNotice(false);
       setActiveTab('calendar');
+      setInspectedItem(null);
       queryClient.clear();
       queryClient.setQueryData(getGetMeQueryKey(), { authenticated: false });
       navigateTo('/login', true);
     }
   };
 
+  const openCalendarsSettings = () => {
+    setSettingsSection('calendars');
+    setActiveTab('settings');
+    setMobileNavOpen(false);
+  };
+
+  const handleSelectGroupLens = (nextLens: GroupLens) => {
+    setHighlightedPollId(null);
+    setCalendarLens(nextLens);
+    if (activeTab === 'settings' || activeTab === 'users') {
+      setActiveTab('calendar');
+    }
+    setMobileNavOpen(false);
+  };
+
+  const handleToggleCalendarDisplay = (visKey: string) => {
+    setHiddenCalendarKeys((prev) => {
+      const next = new Set(prev);
+      if (next.has(visKey)) next.delete(visKey);
+      else next.add(visKey);
+      saveHiddenCalendarKeys(next);
+      return next;
+    });
+  };
+
+  const handleClearHiddenCalendars = () => {
+    const empty = new Set<string>();
+    setHiddenCalendarKeys(empty);
+    saveHiddenCalendarKeys(empty);
+  };
+
+  const handleInspectScheduleItem = (item: SelectedScheduleItem, activeGroupName: string | null) => {
+    if (item.kind === 'event') {
+      setInspectedItem({ kind: 'event', event: item.event, activeGroupName });
+    } else {
+      setInspectedItem({ kind: 'pollSlot', poll: item.poll, slot: item.slot });
+    }
+    setInspectorPreference(true);
+    if (typeof window !== 'undefined' && window.innerWidth < 1024) {
+      setMobileInspectorOpen(true);
+    }
+  };
+
+  const handleInspectPoll = (poll: SyncedPollDto) => {
+    setInspectedItem({ kind: 'poll', poll });
+    setInspectorPreference(true);
+    if (typeof window !== 'undefined' && window.innerWidth < 1024) {
+      setMobileInspectorOpen(true);
+    }
+  };
+
   const handleViewPollInCalendar = (poll: SyncedPollDto) => {
-    const timeZone = resolveSafeTimeZone(settings?.timeZoneId);
-    const targetDateKey = getDateKeyForInstant(
-      poll.earliestCandidateStartAt,
-      timeZone,
-    );
+    const targetDateKey = getDateKeyForInstant(poll.earliestCandidateStartAt, resolvedTimeZone);
     if (targetDateKey) {
       setCalendarAnchorDate(targetDateKey);
     }
@@ -323,9 +485,20 @@ export function App() {
     setActiveTab('calendar');
   };
 
-  const handleEditPollFromCalendar = (pollId: string) => {
-    setEditPollIdOnOpen(pollId);
-    setActiveTab('polls');
+  const handleOpenAddPoll = (groupId?: string) => {
+    const fallbackGroup =
+      groupId !== undefined
+        ? groupId
+        : calendarLens !== 'all' && calendarLens !== 'global'
+          ? calendarLens
+          : '';
+    setAddPollSheet({ open: true, initialGroupId: fallbackGroup });
+    setMobileNavOpen(false);
+  };
+
+  const handleOpenEditPoll = (pollId: string) => {
+    setEditingPollId(pollId);
+    setMobileInspectorOpen(false);
   };
 
   if (hashToken) {
@@ -368,19 +541,26 @@ export function App() {
       const errMsg =
         meQuery.error instanceof Error ? meQuery.error.message : 'Could not reach MeetMesh API.';
       return (
-        <div role="alert" className="flex min-h-screen items-center justify-center p-6">
-          <div className="max-w-md rounded-xl border border-rose-500/30 bg-slate-900 p-6 text-center">
-            <h1 className="text-lg font-semibold text-white">MeetMesh Unavailable</h1>
-            <p className="mt-2 text-sm text-rose-300">{errMsg}</p>
-            <button
-              type="button"
-              onClick={() => void meQuery.refetch()}
-              className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-500"
-            >
-              <RefreshCw className="h-4 w-4" aria-hidden="true" />
-              Retry
-            </button>
-          </div>
+        <div role="alert" className="flex min-h-screen items-center justify-center bg-canvas p-6">
+          <SectionCard
+            topAccent="danger"
+            className="w-full max-w-[400px]"
+            bodyClassName="space-y-3 p-6 text-center"
+          >
+            <h1 className="text-[15px] leading-[22px] font-bold text-ink-primary">
+              MeetMesh unavailable
+            </h1>
+            <p className="text-[13px] text-conflict-ink">{errMsg}</p>
+            <div className="pt-2">
+              <button
+                type="button"
+                onClick={() => void meQuery.refetch()}
+                className="btn btn-primary"
+              >
+                Retry
+              </button>
+            </div>
+          </SectionCard>
         </div>
       );
     }
@@ -389,7 +569,7 @@ export function App() {
       return (
         <div
           role="status"
-          className="flex min-h-screen items-center justify-center text-sm text-slate-400"
+          className="flex min-h-screen items-center justify-center bg-canvas p-6 text-[13px] text-ink-secondary"
         >
           Loading MeetMesh…
         </div>
@@ -411,11 +591,6 @@ export function App() {
     return null;
   }
 
-  const polls = pollsQuery.data ?? [];
-  const pollGroups = pollGroupsQuery.data ?? [];
-  const calendars = calendarsQuery.data ?? null;
-  const settings = settingsQuery.data ?? null;
-
   const hasAnyCalendarSource =
     calendars !== null &&
     (calendars.isConnected || calendars.subscriptions.some((s) => s.isEnabled));
@@ -424,301 +599,610 @@ export function App() {
     (p) => p.syncStatus === 'Failed' || p.syncStatus === 'ActionRequired',
   ).length;
 
-  const tabs = [
-    { key: 'calendar' as const, label: 'Calendar', Icon: Calendar, badge: null as number | null },
-    {
-      key: 'polls' as const,
-      label: 'Polls',
-      Icon: Link2,
-      badge: failingPollsCount > 0 ? failingPollsCount : null,
-    },
-    { key: 'settings' as const, label: 'Settings', Icon: Settings, badge: null as number | null },
-    ...(auth.user.isAdmin
-      ? [{ key: 'users' as const, label: 'Users', Icon: Users, badge: null as number | null }]
-      : []),
+  const activePolls = polls.filter((p) => p.syncStatus !== 'Archived');
+  const ungroupedActiveCount = activePolls.filter((p) => !p.pollGroupId).length;
+  const activeCountByGroup = new Map<string, number>();
+  for (const p of activePolls) {
+    if (p.pollGroupId) {
+      activeCountByGroup.set(p.pollGroupId, (activeCountByGroup.get(p.pollGroupId) ?? 0) + 1);
+    }
+  }
+
+  const enabledSidebarCalendars: Array<{
+    visKey: string;
+    label: string;
+    accentBar: string;
+    isIcs: boolean;
+  }> = [];
+  if (calendars?.isConnected) {
+    for (const cal of calendars.calendars) {
+      if (!cal.isEnabled) continue;
+      enabledSidebarCalendars.push({
+        visKey: calendarVisibilityKey('Google', cal.googleCalendarId),
+        label: cal.summary,
+        accentBar: getCalendarAccent(cal.googleCalendarId).bar,
+        isIcs: false,
+      });
+    }
+  }
+  if (calendars) {
+    for (const sub of calendars.subscriptions) {
+      if (!sub.isEnabled) continue;
+      enabledSidebarCalendars.push({
+        visKey: calendarVisibilityKey('Subscribed', sub.id),
+        label: sub.name,
+        accentBar: getCalendarAccent(sub.id).bar,
+        isIcs: true,
+      });
+    }
+  }
+
+  const supportsInspector = activeTab === 'calendar' || activeTab === 'polls';
+  const showDesktopInspector = supportsInspector && inspectorPreference;
+
+  const selectedScheduleItem: SelectedScheduleItem | null =
+    inspectedItem?.kind === 'event'
+      ? { kind: 'event', event: inspectedItem.event }
+      : inspectedItem?.kind === 'pollSlot'
+        ? { kind: 'pollSlot', poll: inspectedItem.poll, slot: inspectedItem.slot }
+        : null;
+
+  const selectedPollId = inspectedItem?.kind === 'poll' ? inspectedItem.poll.id : null;
+  const editingPoll = editingPollId ? (pollsById.get(editingPollId) ?? null) : null;
+
+  const tabs: Array<{ key: Tab; label: string }> = [
+    { key: 'calendar', label: 'Calendar' },
+    { key: 'polls', label: 'Polls' },
+    { key: 'settings', label: 'Settings' },
+    ...(auth.user.isAdmin ? [{ key: 'users' as const, label: 'Users' }] : []),
   ];
 
+  const renderSidebarContent = (isMobile: boolean) => (
+    <div className="flex h-full flex-col bg-surface">
+      {/* WORKSPACE */}
+      <div className="border-b border-hairline py-2.5">
+        <div className="micro-heading px-3 pb-1.5">Workspace</div>
+        <nav aria-label={isMobile ? 'Workspace sections mobile' : 'Workspace sections'}>
+          <div role={isMobile ? undefined : 'tablist'}>
+            {tabs.map(({ key, label }) => {
+              const selected = activeTab === key;
+              return (
+                <button
+                  key={key}
+                  id={isMobile ? undefined : `tab-${key}`}
+                  role={isMobile ? undefined : 'tab'}
+                  type="button"
+                  aria-label={label}
+                  aria-selected={isMobile ? undefined : selected}
+                  aria-current={isMobile && selected ? 'page' : undefined}
+                  aria-controls={isMobile ? undefined : `tabpanel-${key}`}
+                  onClick={() => {
+                    setActiveTab(key);
+                    setMobileNavOpen(false);
+                  }}
+                  className={`rail-item ${selected ? 'rail-item-active' : ''}`}
+                >
+                  <span>{label}</span>
+                  {key === 'calendar' && (
+                    <span
+                      aria-hidden="true"
+                      className="font-mono text-[10px] font-medium text-ink-muted"
+                    >
+                      {calendarView === 'week' ? 'Week' : 'Month'}
+                    </span>
+                  )}
+                  {key === 'polls' && failingPollsCount > 0 && (
+                    <span
+                      aria-hidden="true"
+                      className="chip chip-conflict !h-[17px] !px-1.5 text-[10px]"
+                    >
+                      {failingPollsCount}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </nav>
+      </div>
+
+      {/* POLL GROUPS */}
+      <div className="border-b border-hairline py-2.5">
+        <div className="micro-heading px-3 pb-1.5">Poll groups</div>
+        <div>
+          <button
+            type="button"
+            aria-pressed={calendarLens === 'all'}
+            onClick={() => handleSelectGroupLens('all')}
+            className={`rail-item ${calendarLens === 'all' ? 'rail-item-active' : ''}`}
+          >
+            <span className="flex min-w-0 items-center gap-2">
+              <span
+                className="h-[7px] w-[7px] shrink-0 rounded-[var(--radius-chip)] bg-ink-secondary"
+                aria-hidden="true"
+              />
+              <span className="truncate">All groups</span>
+            </span>
+            <span className="font-mono text-[11px] text-ink-muted num">{activePolls.length}</span>
+          </button>
+
+          {pollGroups.map((group) => {
+            const active = calendarLens === group.id;
+            const count = activeCountByGroup.get(group.id) ?? 0;
+            return (
+              <button
+                key={group.id}
+                type="button"
+                aria-pressed={active}
+                onClick={() => handleSelectGroupLens(group.id)}
+                className={`rail-item ${active ? 'rail-item-active' : ''}`}
+              >
+                <span className="flex min-w-0 items-center gap-2">
+                  <span
+                    className="h-[7px] w-[7px] shrink-0 rounded-[var(--radius-chip)]"
+                    style={{ backgroundColor: getGroupDotColor(group.id) }}
+                    aria-hidden="true"
+                  />
+                  <span className="truncate">{group.name}</span>
+                </span>
+                <span className="font-mono text-[11px] text-ink-muted num">{count}</span>
+              </button>
+            );
+          })}
+
+          <button
+            type="button"
+            aria-pressed={calendarLens === 'global'}
+            onClick={() => handleSelectGroupLens('global')}
+            className={`rail-item ${calendarLens === 'global' ? 'rail-item-active' : ''}`}
+          >
+            <span className="flex min-w-0 items-center gap-2">
+              <span
+                className="h-[7px] w-[7px] shrink-0 rounded-[var(--radius-chip)] bg-ink-muted"
+                aria-hidden="true"
+              />
+              <span className="truncate">Ungrouped</span>
+            </span>
+            <span className="font-mono text-[11px] text-ink-muted num">{ungroupedActiveCount}</span>
+          </button>
+        </div>
+      </div>
+
+      {/* CALENDARS (Client-side view-only display filters) */}
+      <div className="flex-1 overflow-y-auto py-2.5">
+        <div className="flex items-center justify-between px-3 pb-1.5">
+          <span className="micro-heading">Calendars</span>
+          <button
+            type="button"
+            onClick={openCalendarsSettings}
+            className="text-[11px] font-medium text-accent-text hover:underline"
+          >
+            Manage
+          </button>
+        </div>
+
+        {enabledSidebarCalendars.length === 0 ? (
+          <p className="px-3 py-1 text-[12px] text-ink-muted">No calendars enabled.</p>
+        ) : (
+          <div>
+            {enabledSidebarCalendars.map((cal) => {
+              const visible = !hiddenCalendarKeys.has(cal.visKey);
+              return (
+                <label
+                  key={cal.visKey}
+                  className="flex cursor-pointer items-center justify-between gap-2 px-3 py-1.5 text-[12px] text-ink-primary hover:bg-elevated"
+                >
+                  <span className="flex min-w-0 items-center gap-2">
+                    <span
+                      className="h-[7px] w-[7px] shrink-0 rounded-[var(--radius-chip)]"
+                      style={{ backgroundColor: cal.accentBar }}
+                      aria-hidden="true"
+                    />
+                    <span className="truncate">
+                      {cal.label}
+                      {cal.isIcs && (
+                        <span className="ml-1 font-mono text-[10px] text-ink-muted">.ics</span>
+                      )}
+                    </span>
+                  </span>
+                  <input
+                    type="checkbox"
+                    checked={visible}
+                    aria-label={`Show ${cal.label} on calendar`}
+                    onChange={() => handleToggleCalendarDisplay(cal.visKey)}
+                    className="h-3.5 w-3.5 shrink-0"
+                  />
+                </label>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      {/* Pinned Footer CTA */}
+      <div className="border-t border-hairline p-3">
+        <button
+          type="button"
+          onClick={() => handleOpenAddPoll()}
+          className="btn btn-primary w-full"
+        >
+          + Add poll
+        </button>
+      </div>
+    </div>
+  );
+
+  const renderInspector = (onHide?: () => void) => (
+    <DetailsInspector
+      item={inspectedItem}
+      pollsById={pollsById}
+      timeZone={resolvedTimeZone}
+      retryingIds={retryingIds}
+      busyPollIds={busyPollIds}
+      onHide={onHide}
+      onClearSelection={() => setInspectedItem(null)}
+      onRetryPoll={handleRetrySync}
+      onEditPoll={handleOpenEditPoll}
+      onViewPollInCalendar={handleViewPollInCalendar}
+      onToggleEnabledPoll={(poll) => void handleToggleEnabledPoll(poll)}
+      onRequestDeletePoll={(poll) => setPendingDeletePoll(poll)}
+    />
+  );
+
   return (
-    <div className="flex min-h-screen flex-col bg-slate-950 text-slate-100">
+    <div className="flex min-h-screen flex-col bg-canvas text-ink-primary lg:h-screen lg:overflow-hidden">
       <a
         href="#main-content"
-        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-lg focus:bg-indigo-600 focus:px-3 focus:py-2 focus:text-sm focus:font-medium focus:text-white"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-[var(--radius-control)] focus:bg-accent focus:px-3 focus:py-2 focus:text-[12px] focus:font-bold focus:text-ink-on-accent"
       >
         Skip to main content
       </a>
 
-      <header className="sticky top-0 z-20 border-b border-slate-800/80 bg-slate-950/90 backdrop-blur">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3 sm:px-6">
-          <div className="flex items-center gap-6">
-            <div className="flex items-center gap-2.5">
-              <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-indigo-600/20 text-indigo-400 ring-1 ring-indigo-500/40">
-                <CalendarClock className="h-4.5 w-4.5" aria-hidden="true" />
-              </div>
-              <span className="font-bold tracking-tight text-white">MeetMesh</span>
-            </div>
-
-            <nav aria-label="Workspace sections" className="hidden md:block">
-              <div role="tablist" className="flex items-center gap-1">
-                {tabs.map(({ key, label, Icon, badge }) => {
-                  const selected = activeTab === key;
-                  return (
-                    <button
-                      key={key}
-                      id={`tab-${key}`}
-                      role="tab"
-                      type="button"
-                      aria-selected={selected}
-                      aria-controls={`tabpanel-${key}`}
-                      onClick={() => {
-                        setEditPollIdOnOpen(null);
-                        setActiveTab(key);
-                      }}
-                      className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium transition ${
-                        selected
-                          ? 'bg-indigo-600 text-white shadow-sm'
-                          : 'text-slate-400 hover:bg-slate-900 hover:text-slate-100'
-                      }`}
-                    >
-                      <Icon className="h-4 w-4" aria-hidden="true" />
-                      {label}
-                      {badge !== null && (
-                        <span
-                          className={`rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${
-                            key === 'polls'
-                              ? 'bg-rose-500/25 text-rose-200'
-                              : selected
-                                ? 'bg-indigo-500/50 text-white'
-                                : 'bg-slate-800 text-slate-400'
-                          }`}
-                        >
-                          {badge}
-                        </span>
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
-            </nav>
-          </div>
-
-          <div className="flex items-center gap-2">
-            {auth.user.isAdmin && (
-              <a
-                href="/hangfire"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-800"
-              >
-                <Activity className="h-3.5 w-3.5 text-indigo-400" aria-hidden="true" />
-                Sync Queue
-              </a>
-            )}
-            <span
-              className="hidden items-center gap-1 rounded-lg bg-slate-900 px-2.5 py-1.5 text-xs text-slate-400 sm:inline-flex"
-              title={auth.user.email}
-            >
-              <Shield className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
-              {auth.user.displayName}
-            </span>
-            <button
-              type="button"
-              disabled={signingOut}
-              onClick={handleLogout}
-              className="inline-flex items-center gap-1 rounded-lg border border-slate-800 bg-slate-900 px-2.5 py-1.5 text-xs text-slate-300 hover:bg-slate-800 hover:text-white disabled:opacity-50"
-            >
-              <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
-              {signingOut ? 'Signing out…' : 'Sign out'}
-            </button>
-          </div>
+      {/* Top Header (40px) */}
+      <header className="flex h-10 shrink-0 items-center justify-between gap-2 border-b border-hairline bg-surface px-3">
+        <div className="flex items-center gap-2.5">
+          <button
+            type="button"
+            onClick={() => setMobileNavOpen(true)}
+            aria-label="Open navigation menu"
+            className="btn btn-sm lg:hidden"
+          >
+            Menu
+          </button>
+          <BrandMark />
         </div>
 
-        {/* Mobile navigation row */}
-        <nav
-          aria-label="Workspace sections mobile"
-          className="flex items-center gap-1 overflow-x-auto border-t border-slate-800/80 px-4 py-2 md:hidden"
-        >
-          {tabs.map(({ key, label, Icon, badge }) => {
-            const selected = activeTab === key;
-            return (
-              <button
-                key={key}
-                type="button"
-                aria-current={selected ? 'page' : undefined}
-                onClick={() => {
-                  setEditPollIdOnOpen(null);
-                  setActiveTab(key);
-                }}
-                className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition ${
-                  selected
-                    ? 'bg-indigo-600 text-white'
-                    : 'text-slate-400 hover:bg-slate-900 hover:text-slate-100'
-                }`}
-              >
-                <Icon className="h-3.5 w-3.5" aria-hidden="true" />
-                {label}
-                {badge !== null && (
-                  <span
-                    className={`rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${
-                      key === 'polls'
-                        ? 'bg-rose-500/25 text-rose-200'
-                        : 'bg-slate-800 text-slate-300'
-                    }`}
-                  >
-                    {badge}
-                  </span>
-                )}
-              </button>
-            );
-          })}
-        </nav>
+        <div className="flex items-center gap-2">
+          {failingPollsCount > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                setPollsFilter('errors');
+                setActiveTab('polls');
+              }}
+              className="chip chip-conflict cursor-pointer hover:border-conflict-bar"
+            >
+              {failingPollsCount} sync {failingPollsCount === 1 ? 'issue' : 'issues'}
+            </button>
+          )}
+
+          <span
+            data-testid="live-clock"
+            className="hidden h-[26px] items-center rounded-[var(--radius-chip)] border border-hairline bg-well px-2 font-mono text-[11px] font-medium text-ink-secondary num sm:inline-flex"
+            title={resolvedTimeZone}
+          >
+            {formatClockWithShortTz(clockNow, resolvedTimeZone)}
+          </span>
+
+          {auth.user.isAdmin && (
+            <a
+              href="/hangfire"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="btn btn-sm hidden no-underline sm:inline-flex"
+            >
+              Sync Queue
+              <span aria-hidden="true" className="text-[12px] text-ink-muted">
+                ↗
+              </span>
+            </a>
+          )}
+
+          <span
+            className="hidden text-[12px] text-ink-secondary md:inline"
+            title={auth.user.email}
+          >
+            {auth.user.displayName}
+          </span>
+
+          {supportsInspector && (
+            <button
+              type="button"
+              onClick={() => setMobileInspectorOpen(true)}
+              className="btn btn-sm lg:hidden"
+            >
+              Details
+            </button>
+          )}
+
+          <button
+            type="button"
+            disabled={signingOut}
+            onClick={handleLogout}
+            className="btn btn-sm"
+          >
+            {signingOut ? 'Signing out…' : 'Sign out'}
+          </button>
+        </div>
       </header>
 
-      <main id="main-content" className="mx-auto w-full max-w-6xl flex-1 space-y-5 px-4 py-5 sm:px-6">
-        {visibleError && (
-          <div
-            role="alert"
-            className="flex items-center justify-between gap-3 rounded-xl border border-rose-500/40 bg-rose-950/30 px-4 py-3 text-sm text-rose-200"
-          >
-            <div className="flex items-center gap-2">
-              <AlertTriangle className="h-4 w-4 shrink-0 text-rose-400" aria-hidden="true" />
-              <span>{visibleError}</span>
-            </div>
-            <div className="flex shrink-0 items-center gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setActionError(null);
-                  setDismissedQueryError(null);
-                  void invalidateWorkspaceQueries(queryClient);
-                }}
-                className="rounded-lg border border-rose-500/40 bg-rose-900/40 px-2.5 py-1 text-xs font-medium text-rose-100 hover:bg-rose-900/70"
-              >
-                Retry
-              </button>
-              <button
-                type="button"
-                onClick={() => {
+      {/* 3-Column Workspace Shell */}
+      <div
+        className={`grid min-h-0 flex-1 grid-cols-1 ${
+          showDesktopInspector
+            ? 'lg:grid-cols-[220px_minmax(0,1fr)_300px]'
+            : 'lg:grid-cols-[220px_minmax(0,1fr)]'
+        }`}
+      >
+        {/* Left Rail (Desktop) */}
+        <aside className="hidden min-h-0 overflow-hidden border-r border-hairline bg-surface lg:block">
+          {renderSidebarContent(false)}
+        </aside>
+
+        {/* Center Corridor */}
+        <main
+          id="main-content"
+          className="flex min-h-0 min-w-0 flex-col overflow-y-auto bg-canvas"
+        >
+          {visibleError && (
+            <div className="border-b border-hairline px-3 py-2">
+              <AlertNotice
+                tone="error"
+                dismissLabel="Dismiss error"
+                onDismiss={() => {
                   setActionError(null);
                   if (workspaceErrorMessage) setDismissedQueryError(workspaceErrorMessage);
                 }}
-                aria-label="Dismiss error"
-                className="rounded-lg p-1 text-rose-300 hover:bg-rose-900/40"
+                actions={
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActionError(null);
+                      setDismissedQueryError(null);
+                      void invalidateWorkspaceQueries(queryClient);
+                    }}
+                    className="btn btn-sm"
+                  >
+                    Retry
+                  </button>
+                }
               >
-                <X className="h-4 w-4" aria-hidden="true" />
-              </button>
+                {visibleError}
+              </AlertNotice>
             </div>
-          </div>
-        )}
-
-        <FailureAlertsBanner
-          polls={polls}
-          retryingIds={retryingIds}
-          onRetry={handleRetrySync}
-          onOpenSources={() => setSourcesDrawerOpen(true)}
-        />
-
-        {calendars && !hasAnyCalendarSource && (
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-indigo-500/30 bg-indigo-950/25 px-4 py-3">
-            <span className="text-sm text-indigo-200">
-              No calendars connected yet. Add Google Calendar or an <code className="text-indigo-300">.ics</code> feed to sync availability.
-            </span>
-            <button
-              type="button"
-              onClick={() => setSourcesDrawerOpen(true)}
-              className="shrink-0 rounded-lg bg-indigo-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-indigo-500"
-            >
-              Connect Calendar
-            </button>
-          </div>
-        )}
-
-        <div id={`tabpanel-${activeTab}`} role="tabpanel" aria-labelledby={`tab-${activeTab}`}>
-          {activeTab === 'calendar' && (
-            <CalendarWorkspace
-              pollGroups={pollGroups}
-              calendars={calendars}
-              settings={settings}
-              defaultName={auth.user.displayName}
-              defaultEmail={auth.user.email}
-              retryingIds={retryingIds}
-              lens={calendarLens}
-              anchorDateKey={calendarAnchorDate}
-              highlightedPollId={highlightedPollId}
-              onChangeLens={setCalendarLens}
-              onChangeAnchorDateKey={setCalendarAnchorDate}
-              onHighlightPoll={setHighlightedPollId}
-              onRetryPoll={handleRetrySync}
-              onEditPoll={handleEditPollFromCalendar}
-              onOpenSources={() => setSourcesDrawerOpen(true)}
-            />
           )}
 
-          {activeTab === 'polls' && (
-            <PollsPanel
-              key={editPollIdOnOpen ?? 'polls'}
-              polls={polls}
-              pollGroups={pollGroups}
-              calendars={calendars}
-              settings={settings}
-              defaultName={auth.user.displayName}
-              defaultEmail={auth.user.email}
-              retryingIds={retryingIds}
-              onRetry={handleRetrySync}
-              onViewInCalendar={handleViewPollInCalendar}
-              initialEditingPollId={editPollIdOnOpen}
-            />
+          <FailureAlertsBanner
+            polls={polls}
+            retryingIds={retryingIds}
+            onRetry={handleRetrySync}
+            onOpenSources={openCalendarsSettings}
+            onInspectPoll={handleInspectPoll}
+          />
+
+          {calendars && !hasAnyCalendarSource && (
+            <div className="border-b border-hairline px-3 py-2">
+              <AlertNotice
+                tone="info"
+                actions={
+                  <button
+                    type="button"
+                    onClick={openCalendarsSettings}
+                    className="btn btn-primary btn-sm"
+                  >
+                    Connect calendar
+                  </button>
+                }
+              >
+                No calendars connected yet. Add Google Calendar or an{' '}
+                <code className="font-mono text-accent-text">.ics</code> feed to sync availability.
+              </AlertNotice>
+            </div>
           )}
 
-          {activeTab === 'settings' && settings && (
-            <SettingsPanel
-              user={auth.user}
-              settings={settings}
-              calendars={calendars}
-              oauthError={oauthError}
-              onDismissOAuthError={() => setOauthError(null)}
-              onAccountDeleted={handleAccountDeleted}
-            />
-          )}
-
-          {activeTab === 'users' && auth.user.isAdmin && (
-            <AdminUsersPanel currentUserId={auth.user.id} />
-          )}
-        </div>
-      </main>
-
-      <footer className="border-t border-slate-900/80 py-3">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 sm:px-6">
-          <div className="flex items-center gap-4">
-            <a
-              href="/privacy"
-              className="text-xs text-slate-500 underline-offset-2 transition hover:text-indigo-300 hover:underline"
-            >
-              Privacy Policy
-            </a>
-            <a
-              href="/terms"
-              className="text-xs text-slate-500 underline-offset-2 transition hover:text-indigo-300 hover:underline"
-            >
-              Terms of Service
-            </a>
-          </div>
-          <span
-            className="text-xs text-slate-500"
-            title={appVersion.title}
-            data-testid="app-version"
+          <div
+            id={`tabpanel-${activeTab}`}
+            role="tabpanel"
+            aria-labelledby={`tab-${activeTab}`}
+            className="min-h-0 flex-1"
           >
-            MeetMesh {appVersion.label}
-            {appVersion.commit ? ` · ${appVersion.commit}` : ''}
-          </span>
+            {activeTab === 'calendar' && (
+              <CalendarWorkspace
+                pollGroups={pollGroups}
+                calendars={calendars}
+                settings={settings}
+                lens={calendarLens}
+                anchorDateKey={calendarAnchorDate}
+                highlightedPollId={highlightedPollId}
+                view={calendarView}
+                onChangeView={setCalendarView}
+                hiddenCalendarKeys={hiddenCalendarKeys}
+                onClearHiddenCalendars={handleClearHiddenCalendars}
+                selectedItem={selectedScheduleItem}
+                onSelectItem={handleInspectScheduleItem}
+                inspectorOpen={inspectorPreference}
+                onToggleInspector={() => setInspectorPreference((v) => !v)}
+                onChangeLens={setCalendarLens}
+                onChangeAnchorDateKey={setCalendarAnchorDate}
+                onHighlightPoll={setHighlightedPollId}
+                onRetryPoll={handleRetrySync}
+              />
+            )}
+
+            {activeTab === 'polls' && (
+              <PollsPanel
+                polls={polls}
+                pollGroups={pollGroups}
+                calendars={calendars}
+                settings={settings}
+                defaultName={auth.user.displayName}
+                defaultEmail={auth.user.email}
+                retryingIds={retryingIds}
+                lens={calendarLens}
+                filter={pollsFilter}
+                onChangeFilter={setPollsFilter}
+                selectedPollId={selectedPollId}
+                onSelectPoll={handleInspectPoll}
+                onOpenAddPoll={handleOpenAddPoll}
+                recentlySyncedPollIds={recentlySyncedPollIds}
+                inspectorOpen={inspectorPreference}
+                onToggleInspector={() => setInspectorPreference((v) => !v)}
+              />
+            )}
+
+            {activeTab === 'settings' &&
+              (settings ? (
+                <SettingsPanel
+                  user={auth.user}
+                  settings={settings}
+                  calendars={calendars}
+                  oauthError={oauthError}
+                  onDismissOAuthError={() => setOauthError(null)}
+                  onAccountDeleted={handleAccountDeleted}
+                  section={settingsSection}
+                  onChangeSection={setSettingsSection}
+                />
+              ) : (
+                <div
+                  role="status"
+                  className="flex items-center justify-center py-16 text-[13px] text-ink-muted"
+                >
+                  Loading settings…
+                </div>
+              ))}
+
+            {activeTab === 'users' && auth.user.isAdmin && (
+              <AdminUsersPanel currentUserId={auth.user.id} />
+            )}
+          </div>
+        </main>
+
+        {/* Tier-1 Right Details Inspector (Desktop) */}
+        {showDesktopInspector && (
+          <aside
+            aria-label="Details inspector"
+            className="hidden min-h-0 overflow-hidden border-l border-hairline bg-surface lg:block"
+          >
+            {renderInspector(() => setInspectorPreference(false))}
+          </aside>
+        )}
+      </div>
+
+      {/* Slim Workspace Footer */}
+      <footer className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-hairline bg-surface px-3 py-1.5 text-[11px] text-ink-muted">
+        <div className="flex items-center gap-3">
+          <a href="/privacy" className="text-ink-secondary hover:text-accent-text hover:underline">
+            Privacy Policy
+          </a>
+          <span aria-hidden="true">·</span>
+          <a href="/terms" className="text-ink-secondary hover:text-accent-text hover:underline">
+            Terms of Service
+          </a>
         </div>
+        <span
+          className="font-mono text-[11px] text-ink-muted num"
+          title={appVersion.title}
+          data-testid="app-version"
+        >
+          MeetMesh {appVersion.label}
+          {appVersion.commit ? ` · ${appVersion.commit}` : ''}
+        </span>
       </footer>
 
-      <CalendarSourcesDrawer
-        open={sourcesDrawerOpen}
-        summary={calendars}
-        oauthError={oauthError}
-        onDismissOAuthError={() => setOauthError(null)}
-        onClose={() => setSourcesDrawerOpen(false)}
+      {/* Mobile (<1024px) Left Navigation Sheet */}
+      <SlideOverSheet
+        open={mobileNavOpen}
+        title="Workspace"
+        side="left"
+        widthClassName="w-[260px] max-w-full"
+        closeLabel="Close navigation menu"
+        onClose={() => setMobileNavOpen(false)}
+      >
+        <div className="-m-4 h-[calc(100%+2rem)]">{renderSidebarContent(true)}</div>
+      </SlideOverSheet>
+
+      {/* Mobile (<1024px) Right Details Inspector Sheet */}
+      <SlideOverSheet
+        open={mobileInspectorOpen && supportsInspector}
+        title="Details"
+        side="right"
+        widthClassName="w-[340px] max-w-full"
+        closeLabel="Close details"
+        onClose={() => setMobileInspectorOpen(false)}
+      >
+        <div className="-m-4 h-[calc(100%+2rem)]">{renderInspector()}</div>
+      </SlideOverSheet>
+
+      {/* Tier-2 Slide-Over Sheet: + Add Poll */}
+      <SlideOverSheet
+        open={addPollSheet.open}
+        title="Add poll"
+        subtitle="Connect a LettuceMeet, Datumprikker, or Timeful scheduling poll."
+        closeLabel="Close add poll form"
+        onClose={() => setAddPollSheet((prev) => ({ ...prev, open: false }))}
+      >
+        {addPollSheet.open && (
+          <AddPollForm
+            key={addPollSheet.initialGroupId}
+            pollGroups={pollGroups}
+            settings={settings}
+            defaultName={auth.user.displayName}
+            defaultEmail={auth.user.email}
+            initialGroupId={addPollSheet.initialGroupId}
+            onAdded={() => setAddPollSheet((prev) => ({ ...prev, open: false }))}
+            onCancel={() => setAddPollSheet((prev) => ({ ...prev, open: false }))}
+          />
+        )}
+      </SlideOverSheet>
+
+      {/* Tier-2 Slide-Over Sheet: Edit Poll */}
+      <SlideOverSheet
+        open={editingPoll !== null}
+        title={editingPoll ? `Edit poll — ${editingPoll.title ?? editingPoll.externalPollId}` : 'Edit poll'}
+        subtitle={editingPoll ? `${editingPoll.provider} · Assign group & overrides` : undefined}
+        closeLabel="Close edit poll form"
+        onClose={() => setEditingPollId(null)}
+      >
+        {editingPoll && (
+          <PollEditDrawer
+            key={editingPoll.id}
+            poll={editingPoll}
+            pollGroups={pollGroups}
+            settings={settings}
+            defaultName={auth.user.displayName}
+            defaultEmail={auth.user.email}
+            onCancel={() => setEditingPollId(null)}
+            onSaved={async () => {
+              setEditingPollId(null);
+              await invalidatePollsAndGroups(queryClient);
+            }}
+          />
+        )}
+      </SlideOverSheet>
+
+      {/* Tier-3 Confirmation Dialog: Delete Poll */}
+      <ConfirmDialog
+        open={pendingDeletePoll !== null}
+        title="Delete tracked poll?"
+        description={
+          pendingDeletePoll
+            ? `Stop tracking "${pendingDeletePoll.title ?? pendingDeletePoll.externalPollId}" (${pendingDeletePoll.provider})? Existing votes already submitted on ${pendingDeletePoll.provider} will not be removed.`
+            : ''
+        }
+        confirmLabel="Delete poll"
+        busy={pendingDeletePoll !== null && busyPollIds.has(pendingDeletePoll.id)}
+        onConfirm={() => void handleConfirmDeletePoll()}
+        onCancel={() => setPendingDeletePoll(null)}
       />
     </div>
   );

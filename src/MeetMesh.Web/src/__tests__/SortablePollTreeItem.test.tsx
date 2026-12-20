@@ -49,21 +49,12 @@ function renderItem(isFirst: boolean, isLast: boolean) {
     <SortablePollTreeItem
       poll={samplePoll}
       containerKey="group-1"
+      timeZone="UTC"
       isFirst={isFirst}
       isLast={isLast}
-      pollGroups={[]}
-      defaultName="Ruben"
-      defaultEmail="ruben@example.com"
-      isExpanded={false}
-      isEditing={false}
+      isSelected={false}
       isRetrying={false}
-      isBusy={false}
-      onRetry={vi.fn()}
-      onToggleEdit={vi.fn()}
-      onToggleExpand={vi.fn()}
-      onToggleEnabled={vi.fn()}
-      onRequestDelete={vi.fn()}
-      onEditSaved={vi.fn().mockResolvedValue(undefined)}
+      onSelect={vi.fn()}
     />,
   );
 }
@@ -81,6 +72,7 @@ describe('SortablePollTreeItem live hover tree connectors', () => {
       transform: { x: 0, y: -160, scaleX: 1, scaleY: 1 },
       transition: undefined,
       isDragging: true,
+      isOver: false,
       items: ['poll:poll-a', 'poll:poll-b', 'poll:poll-1'],
       newIndex: 0,
     });
@@ -88,13 +80,12 @@ describe('SortablePollTreeItem live hover tree connectors', () => {
     renderItem(false, true);
 
     const trunk = screen.getByTestId('tree-trunk-poll-1');
-    expect(trunk).toHaveClass('-top-3', 'bottom-0', 'w-px', 'bg-slate-700/80');
+    expect(trunk).toHaveClass('top-0', 'bottom-0', 'w-px', 'bg-hairline');
 
     const branch = screen.getByTestId('tree-branch-connector-poll-1');
-    expect(branch).toHaveClass('bottom-1/2', 'h-px', 'bg-slate-700/80');
+    expect(branch).toHaveClass('bottom-1/2', 'h-px', 'bg-hairline');
     expect(branch).not.toHaveClass('border-l');
-    // Connector stays undimmed while the dragged placeholder card fades its content
-    expect(branch.closest('.opacity-40')).toBeNull();
+    expect(branch.closest('.opacity-30')).toBeNull();
   });
 
   it('terminates a shifted non-last item with an L-elbow when hovered into the last slot', () => {
@@ -105,6 +96,7 @@ describe('SortablePollTreeItem live hover tree connectors', () => {
       transform: { x: 0, y: 80, scaleX: 1, scaleY: 1 },
       transition: undefined,
       isDragging: false,
+      isOver: false,
       items: ['poll:poll-a', 'poll:poll-1', 'poll:poll-c'],
       newIndex: 2,
     });
@@ -114,10 +106,10 @@ describe('SortablePollTreeItem live hover tree connectors', () => {
     expect(screen.queryByTestId('tree-trunk-poll-1')).not.toBeInTheDocument();
     expect(screen.getByTestId('tree-branch-connector-poll-1')).toHaveClass(
       'bottom-1/2',
-      '-top-[calc(0.5rem+1px)]',
+      '-top-px',
       'border-b',
       'border-l',
-      'border-slate-700/80',
+      'border-hairline',
     );
   });
 
@@ -129,17 +121,18 @@ describe('SortablePollTreeItem live hover tree connectors', () => {
       transform: { x: 0, y: -80, scaleX: 1, scaleY: 1 },
       transition: undefined,
       isDragging: false,
+      isOver: false,
       items: ['poll:poll-a', 'poll:poll-1', 'poll:poll-c'],
       newIndex: 0,
     });
 
     renderItem(false, false);
 
-    expect(screen.getByTestId('tree-trunk-poll-1')).toHaveClass('-top-3', 'bottom-0');
+    expect(screen.getByTestId('tree-trunk-poll-1')).toHaveClass('top-0', 'bottom-0');
     expect(screen.getByTestId('tree-branch-connector-poll-1')).toHaveClass(
       'bottom-1/2',
       'h-px',
-      'bg-slate-700/80',
+      'bg-hairline',
     );
   });
 });

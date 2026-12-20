@@ -1,4 +1,5 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react';
+import { SectionCard } from './ui/SectionCard';
 
 interface Props {
   children: ReactNode;
@@ -28,19 +29,27 @@ export class ErrorBoundary extends Component<Props, State> {
       return (
         <div
           role="alert"
-          className="flex min-h-screen items-center justify-center bg-slate-950 p-6 text-slate-100"
+          className="flex min-h-screen items-center justify-center bg-canvas p-6 text-ink-primary"
         >
-          <div className="max-w-md rounded-xl border border-rose-500/30 bg-slate-900 p-6 text-center shadow-2xl">
-            <h1 className="text-lg font-semibold text-white">Something went wrong</h1>
-            <p className="mt-2 text-sm text-rose-300">{this.state.errorMessage}</p>
-            <button
-              type="button"
-              onClick={() => window.location.reload()}
-              className="mt-5 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-500"
-            >
-              Reload MeetMesh
-            </button>
-          </div>
+          <SectionCard
+            topAccent="danger"
+            className="w-full max-w-[400px]"
+            bodyClassName="space-y-3 p-6 text-center"
+          >
+            <h1 className="text-[15px] leading-[22px] font-bold text-ink-primary">
+              Something went wrong
+            </h1>
+            <p className="text-[13px] text-conflict-ink">{this.state.errorMessage}</p>
+            <div className="pt-2">
+              <button
+                type="button"
+                onClick={() => window.location.reload()}
+                className="btn btn-primary"
+              >
+                Reload MeetMesh
+              </button>
+            </div>
+          </SectionCard>
         </div>
       );
     }

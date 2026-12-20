@@ -1,6 +1,6 @@
 import { QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../App';
 import { createQueryClient } from '../api/queryClient';
 import type { PollGroupDto, SyncedPollDto } from '../types';
@@ -10,6 +10,31 @@ interface MockWorkspaceData {
   polls?: SyncedPollDto[];
   pollGroups?: PollGroupDto[];
   isAdmin?: boolean;
+  events?: Array<{
+    id: string;
+    title: string;
+    start: string;
+    end: string;
+    isAllDay: boolean;
+    source: 'Google' | 'Subscribed';
+    calendarKey: string;
+    calendarName: string;
+    countsAsBusy: boolean;
+    exclusionReason: 'None';
+  }>;
+  googleCalendars?: Array<{
+    id: string;
+    googleCalendarId: string;
+    summary: string;
+    isPrimary: boolean;
+    isEnabled: boolean;
+    hasActiveWebhook: boolean;
+    webhookExpiresAt: string | null;
+    includeEventRegex: string | null;
+    excludeEventRegex: string | null;
+    eventFilterFields: 'SummaryOnly';
+    ignoreAllDayEvents: boolean;
+  }>;
 }
 
 function mockWorkspaceFetch(data: MockWorkspaceData = {}) {
@@ -45,7 +70,7 @@ function mockWorkspaceFetch(data: MockWorkspaceData = {}) {
             effectiveWeeklyWindows: [],
             activePollGroupId: null,
             activePollGroupName: null,
-            events: [],
+            events: data.events ?? [],
             polls: [],
             warnings: [],
           }),
@@ -61,8 +86,9 @@ function mockWorkspaceFetch(data: MockWorkspaceData = {}) {
             isConnected: true,
             googleEmail: 'ruben@example.com',
             connectedAt: '2026-12-10T00:00:00Z',
-            calendars: [],
+            calendars: data.googleCalendars ?? [],
             subscriptions: [],
+            isGoogleOAuthConfigured: true,
           }),
           { status: 200, headers: { 'Content-Type': 'application/json' } },
         ),
@@ -94,6 +120,15 @@ function mockWorkspaceFetch(data: MockWorkspaceData = {}) {
       );
     }
 
+    if (url.includes('/api/polls/') && url.includes('/attempts')) {
+      return Promise.resolve(
+        new Response(JSON.stringify([]), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      );
+    }
+
     if (url.includes('/api/polls')) {
       return Promise.resolve(
         new Response(JSON.stringify(data.polls ?? []), {
@@ -112,13 +147,22 @@ function mockWorkspaceFetch(data: MockWorkspaceData = {}) {
   });
 }
 
-describe('App navigation and de-jargoned UI', () => {
+describe('App navigation and workspace shell', () => {
+  beforeEach(() => {
+    window.localStorage.clear();
+    Object.defineProperty(window, 'innerWidth', {
+      writable: true,
+      configurable: true,
+      value: 1440,
+    });
+  });
+
   afterEach(() => {
     window.history.replaceState(null, '', '/');
     vi.restoreAllMocks();
   });
 
-  it('defaults to the Calendar tab, shows Users tab for admins only, and omits Phase 3 / Hangfire jargon', async () => {
+  it('defaults to the Calendar tab, shows Users tab for admins only, renders live clock, and omits jargon', async () => {
     window.history.replaceState(null, '', '/app');
     mockWorkspaceFetch({ isAdmin: true });
     const client = createQueryClient();
@@ -142,7 +186,15 @@ describe('App navigation and de-jargoned UI', () => {
     expect(screen.queryByText(/booking links/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/hangfire/i)).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: /sync queue/i })).toBeInTheDocument();
+    expect(screen.getByTestId('live-clock')).toHaveTextContent(/\d{2}:\d{2}/);
     expect(screen.getByTestId('app-version')).toHaveTextContent(/MeetMesh /i);
+
+    // Details inspector is visible on Calendar, auto-hides on Settings, and restores on Calendar
+    expect(screen.getByLabelText('Details inspector')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: 'Settings' }));
+    expect(screen.queryByLabelText('Details inspector')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: 'Calendar' }));
+    expect(screen.getByLabelText('Details inspector')).toBeInTheDocument();
   });
 
   it('hides the Users tab and Sync Queue link for non-admin members', async () => {
@@ -178,7 +230,7 @@ describe('App navigation and de-jargoned UI', () => {
     });
   });
 
-  it('shows polls nested inside their collapsible group on the unified Polls tab and jumps to poll start date on calendar', async () => {
+  it('shows polls nested inside their collapsible group, inspects in Tier-1 Details inspector, and jumps to poll on calendar', async () => {
     const sampleGroup: PollGroupDto = {
       id: 'group-evening',
       name: 'Evening Social',
@@ -251,37 +303,116 @@ describe('App navigation and de-jargoned UI', () => {
       expect(screen.getByRole('tab', { name: 'Calendar' })).toHaveAttribute('aria-selected', 'true'),
     );
 
-    // Unified Polls tab renders Evening Social group node with February Retreat nested inside
     fireEvent.click(screen.getByRole('tab', { name: /^polls$/i }));
     const groupNode = await screen.findByTestId('group-node-group-evening');
     expect(within(groupNode).getByText('Evening Social')).toBeInTheDocument();
     expect(within(groupNode).getByText('February Retreat')).toBeInTheDocument();
 
     // Collapsing Evening Social hides February Retreat; expanding reveals it again
-    fireEvent.click(within(groupNode).getByRole('button', { name: /collapse group evening social/i }));
+    fireEvent.click(
+      within(groupNode).getByRole('button', { name: /collapse group evening social/i }),
+    );
     expect(within(groupNode).queryByText('February Retreat')).not.toBeInTheDocument();
-    fireEvent.click(within(groupNode).getByRole('button', { name: /expand group evening social/i }));
+    fireEvent.click(
+      within(groupNode).getByRole('button', { name: /expand group evening social/i }),
+    );
     expect(within(groupNode).getByText('February Retreat')).toBeInTheDocument();
 
-    // Jump to poll on calendar from inside the group tree node
+    // Clicking the poll row populates the Tier-1 Details inspector
+    fireEvent.click(within(groupNode).getByText('February Retreat'));
+    const inspector = screen.getByTestId('details-inspector-poll');
+    expect(within(inspector).getByText('February Retreat')).toBeInTheDocument();
+
+    // Jump to poll on calendar from inside the Details inspector
     fireEvent.click(
-      within(groupNode).getByRole('button', { name: 'View February Retreat on calendar' }),
+      within(inspector).getByRole('button', { name: 'View February Retreat on calendar' }),
     );
 
     await waitFor(() =>
       expect(screen.getByRole('tab', { name: 'Calendar' })).toHaveAttribute('aria-selected', 'true'),
     );
-    // Calendar jumps to the week of 2027-02-17 (Feb 15 – 21, 2027) and activates the Evening Social group lens
     expect(screen.getByText('Feb 15 – 21, 2027')).toBeInTheDocument();
     expect(screen.getByLabelText('Active filters')).toHaveTextContent('Evening Social');
 
     const scheduleUrls = fetchMock.mock.calls
-      .map(([input]) => (typeof input === 'string' ? input : input instanceof URL ? input.href : input.url))
+      .map(([input]) =>
+        typeof input === 'string' ? input : input instanceof URL ? input.href : input.url,
+      )
       .filter((u) => u.includes('/api/calendars/schedule'));
     expect(
       scheduleUrls.some(
-        (u) => u.includes('start=2027-02-14T00%3A00%3A00Z') && u.includes('pollGroupId=group-evening'),
+        (u) =>
+          u.includes('start=2027-02-14T00%3A00%3A00Z') && u.includes('pollGroupId=group-evening'),
       ),
     ).toBe(true);
+  });
+
+  it('toggles sidebar CALENDARS client-side without backend mutations and routes OAuth callback to Settings -> Calendars', async () => {
+    window.history.replaceState(null, '', '/app?calendar=connected');
+    const today = new Date().toISOString().slice(0, 10);
+    const fetchMock = mockWorkspaceFetch({
+      googleCalendars: [
+        {
+          id: 'gcal-1',
+          googleCalendarId: 'primary',
+          summary: 'Work Primary',
+          isPrimary: true,
+          isEnabled: true,
+          hasActiveWebhook: true,
+          webhookExpiresAt: null,
+          includeEventRegex: null,
+          excludeEventRegex: null,
+          eventFilterFields: 'SummaryOnly',
+          ignoreAllDayEvents: false,
+        },
+      ],
+      events: [
+        {
+          id: 'ev-work',
+          title: 'Sprint Review',
+          start: `${today}T10:00:00Z`,
+          end: `${today}T11:00:00Z`,
+          isAllDay: false,
+          source: 'Google',
+          calendarKey: 'primary',
+          calendarName: 'Work Primary',
+          countsAsBusy: true,
+          exclusionReason: 'None',
+        },
+      ],
+    });
+    const client = createQueryClient();
+
+    render(
+      <QueryClientProvider client={client}>
+        <App />
+      </QueryClientProvider>,
+    );
+
+    // OAuth callback routes straight to Settings -> Calendars
+    await waitFor(() =>
+      expect(screen.getByRole('tab', { name: 'Settings' })).toHaveAttribute('aria-selected', 'true'),
+    );
+    expect(await screen.findByRole('tab', { name: 'Calendars' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+
+    // Switch to Calendar and test view-only sidebar calendar filter
+    fireEvent.click(screen.getByRole('tab', { name: 'Calendar' }));
+    await waitFor(() => expect(screen.getByText('Sprint Review')).toBeInTheDocument());
+
+    const callsBeforeToggle = fetchMock.mock.calls.length;
+    const calCheckbox = screen.getByLabelText('Show Work Primary on calendar');
+    fireEvent.click(calCheckbox);
+
+    expect(screen.queryByText('Sprint Review')).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Active filters')).toHaveTextContent('1 calendar hidden');
+    // Zero backend mutations triggered
+    expect(fetchMock.mock.calls.length).toBe(callsBeforeToggle);
+
+    // Clicking the dismiss chip restores the calendar event
+    fireEvent.click(screen.getByRole('button', { name: 'Show all calendars' }));
+    expect(screen.getByText('Sprint Review')).toBeInTheDocument();
   });
 });

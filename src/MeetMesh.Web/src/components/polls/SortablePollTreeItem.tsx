@@ -1,52 +1,31 @@
 import { useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import { GripVertical } from 'lucide-react';
-import type { PollGroupDto, SyncedPollDto, UserSettingsDto } from '../../types';
+import type { SyncedPollDto } from '../../types';
 import { PollCard } from './PollCard';
 import { toPollDndId } from './pollTreeUtils';
 
 interface Props {
   poll: SyncedPollDto;
   containerKey: string;
+  timeZone: string;
   isFirst: boolean;
   isLast: boolean;
-  pollGroups: PollGroupDto[];
-  settings?: UserSettingsDto | null;
-  defaultName: string;
-  defaultEmail: string;
-  isExpanded: boolean;
-  isEditing: boolean;
+  isSelected: boolean;
   isRetrying: boolean;
-  isBusy: boolean;
-  onRetry: (pollId: string) => void;
-  onToggleEdit: (pollId: string) => void;
-  onToggleExpand: (pollId: string) => void;
-  onToggleEnabled: (poll: SyncedPollDto) => void;
-  onRequestDelete: (poll: SyncedPollDto) => void;
-  onViewInCalendar?: (poll: SyncedPollDto) => void;
-  onEditSaved: () => Promise<void>;
+  isJustSynced?: boolean;
+  onSelect: (poll: SyncedPollDto) => void;
 }
 
 export function SortablePollTreeItem({
   poll,
   containerKey,
+  timeZone,
   isFirst,
   isLast,
-  pollGroups,
-  settings = null,
-  defaultName,
-  defaultEmail,
-  isExpanded,
-  isEditing,
+  isSelected,
   isRetrying,
-  isBusy,
-  onRetry,
-  onToggleEdit,
-  onToggleExpand,
-  onToggleEnabled,
-  onRequestDelete,
-  onViewInCalendar,
-  onEditSaved,
+  isJustSynced = false,
+  onSelect,
 }: Props) {
   const {
     attributes,
@@ -55,6 +34,7 @@ export function SortablePollTreeItem({
     transform,
     transition,
     isDragging,
+    isOver,
     items,
     newIndex,
   } = useSortable({
@@ -84,9 +64,9 @@ export function SortablePollTreeItem({
       {...listeners}
       aria-label={`Drag poll ${pollLabel}`}
       title="Drag to reorder or move to another group"
-      className="inline-flex cursor-grab touch-none items-center justify-center rounded p-1 text-slate-500 transition hover:bg-slate-800 hover:text-slate-200 active:cursor-grabbing"
+      className="glyph-btn cursor-grab touch-none font-mono text-[13px] tracking-[-0.18em] active:cursor-grabbing"
     >
-      <GripVertical className="h-4 w-4" aria-hidden="true" />
+      <span aria-hidden="true">⋮⋮</span>
     </button>
   );
 
@@ -94,15 +74,15 @@ export function SortablePollTreeItem({
     <span
       aria-hidden="true"
       data-testid={`tree-branch-connector-${poll.id}`}
-      className={`pointer-events-none absolute bottom-1/2 -left-[calc(1rem+1px)] w-4 border-b border-l border-slate-700/80 ${
-        visualIsFirst ? '-top-[calc(0.75rem+1px)]' : '-top-[calc(0.5rem+1px)]'
+      className={`pointer-events-none absolute bottom-1/2 -left-[calc(1rem+2px)] w-4 border-b border-l border-hairline ${
+        visualIsFirst ? 'top-0' : '-top-px'
       }`}
     />
   ) : (
     <span
       aria-hidden="true"
       data-testid={`tree-branch-connector-${poll.id}`}
-      className="pointer-events-none absolute bottom-1/2 -left-4 h-px w-[calc(1rem-1px)] bg-slate-700/80"
+      className="pointer-events-none absolute bottom-1/2 -left-[calc(1rem+2px)] h-px w-4 bg-hairline"
     />
   );
 
@@ -112,32 +92,22 @@ export function SortablePollTreeItem({
         <span
           aria-hidden="true"
           data-testid={`tree-trunk-${poll.id}`}
-          className={`pointer-events-none absolute bottom-0 -left-4 w-px bg-slate-700/80 ${
-            visualIsFirst ? '-top-3' : '-top-2'
+          className={`pointer-events-none absolute bottom-0 -left-4 w-px bg-hairline ${
+            visualIsFirst ? 'top-0' : '-top-px'
           }`}
         />
       )}
       <PollCard
         poll={poll}
-        pollGroups={pollGroups}
-        settings={settings}
-        defaultName={defaultName}
-        defaultEmail={defaultEmail}
-        isExpanded={isExpanded}
-        isEditing={isEditing}
+        timeZone={timeZone}
+        isSelected={isSelected}
         isRetrying={isRetrying}
-        isBusy={isBusy}
-        onRetry={onRetry}
-        onToggleEdit={onToggleEdit}
-        onToggleExpand={onToggleExpand}
-        onToggleEnabled={onToggleEnabled}
-        onRequestDelete={onRequestDelete}
-        onViewInCalendar={onViewInCalendar}
-        onEditSaved={onEditSaved}
+        isJustSynced={isJustSynced}
+        onSelect={onSelect}
         dragHandle={dragHandle}
         treeConnector={treeConnector}
-        hideGroupBadge
         isDragging={isDragging}
+        isDropOver={isOver && !isDragging}
       />
     </div>
   );

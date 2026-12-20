@@ -137,6 +137,7 @@ describe('Combined Polls & Groups tree panel', () => {
   });
 
   it('renders groups and ungrouped polls in a collapsible tree with Expand/Collapse all and collapsed alert badges', () => {
+    const onSelectPoll = vi.fn();
     const client = createQueryClient();
     render(
       <QueryClientProvider client={client}>
@@ -148,7 +149,7 @@ describe('Combined Polls & Groups tree panel', () => {
           defaultName="Ruben"
           defaultEmail="ruben@example.com"
           retryingIds={new Set()}
-          onRetry={vi.fn()}
+          onSelectPoll={onSelectPoll}
         />
       </QueryClientProvider>,
     );
@@ -161,12 +162,18 @@ describe('Combined Polls & Groups tree panel', () => {
     expect(within(socialNode).getByText('Friday Dinner')).toBeInTheDocument();
     expect(within(ungroupedNode).getByText('Quick Coffee')).toBeInTheDocument();
 
+    // Selecting a lean poll row delegates to Tier-1 Details inspector
+    fireEvent.click(within(workNode).getByText('Q1 Planning'));
+    expect(onSelectPoll).toHaveBeenCalledWith(workPoll);
+
     // Drag handles exist for both groups and polls
     expect(screen.getByRole('button', { name: 'Drag group Work Meetings' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Drag poll Q1 Planning' })).toBeInTheDocument();
 
     // Collapse Evening Social -> hides Friday Dinner and displays collapsed alert badge
-    fireEvent.click(within(socialNode).getByRole('button', { name: /collapse group evening social/i }));
+    fireEvent.click(
+      within(socialNode).getByRole('button', { name: /collapse group evening social/i }),
+    );
     expect(within(socialNode).queryByText('Friday Dinner')).not.toBeInTheDocument();
     expect(within(socialNode).getByText('1 alert')).toBeInTheDocument();
 
@@ -181,7 +188,7 @@ describe('Combined Polls & Groups tree panel', () => {
     expect(within(ungroupedNode).getByText('Quick Coffee')).toBeInTheDocument();
   });
 
-  it('opens the group creation form and supports quick-adding a poll directly into a group', async () => {
+  it('opens Tier-2 sheets for creating a poll group and adding a poll into a specific group', async () => {
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
       new Response(JSON.stringify(workPoll), {
         status: 201,
@@ -200,23 +207,26 @@ describe('Combined Polls & Groups tree panel', () => {
           defaultName="Ruben"
           defaultEmail="ruben@example.com"
           retryingIds={new Set()}
-          onRetry={vi.fn()}
         />
       </QueryClientProvider>,
     );
 
-    // Open New Group form inline
+    // Open New group Tier-2 sheet
     fireEvent.click(screen.getByRole('button', { name: /new group/i }));
-    expect(screen.getByText('Create Poll Group')).toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: /create poll group/i })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-    expect(screen.queryByText('Create Poll Group')).not.toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: /create poll group/i })).not.toBeInTheDocument();
 
-    // Quick-add a poll directly to Work Meetings
+    // Click New poll on Work Meetings -> opens Tier-2 Add poll sheet pre-selected to group-work
     const workNode = screen.getByTestId('group-node-group-work');
     fireEvent.click(within(workNode).getByRole('button', { name: 'Add poll to Work Meetings' }));
-    const urlInput = within(workNode).getByLabelText('New poll URL for Work Meetings');
-    fireEvent.change(urlInput, { target: { value: 'https://lettucemeet.com/l/sprint2' } });
-    fireEvent.click(within(workNode).getByRole('button', { name: /add & sync/i }));
+    const addDialog = screen.getByRole('dialog', { name: /add poll/i });
+    expect(within(addDialog).getByLabelText('Poll group')).toHaveValue('group-work');
+
+    fireEvent.change(within(addDialog).getByLabelText('Poll URL'), {
+      target: { value: 'https://lettucemeet.com/l/sprint2' },
+    });
+    fireEvent.click(within(addDialog).getByRole('button', { name: /add & sync/i }));
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
     const firstCall = fetchMock.mock.calls[0];
@@ -256,7 +266,7 @@ describe('Combined Polls & Groups tree panel', () => {
     expect(onCancel).toHaveBeenCalledTimes(1);
   });
 
-  it('centers poll card drag handles and terminates sharp 90° tree connectors on the last poll', () => {
+  it('renders hairline 90° tree connectors terminating cleanly on the last poll', () => {
     const workPoll2: SyncedPollDto = {
       ...workPoll,
       id: 'poll-work-2',
@@ -283,57 +293,42 @@ describe('Combined Polls & Groups tree panel', () => {
           defaultName="Ruben"
           defaultEmail="ruben@example.com"
           retryingIds={new Set()}
-          onRetry={vi.fn()}
         />
       </QueryClientProvider>,
     );
 
-    // Multi-poll group: non-last items have a continuous vertical trunk + centered horizontal branch;
-    // first item extends flush to header divider (-top-3), middle bridges gap (-top-2).
     const firstTrunk = screen.getByTestId('tree-trunk-poll-work-1');
     const middleTrunk = screen.getByTestId('tree-trunk-poll-work-2');
-    expect(firstTrunk).toHaveClass('-top-3', 'bottom-0', 'w-px', 'bg-slate-700/80');
-    expect(middleTrunk).toHaveClass('-top-2', 'bottom-0', 'w-px', 'bg-slate-700/80');
+    expect(firstTrunk).toHaveClass('top-0', 'bottom-0', 'w-px', 'bg-hairline');
+    expect(middleTrunk).toHaveClass('-top-px', 'bottom-0', 'w-px', 'bg-hairline');
     expect(screen.queryByTestId('tree-trunk-poll-work-3')).not.toBeInTheDocument();
 
     const firstBranch = screen.getByTestId('tree-branch-connector-poll-work-1');
     const middleBranch = screen.getByTestId('tree-branch-connector-poll-work-2');
     const lastBranch = screen.getByTestId('tree-branch-connector-poll-work-3');
-    expect(firstBranch).toHaveClass('bottom-1/2', 'h-px', 'bg-slate-700/80');
-    expect(middleBranch).toHaveClass('bottom-1/2', 'h-px', 'bg-slate-700/80');
+    expect(firstBranch).toHaveClass('bottom-1/2', 'h-px', 'bg-hairline');
+    expect(middleBranch).toHaveClass('bottom-1/2', 'h-px', 'bg-hairline');
     expect(lastBranch).toHaveClass(
       'bottom-1/2',
-      '-top-[calc(0.5rem+1px)]',
+      '-top-px',
       'border-b',
       'border-l',
-      'border-slate-700/80',
+      'border-hairline',
     );
 
-    // Single-poll group and single ungrouped poll: no full-height trunk, L-elbow starts flush with divider
     expect(screen.queryByTestId('tree-trunk-poll-social-alert')).not.toBeInTheDocument();
     expect(screen.getByTestId('tree-branch-connector-poll-social-alert')).toHaveClass(
       'bottom-1/2',
-      '-top-[calc(0.75rem+1px)]',
-      'border-b',
-      'border-l',
-    );
-    expect(screen.queryByTestId('tree-trunk-poll-ungrouped-1')).not.toBeInTheDocument();
-    expect(screen.getByTestId('tree-branch-connector-poll-ungrouped-1')).toHaveClass(
-      'bottom-1/2',
-      '-top-[calc(0.75rem+1px)]',
+      'top-0',
       'border-b',
       'border-l',
     );
 
-    // Poll card drag handle is vertically centered (flex button + items-center wrapper, no mt-0.5)
     const dragBtn = screen.getByRole('button', { name: 'Drag poll Q1 Planning' });
-    expect(dragBtn).toHaveClass('inline-flex', 'items-center', 'justify-center');
-    expect(dragBtn.parentElement).not.toHaveClass('mt-0.5');
-    expect(dragBtn.parentElement?.parentElement).toHaveClass('items-center');
+    expect(dragBtn).toHaveClass('glyph-btn', 'cursor-grab');
 
-    // Group header itself is the draggable handle (no separate grip icon button)
     const groupDragHeader = screen.getByRole('button', { name: 'Drag group Work Meetings' });
     expect(groupDragHeader.tagName).toBe('DIV');
-    expect(groupDragHeader).toHaveClass('cursor-grab', 'touch-none', 'sm:items-center');
+    expect(groupDragHeader).toHaveClass('cursor-grab', 'touch-none');
   });
 });

@@ -1,11 +1,13 @@
 import { useEffect, useId, useState } from 'react';
-import { AlertTriangle, CalendarClock, KeyRound, UserPlus } from 'lucide-react';
 import {
   useAcceptInvite,
   useCompletePasswordReset,
   useValidateAuthToken,
 } from '../generated/endpoints/auth/auth';
 import type { AuthStateDto, ValidateAuthTokenResponse } from '../types';
+import { AlertNotice } from './ui/AlertNotice';
+import { BrandMark } from './ui/BrandMark';
+import { SectionCard } from './ui/SectionCard';
 
 export interface ParsedHashToken {
   kind: 'invite' | 'reset';
@@ -145,59 +147,49 @@ export function TokenActionView({
   const submitting = acceptInviteMutation.isPending || resetPasswordMutation.isPending;
 
   return (
-    <div className="flex min-h-screen flex-col items-center justify-center bg-gradient-to-b from-slate-950 via-slate-900 to-slate-950 p-6">
-      <div className="w-full max-w-md rounded-2xl border border-slate-800 bg-slate-900/80 p-8 shadow-2xl">
-        <div className="mb-5 flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-600/20 text-indigo-400 ring-1 ring-indigo-500/40">
-            <CalendarClock className="h-5 w-5" aria-hidden="true" />
-          </div>
-          <div>
-            <h1 className="text-xl font-bold text-white">
-              {isInvite ? 'Accept MeetMesh Invite' : 'Reset Your Password'}
-            </h1>
-            <p className="text-xs text-slate-400">
-              {isInvite ? 'Create your account password' : 'Choose a new password'}
-            </p>
-          </div>
+    <div className="flex min-h-screen flex-col items-center justify-center bg-canvas p-6">
+      <SectionCard
+        topAccent="accent"
+        className="w-full max-w-[360px]"
+        bodyClassName="space-y-4 p-6"
+      >
+        <div className="space-y-1.5 border-b border-hairline pb-4">
+          <BrandMark />
+          <h1 className="text-[15px] leading-[22px] font-bold text-ink-primary">
+            {isInvite ? 'Accept MeetMesh invite' : 'Reset your password'}
+          </h1>
+          <p className="text-[12px] text-ink-secondary">
+            {isInvite ? 'Create your account password' : 'Choose a new password'}
+          </p>
         </div>
 
         {validating && (
-          <p role="status" className="py-6 text-center text-sm text-slate-400">
+          <p role="status" className="py-6 text-center text-[13px] text-ink-muted">
             Verifying link…
           </p>
         )}
 
         {!validating && validationError && (
-          <div className="space-y-4">
-            <div
-              role="alert"
-              className="flex items-start gap-2 rounded-lg border border-rose-500/30 bg-rose-950/30 px-3.5 py-3 text-sm text-rose-200"
-            >
-              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" aria-hidden="true" />
-              <span>{validationError}</span>
-            </div>
-            <button
-              type="button"
-              onClick={onCancel}
-              className="w-full rounded-xl border border-slate-700 bg-slate-800 px-4 py-2 text-sm font-medium text-slate-200 hover:bg-slate-700"
-            >
-              Back to Sign In
+          <div className="space-y-3">
+            <AlertNotice tone="error">{validationError}</AlertNotice>
+            <button type="button" onClick={onCancel} className="btn w-full">
+              Back to sign in
             </button>
           </div>
         )}
 
         {!validating && tokenInfo && (
-          <form onSubmit={handleSubmit} className="space-y-4" noValidate>
-            <div className="rounded-lg border border-slate-800 bg-slate-950/70 px-3.5 py-2.5 text-xs text-slate-300">
-              <span className="text-slate-500">Account email: </span>
-              <span className="font-medium text-white">{tokenInfo.email}</span>
+          <form onSubmit={handleSubmit} className="space-y-3.5" noValidate>
+            <div className="rounded-[var(--radius-control)] border border-hairline bg-canvas px-3 py-2 text-[12px]">
+              <span className="text-ink-muted">Account email: </span>
+              <span className="font-mono text-ink-primary">{tokenInfo.email}</span>
             </div>
 
             {isInvite && (
               <div>
                 <label
                   htmlFor={displayNameId}
-                  className="mb-1 block text-xs font-medium text-slate-300"
+                  className="mb-1 block text-[12px] font-medium text-ink-secondary"
                 >
                   Display Name
                 </label>
@@ -210,13 +202,16 @@ export function TokenActionView({
                   value={displayName}
                   onChange={(e) => setDisplayName(e.target.value)}
                   placeholder="Your name"
-                  className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white placeholder-slate-500 focus:border-indigo-500 focus:outline-none"
+                  className="input-well"
                 />
               </div>
             )}
 
             <div>
-              <label htmlFor={passwordId} className="mb-1 block text-xs font-medium text-slate-300">
+              <label
+                htmlFor={passwordId}
+                className="mb-1 block text-[12px] font-medium text-ink-secondary"
+              >
                 {isInvite ? 'Password' : 'New Password'}
               </label>
               <input
@@ -229,12 +224,15 @@ export function TokenActionView({
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="At least 12 characters"
-                className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white placeholder-slate-500 focus:border-indigo-500 focus:outline-none"
+                className="input-well"
               />
             </div>
 
             <div>
-              <label htmlFor={confirmId} className="mb-1 block text-xs font-medium text-slate-300">
+              <label
+                htmlFor={confirmId}
+                className="mb-1 block text-[12px] font-medium text-ink-secondary"
+              >
                 Confirm Password
               </label>
               <input
@@ -247,47 +245,27 @@ export function TokenActionView({
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
                 placeholder="Repeat password"
-                className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white placeholder-slate-500 focus:border-indigo-500 focus:outline-none"
+                className="input-well"
               />
             </div>
 
-            {submitError && (
-              <div
-                role="alert"
-                className="rounded-lg border border-rose-500/30 bg-rose-950/30 px-3.5 py-2 text-xs text-rose-200"
-              >
-                {submitError}
-              </div>
-            )}
+            {submitError && <AlertNotice tone="error">{submitError}</AlertNotice>}
 
             <div className="flex flex-col gap-2 pt-1">
-              <button
-                type="submit"
-                disabled={submitting}
-                className="flex w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-indigo-500 disabled:opacity-50"
-              >
-                {isInvite ? (
-                  <UserPlus className="h-4 w-4" aria-hidden="true" />
-                ) : (
-                  <KeyRound className="h-4 w-4" aria-hidden="true" />
-                )}
+              <button type="submit" disabled={submitting} className="btn btn-primary w-full">
                 {submitting
                   ? 'Saving…'
                   : isInvite
-                    ? 'Create Account & Sign In'
-                    : 'Save New Password'}
+                    ? 'Create account & sign in'
+                    : 'Save new password'}
               </button>
-              <button
-                type="button"
-                onClick={onCancel}
-                className="w-full rounded-xl px-4 py-2 text-xs font-medium text-slate-400 hover:text-slate-200"
-              >
+              <button type="button" onClick={onCancel} className="btn btn-ghost w-full">
                 Cancel
               </button>
             </div>
           </form>
         )}
-      </div>
+      </SectionCard>
     </div>
   );
 }

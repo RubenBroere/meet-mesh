@@ -1,5 +1,4 @@
 import { useId, useState } from 'react';
-import { Clock, Save, UserCheck, X } from 'lucide-react';
 import {
   useCreatePollGroup,
   useUpdatePollGroup,
@@ -10,6 +9,7 @@ import type {
   UserSettingsDto,
 } from '../../types';
 import { EventBufferFields, parseOptionalBufferText } from '../EventBufferFields';
+import { AlertNotice } from '../ui/AlertNotice';
 import { normalizeAndValidateWindows, WorkingWindowsEditor } from '../WorkingWindowsEditor';
 import { PollGroupCalendarRulesEditor } from './PollGroupCalendarRulesEditor';
 import {
@@ -128,7 +128,10 @@ export function PollGroupForm({
         const created = await createPollGroupMutation.mutateAsync({ data: payload });
         await onSaved(`Created poll group "${created.name}".`);
       } else {
-        const res = await updatePollGroupMutation.mutateAsync({ id: editingGroupId, data: payload });
+        const res = await updatePollGroupMutation.mutateAsync({
+          id: editingGroupId,
+          data: payload,
+        });
         await onSaved(
           `Saved "${res.group.name}".${res.resyncedPolls > 0 ? ` Queued ${res.resyncedPolls} assigned poll(s) for re-sync.` : ''}`,
         );
@@ -141,46 +144,31 @@ export function PollGroupForm({
   };
 
   return (
-    <form
-      onSubmit={handleSave}
-      className="space-y-6 rounded-xl border border-indigo-500/40 bg-slate-900/90 p-6 shadow-xl"
-    >
-      <div className="flex items-center justify-between gap-4 border-b border-slate-800 pb-4">
-        <h3 className="text-base font-semibold text-white">
-          {editingGroupId === 'new' ? 'Create Poll Group' : `Edit Poll Group — ${form.name}`}
-        </h3>
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="Close poll group form"
-          title="Close"
-          className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white"
-        >
-          <X className="h-4 w-4" aria-hidden="true" />
-        </button>
-      </div>
-
+    <form onSubmit={handleSave} className="space-y-5">
       {/* 1. Identity */}
-      <div className="grid gap-4 sm:grid-cols-2">
+      <div className="space-y-3">
         <div>
-          <label htmlFor={nameId} className="mb-1 block text-xs font-medium text-slate-300">
-            Group Name
+          <label htmlFor={nameId} className="mb-1 block text-[12px] font-medium text-ink-secondary">
+            Group name
           </label>
           <input
             id={nameId}
             type="text"
             value={form.name}
             onChange={(e) => setForm({ ...form, name: e.target.value })}
-            placeholder="e.g. Evening Parties, Afternoons Only"
+            placeholder="e.g. Evening Social, Afternoons Only"
             maxLength={120}
             required
-            className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3.5 py-2 text-sm text-white placeholder-slate-500 focus:border-indigo-500 focus:outline-none"
+            className="input-well"
           />
         </div>
 
         <div>
-          <label htmlFor={descriptionId} className="mb-1 block text-xs font-medium text-slate-300">
-            Description <span className="text-slate-500">(optional)</span>
+          <label
+            htmlFor={descriptionId}
+            className="mb-1 block text-[12px] font-medium text-ink-secondary"
+          >
+            Description <span className="text-ink-muted">(optional)</span>
           </label>
           <input
             id={descriptionId}
@@ -189,26 +177,23 @@ export function PollGroupForm({
             onChange={(e) => setForm({ ...form, description: e.target.value })}
             placeholder="Short note about when to use this group"
             maxLength={500}
-            className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3.5 py-2 text-sm text-white placeholder-slate-500 focus:border-indigo-500 focus:outline-none"
+            className="input-well"
           />
         </div>
       </div>
 
       {/* 2. Working Hours */}
-      <div className="space-y-3 rounded-lg border border-slate-800 bg-slate-950/40 p-4">
+      <div className="space-y-3 border-t border-hairline pt-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2 text-sm font-semibold text-white">
-            <Clock className="h-4 w-4 text-indigo-400" aria-hidden="true" />
-            Working Hours
-          </div>
-          <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-300">
+          <h3 className="text-[13px] font-bold text-ink-primary">Working hours</h3>
+          <label className="flex cursor-pointer items-center gap-2 text-[12px] text-ink-secondary">
             <input
               type="checkbox"
               checked={form.useCustomWorkingHours}
               onChange={(e) => setForm({ ...form, useCustomWorkingHours: e.target.checked })}
-              className="h-4 w-4 rounded border-slate-600 bg-slate-800 text-indigo-500"
+              className="h-3.5 w-3.5"
             />
-            Use custom working hours for this group
+            Use custom working hours
           </label>
         </div>
 
@@ -220,20 +205,18 @@ export function PollGroupForm({
             compactHeight
           />
         ) : (
-          <p className="text-xs text-slate-400">Uses global working hours.</p>
+          <p className="text-[12px] text-ink-muted">Uses global working hours.</p>
         )}
       </div>
 
-      {/* 3. Buffers, Poll Defaults & Participant Identity */}
-      <div className="space-y-4 rounded-lg border border-slate-800 bg-slate-950/40 p-4">
-        <div className="flex items-center gap-2 text-sm font-semibold text-white">
-          <UserCheck className="h-4 w-4 text-indigo-400" aria-hidden="true" />
-          Event Buffers &amp; Defaults
-        </div>
+      {/* 3. Event Buffers & Defaults */}
+      <div className="space-y-3 border-t border-hairline pt-4">
+        <h3 className="text-[13px] font-bold text-ink-primary">Event buffers &amp; defaults</h3>
 
-        <div className="rounded-lg border border-slate-800/80 bg-slate-900/40 p-3.5">
+        <div className="rounded-[var(--radius-control)] border border-hairline bg-canvas p-3">
           <EventBufferFields
             mode="inherit"
+            compact
             beforeText={form.bufferBeforeText}
             afterText={form.bufferAfterText}
             inheritedBefore={settings?.bufferBeforeMinutes ?? null}
@@ -245,10 +228,13 @@ export function PollGroupForm({
           />
         </div>
 
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid gap-3 sm:grid-cols-2">
           <div>
-            <label htmlFor={participantNameId} className="mb-1 block text-xs font-medium text-slate-300">
-              Participant Name Override
+            <label
+              htmlFor={participantNameId}
+              className="mb-1 block text-[12px] font-medium text-ink-secondary"
+            >
+              Participant name override
             </label>
             <input
               id={participantNameId}
@@ -257,13 +243,16 @@ export function PollGroupForm({
               onChange={(e) => setForm({ ...form, participantNameOverride: e.target.value })}
               placeholder="Optional (e.g. nickname)"
               maxLength={200}
-              className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white placeholder-slate-500 focus:border-indigo-500 focus:outline-none"
+              className="input-well"
             />
           </div>
 
           <div>
-            <label htmlFor={participantEmailId} className="mb-1 block text-xs font-medium text-slate-300">
-              Participant Email Override
+            <label
+              htmlFor={participantEmailId}
+              className="mb-1 block text-[12px] font-medium text-ink-secondary"
+            >
+              Participant email override
             </label>
             <input
               id={participantEmailId}
@@ -272,30 +261,30 @@ export function PollGroupForm({
               onChange={(e) => setForm({ ...form, participantEmailOverride: e.target.value })}
               placeholder="Optional"
               maxLength={320}
-              className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white placeholder-slate-500 focus:border-indigo-500 focus:outline-none"
+              className="input-well"
             />
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-6 pt-1">
-          <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-300">
+        <div className="flex flex-col gap-2 pt-1">
+          <label className="flex cursor-pointer items-center gap-2 text-[12px] text-ink-primary">
             <input
               type="checkbox"
               checked={form.defaultRespectWorkingHours}
               onChange={(e) => setForm({ ...form, defaultRespectWorkingHours: e.target.checked })}
-              className="h-4 w-4 rounded border-slate-600 bg-slate-800 text-indigo-500"
+              className="h-3.5 w-3.5"
             />
             Enforce working hours for inheriting polls
           </label>
 
-          <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-300">
+          <label className="flex cursor-pointer items-center gap-2 text-[12px] text-ink-primary">
             <input
               type="checkbox"
               checked={form.defaultMarkBufferOverlapAsMaybe}
               onChange={(e) =>
                 setForm({ ...form, defaultMarkBufferOverlapAsMaybe: e.target.checked })
               }
-              className="h-4 w-4 rounded border-slate-600 bg-slate-800 text-indigo-500"
+              className="h-3.5 w-3.5"
             />
             Mark buffer overlaps as &ldquo;If needed&rdquo; (Datumprikker / Timeful)
           </label>
@@ -313,30 +302,18 @@ export function PollGroupForm({
         onUpdateRule={updateCalendarRule}
       />
 
-      {formError && (
-        <div
-          role="alert"
-          className="rounded-lg border border-rose-500/30 bg-rose-950/30 px-3.5 py-2.5 text-sm text-rose-300"
-        >
-          {formError}
-        </div>
-      )}
+      {formError && <AlertNotice tone="error">{formError}</AlertNotice>}
 
-      <div className="flex justify-end gap-2 pt-2">
-        <button
-          type="button"
-          onClick={onClose}
-          className="rounded-lg border border-slate-700 bg-slate-800 px-4 py-2 text-sm font-medium text-slate-200 hover:bg-slate-700"
-        >
+      <div className="flex justify-end gap-2 border-t border-hairline pt-3">
+        <button type="button" onClick={onClose} className="btn">
           Cancel
         </button>
         <button
           type="submit"
           disabled={saving || !calendarsLoaded}
-          className="inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
+          className="btn btn-primary"
         >
-          <Save className="h-4 w-4" aria-hidden="true" />
-          {saving ? 'Saving…' : editingGroupId === 'new' ? 'Create Group' : 'Save Changes'}
+          {saving ? 'Saving…' : editingGroupId === 'new' ? 'Create group' : 'Save changes'}
         </button>
       </div>
     </form>

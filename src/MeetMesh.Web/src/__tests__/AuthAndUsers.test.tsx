@@ -185,9 +185,18 @@ describe('Built-in authentication & admin users UI', () => {
 
     // Admin's own row should not expose a delete button
     expect(screen.queryByRole('button', { name: 'Delete Alice Admin' })).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Delete Bob Host' })).toBeInTheDocument();
+    const deleteBobBtn = screen.getByRole('button', { name: 'Delete Bob Host' });
+    expect(deleteBobBtn).toBeInTheDocument();
 
-    // Generate invite link
+    // Deleting a user opens a Tier-3 confirmation dialog
+    fireEvent.click(deleteBobBtn);
+    const deleteDialog = screen.getByRole('alertdialog');
+    expect(deleteDialog).toHaveTextContent(/Bob Host/);
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+
+    // Open Invite user Tier-2 sheet and generate invite link
+    fireEvent.click(screen.getByRole('button', { name: /invite user/i }));
     fireEvent.change(screen.getByLabelText('Email Address'), {
       target: { value: 'charlie@example.com' },
     });

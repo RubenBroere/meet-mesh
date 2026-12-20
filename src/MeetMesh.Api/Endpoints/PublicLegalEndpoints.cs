@@ -80,215 +80,246 @@ public static class PublicLegalEndpoints
     * { box-sizing: border-box; }
     body {
       margin: 0;
-      background: #020617;
-      color: #e2e8f0;
-      line-height: 1.7;
+      background: #111214;
+      color: #DEDCD7;
+      font-size: 14px;
+      line-height: 1.65;
+      -webkit-font-smoothing: antialiased;
+    }
+    a:focus-visible, button:focus-visible {
+      outline: 2px solid #E09132;
+      outline-offset: 2px;
     }
     .topbar {
-      border-bottom: 1px solid #1e293b;
-      background: rgba(2, 6, 23, 0.92);
+      height: 48px;
+      border-bottom: 1px solid #23252A;
+      background: #17181B;
       position: sticky;
       top: 0;
       z-index: 10;
-      backdrop-filter: blur(8px);
     }
     .topbar-inner {
-      max-width: 54rem;
+      max-width: 760px;
+      height: 100%;
       margin: 0 auto;
-      padding: 0.85rem 1.5rem;
+      padding: 0 24px;
       display: flex;
       flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
-      gap: 0.75rem;
+      gap: 12px;
     }
     .brand {
       display: inline-flex;
       align-items: center;
-      gap: 0.5rem;
-      font-size: 0.95rem;
+      gap: 8px;
+      font-size: 13px;
       font-weight: 700;
-      color: #ffffff;
+      color: #DEDCD7;
       text-decoration: none;
     }
     .brand-badge {
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      width: 1.75rem;
-      height: 1.75rem;
-      border-radius: 0.5rem;
-      background: rgba(79, 70, 229, 0.22);
-      border: 1px solid rgba(99, 102, 241, 0.4);
-      color: #818cf8;
-      font-size: 0.8rem;
+      width: 20px;
+      height: 20px;
+      border-radius: 2px;
+      background: #E09132;
+      color: #111214;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 12px;
       font-weight: 700;
     }
     .nav-links {
       display: flex;
       flex-wrap: wrap;
       align-items: center;
-      gap: 1rem;
-      font-size: 0.85rem;
+      gap: 16px;
+      font-size: 13px;
     }
     .nav-links a {
-      color: #94a3b8;
+      color: #9C9A95;
       text-decoration: none;
     }
     .nav-links a:hover, .nav-links a[aria-current="page"] {
-      color: #ffffff;
+      color: #DEDCD7;
     }
     .nav-cta {
-      padding: 0.35rem 0.8rem;
-      border-radius: 0.5rem;
-      background: #4f46e5;
-      color: #ffffff !important;
-      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      height: 26px;
+      padding: 0 10px;
+      border-radius: 4px;
+      background: #E09132;
+      color: #111214 !important;
+      font-size: 12px;
+      font-weight: 700;
     }
     .nav-cta:hover {
-      background: #6366f1;
+      background: #EBA248;
     }
     main {
-      max-width: 54rem;
+      max-width: 760px;
       margin: 0 auto;
-      padding: 2.5rem 1.5rem 4rem;
+      padding: 36px 24px 56px;
     }
     header.doc-header {
-      margin-bottom: 2rem;
-      padding-bottom: 1.5rem;
-      border-bottom: 1px solid #1e293b;
+      margin-bottom: 28px;
+      padding-bottom: 20px;
+      border-bottom: 1px solid #23252A;
     }
     h1 {
       margin: 0;
-      font-size: 2rem;
-      line-height: 1.2;
-      color: #ffffff;
+      font-size: 22px;
+      line-height: 28px;
+      font-weight: 700;
+      color: #DEDCD7;
     }
     .subtitle {
-      margin: 0.6rem 0 0;
-      font-size: 0.95rem;
-      color: #94a3b8;
+      margin: 8px 0 0;
+      font-size: 14px;
+      line-height: 23px;
+      color: #9C9A95;
     }
     .meta {
-      margin-top: 0.85rem;
+      margin-top: 12px;
       display: flex;
       flex-wrap: wrap;
-      gap: 0.5rem 1.25rem;
-      font-size: 0.82rem;
-      color: #94a3b8;
+      gap: 6px 20px;
+      font-size: 12px;
+      color: #898782;
+      font-variant-numeric: tabular-nums lining-nums;
+    }
+    .meta strong {
+      color: #9C9A95;
     }
     .toc {
-      margin: 1.5rem 0 2rem;
-      padding: 1.1rem 1.25rem;
-      border-radius: 0.75rem;
-      background: #0f172a;
-      border: 1px solid #1e293b;
+      margin: 20px 0 28px;
+      padding: 14px 16px;
+      border-radius: 6px;
+      background: #17181B;
+      border: 1px solid #32353C;
     }
     .toc-title {
-      margin: 0 0 0.6rem;
-      font-size: 0.8rem;
+      margin: 0 0 8px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 10px;
       font-weight: 700;
       text-transform: uppercase;
-      letter-spacing: 0.05em;
-      color: #94a3b8;
+      letter-spacing: 0.07em;
+      color: #898782;
     }
     .toc ol {
       margin: 0;
-      padding-left: 1.25rem;
+      padding-left: 20px;
       columns: 2;
-      column-gap: 2rem;
-      font-size: 0.88rem;
+      column-gap: 28px;
+      font-size: 13px;
     }
     @media (max-width: 640px) {
       .toc ol { columns: 1; }
     }
-    .toc li { margin: 0.25rem 0; }
+    .toc li { margin: 3px 0; }
     section {
-      margin-top: 2.25rem;
-      scroll-margin-top: 4.5rem;
+      margin-top: 32px;
+      scroll-margin-top: 64px;
     }
     h2 {
-      margin: 0 0 0.65rem;
-      font-size: 1.22rem;
-      color: #f8fafc;
-      padding-bottom: 0.35rem;
-      border-bottom: 1px solid rgba(30, 41, 59, 0.85);
+      margin: 0 0 12px;
+      font-size: 16px;
+      line-height: 22px;
+      font-weight: 700;
+      color: #DEDCD7;
+      padding-bottom: 6px;
+      border-bottom: 1px solid #23252A;
     }
     h3 {
-      margin: 1.15rem 0 0.4rem;
-      font-size: 1rem;
-      color: #e2e8f0;
+      margin: 18px 0 6px;
+      font-size: 14px;
+      line-height: 20px;
+      font-weight: 700;
+      color: #DEDCD7;
     }
     p, li {
-      color: #cbd5e1;
-      font-size: 0.95rem;
+      color: #9C9A95;
+      font-size: 14px;
+      line-height: 23px;
     }
-    p { margin: 0.6rem 0; }
+    strong {
+      color: #DEDCD7;
+    }
+    p { margin: 8px 0; }
     ul, ol {
-      padding-left: 1.35rem;
-      margin: 0.5rem 0;
+      padding-left: 20px;
+      margin: 8px 0;
     }
-    li { margin: 0.4rem 0; }
+    li { margin: 6px 0; }
     code {
       font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-      font-size: 0.84em;
-      background: #0f172a;
-      border: 1px solid #1e293b;
-      border-radius: 0.35rem;
-      padding: 0.1rem 0.35rem;
-      color: #c7d2fe;
+      font-size: 12px;
+      background: #0C0D0F;
+      border: 1px solid #23252A;
+      border-radius: 2px;
+      padding: 1px 5px;
+      color: #DEDCD7;
       word-break: break-word;
     }
     .callout {
-      margin: 1rem 0;
-      padding: 1rem 1.2rem;
-      border-radius: 0.75rem;
-      background: rgba(49, 46, 129, 0.24);
-      border: 1px solid rgba(99, 102, 241, 0.4);
+      margin: 16px 0;
+      padding: 14px 16px;
+      border-radius: 4px;
+      background: #17181B;
+      border: 1px solid #32353C;
+      border-left: 3px solid #E09132;
     }
-    .callout p { margin: 0; color: #e0e7ff; }
+    .callout p { margin: 0; color: #DEDCD7; }
     .table-wrap {
       overflow-x: auto;
-      margin: 1rem 0;
-      border-radius: 0.75rem;
-      border: 1px solid #1e293b;
+      margin: 16px 0;
+      border-radius: 6px;
+      border: 1px solid #32353C;
     }
     table {
       width: 100%;
       border-collapse: collapse;
-      font-size: 0.88rem;
-      background: #0f172a;
+      font-size: 13px;
+      background: #17181B;
     }
     th, td {
       text-align: left;
-      padding: 0.7rem 0.9rem;
-      border-bottom: 1px solid #1e293b;
+      padding: 10px 12px;
+      border-bottom: 1px solid #23252A;
       vertical-align: top;
-      color: #cbd5e1;
+      color: #9C9A95;
     }
     th {
-      background: rgba(15, 23, 42, 0.95);
-      color: #f8fafc;
-      font-weight: 600;
+      background: #0C0D0F;
+      color: #898782;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 10px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.07em;
     }
     tr:last-child td { border-bottom: none; }
-    a { color: #818cf8; }
-    a:hover { color: #a5b4fc; }
+    a { color: #EBB060; text-decoration: none; }
+    a:hover { text-decoration: underline; }
     footer {
-      margin-top: 3rem;
-      padding-top: 1.25rem;
-      border-top: 1px solid #1e293b;
+      margin-top: 40px;
+      padding-top: 16px;
+      border-top: 1px solid #23252A;
       display: flex;
       flex-wrap: wrap;
       justify-content: space-between;
-      gap: 0.75rem;
-      font-size: 0.85rem;
-      color: #64748b;
+      gap: 12px;
+      font-size: 12px;
+      color: #898782;
     }
     .footer-links {
       display: flex;
       flex-wrap: wrap;
-      gap: 1rem;
+      gap: 16px;
     }
 """;
 
@@ -567,7 +598,7 @@ public static class PublicLegalEndpoints
       <ul>
         <li>
           <strong>Disconnect Google Calendar (Self-Service):</strong> Sign in to MeetMesh and open
-          <strong>Calendar Sources &rarr; Google Calendar &rarr; Disconnect</strong> (or <strong>Settings &rarr; Calendars</strong>).
+          <strong>Settings &rarr; Calendars &rarr; Google Calendar &rarr; Disconnect</strong>.
           This immediately stops active Google push notification watches, clears cached calendar events, and
           permanently deletes your stored Google OAuth tokens and monitored calendar records from PostgreSQL.
         </li>

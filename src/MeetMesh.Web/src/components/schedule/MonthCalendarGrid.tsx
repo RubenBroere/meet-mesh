@@ -1,5 +1,4 @@
 import { useMemo, useState } from 'react';
-import { ChevronLeft, ChevronRight } from 'lucide-react';
 import type {
   DailyWorkingWindow,
   PollSlotVote,
@@ -7,7 +6,6 @@ import type {
   SchedulePollOverlayDto,
   SchedulePollSlotDto,
 } from '../../types';
-import type { SelectedScheduleItem } from './ScheduleItemModal';
 import {
   type CalendarDayInfo,
   doesAllDayOverlapDate,
@@ -19,6 +17,7 @@ import {
   getGroupDotColor,
   getWorkingRangesForDay,
   layoutSpanningBars,
+  type SelectedScheduleItem,
   sliceIntervalToDayMinutes,
   type SpanningBarInput,
 } from './scheduleUtils';
@@ -46,6 +45,7 @@ interface Props {
   showIgnoredEvents: boolean;
   showUnavailablePollSlots: boolean;
   highlightedPollId: string | null;
+  selectedItem?: SelectedScheduleItem | null;
   onSelectItem: (item: SelectedScheduleItem) => void;
   onFocusDayWeek: (dateKey: string) => void;
 }
@@ -54,6 +54,17 @@ function votePriority(vote: PollSlotVote): number {
   if (vote === 'Available') return 3;
   if (vote === 'Maybe') return 2;
   return 1;
+}
+
+function getPollChipStyle(vote: PollSlotVote): string {
+  switch (vote) {
+    case 'Available':
+      return 'border-available-slot-border border-l-available-bar bg-available-slot-bg text-available-ink hover:border-available-bar';
+    case 'Maybe':
+      return 'border-maybe-slot-border border-l-maybe-bar border-l-dashed bg-maybe-slot-bg text-maybe-ink hover:border-maybe-bar';
+    case 'Unavailable':
+      return 'border-conflict-slot-border border-l-conflict-bar bg-conflict-slot-bg text-conflict-ink hover:border-conflict-bar';
+  }
 }
 
 export function MonthCalendarGrid({
@@ -65,6 +76,7 @@ export function MonthCalendarGrid({
   showIgnoredEvents,
   showUnavailablePollSlots,
   highlightedPollId,
+  selectedItem = null,
   onSelectItem,
   onFocusDayWeek,
 }: Props) {
@@ -186,12 +198,12 @@ export function MonthCalendarGrid({
   }, [days, timeZone, workingWindows, eventSpans, polls, showUnavailablePollSlots]);
 
   return (
-    <div className="overflow-hidden rounded-xl border border-slate-800 bg-slate-900/60">
-      <div className="grid grid-cols-7 border-b border-slate-800 bg-slate-900/95">
+    <div className="border-b border-hairline bg-canvas">
+      <div className="grid grid-cols-7 border-b border-border-strong bg-surface">
         {WEEKDAY_HEADERS.map((label) => (
           <div
             key={label}
-            className="border-r border-slate-800/70 px-2 py-2 text-center text-xs font-medium text-slate-400 last:border-r-0"
+            className="border-r border-hairline px-2 py-2 text-center font-mono text-[10px] font-bold tracking-[0.07em] text-ink-muted uppercase last:border-r-0"
           >
             {label}
           </div>
@@ -203,30 +215,32 @@ export function MonthCalendarGrid({
           <div
             key={weekKey}
             data-testid="month-week-row"
-            className="relative min-h-[116px] border-b border-slate-800/70 last:border-b-0"
+            className="relative min-h-[116px] border-b border-hairline last:border-b-0"
           >
-            {/* Background 7-column day cells */}
+            {/* Background 7-column hairline cells */}
             <div
               aria-hidden="true"
-              className="pointer-events-none absolute inset-0 grid grid-cols-7 divide-x divide-slate-800/70"
+              className="pointer-events-none absolute inset-0 grid grid-cols-7 divide-x divide-hairline"
             >
               {dayMeta.map(({ day, workingState }) => (
                 <div
                   key={day.dateKey}
                   className={
-                    !day.inCurrentMonth
-                      ? 'bg-slate-950/90 opacity-50'
-                      : workingState === 'Available'
-                        ? 'bg-slate-900/40'
-                        : workingState === 'Maybe'
-                          ? 'bg-amber-950/15'
-                          : 'bg-slate-950/70'
+                    day.isToday
+                      ? 'border-t-2 border-t-accent bg-today'
+                      : !day.inCurrentMonth
+                        ? 'bg-well'
+                        : workingState === 'Available'
+                          ? 'bg-canvas'
+                          : workingState === 'Maybe'
+                            ? 'maybe-hours-hatch-subtle'
+                            : 'off-hours-hatch'
                   }
                 />
               ))}
             </div>
 
-            {/* Foreground: day headers, spanning bars, overflow footer */}
+            {/* Foreground: day numerals, spanning bars, overflow footer */}
             <div className="relative z-10 flex flex-col pb-1.5">
               <div className="grid grid-cols-7">
                 {dayMeta.map(({ day, workingState }) => (
@@ -240,22 +254,20 @@ export function MonthCalendarGrid({
                       type="button"
                       onClick={() => onFocusDayWeek(day.dateKey)}
                       title={`Open week of ${day.dateKey}`}
-                      className={`inline-flex h-6 w-6 items-center justify-center rounded-full text-xs font-medium transition ${
+                      className={`inline-flex h-6 min-w-6 items-center justify-center rounded-[var(--radius-chip)] px-1 font-mono text-[12px] font-bold num transition ${
                         day.isToday
-                          ? 'bg-indigo-600 font-semibold text-white'
-                          : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+                          ? 'text-accent-text hover:bg-elevated'
+                          : day.inCurrentMonth
+                            ? 'text-ink-primary hover:bg-elevated'
+                            : 'text-ink-muted hover:bg-elevated'
                       }`}
                     >
                       {day.day}
                     </button>
-                    {workingState !== 'None' && day.inCurrentMonth && (
+                    {workingState === 'Maybe' && day.inCurrentMonth && (
                       <span
-                        className={`h-1.5 w-1.5 rounded-full ${
-                          workingState === 'Maybe' ? 'bg-amber-400/80' : 'bg-slate-600'
-                        }`}
-                        title={
-                          workingState === 'Maybe' ? 'If needed working hours' : 'Working day'
-                        }
+                        className="h-[6px] w-[6px] rounded-[var(--radius-chip)] bg-maybe-bar"
+                        title="If needed working hours"
                         aria-hidden="true"
                       />
                     )}
@@ -278,13 +290,11 @@ export function MonthCalendarGrid({
 
                     if (bar.item.kind === 'poll') {
                       const { poll, representativeSlot, bestVote } = bar.item.chip;
-                      const voteStyle =
-                        bestVote === 'Available'
-                          ? 'border-emerald-400/50 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25'
-                          : bestVote === 'Maybe'
-                            ? 'border-amber-400/50 border-dashed bg-amber-500/15 text-amber-200 hover:bg-amber-500/25'
-                            : 'border-rose-400/35 border-dotted bg-slate-800/60 text-slate-400 hover:bg-slate-800';
-                      const isHighlighted = highlightedPollId === poll.pollId;
+                      const isHighlighted =
+                        highlightedPollId === poll.pollId ||
+                        (selectedItem?.kind === 'pollSlot' &&
+                          selectedItem.poll.pollId === poll.pollId &&
+                          selectedItem.slot.start === representativeSlot.start);
 
                       return (
                         <button
@@ -294,13 +304,14 @@ export function MonthCalendarGrid({
                           onClick={() =>
                             onSelectItem({ kind: 'pollSlot', poll, slot: representativeSlot })
                           }
-                          className={`mx-1.5 flex min-w-0 items-center gap-1 truncate rounded border px-1.5 py-0.5 text-left text-[11px] font-medium transition ${voteStyle} ${
-                            isHighlighted ? 'ring-1 ring-white/80' : ''
+                          className={`mx-1 flex min-w-0 items-center gap-1 truncate rounded-[var(--radius-control)] border border-l-[3px] px-1.5 py-0.5 text-left text-[11px] font-medium transition ${getPollChipStyle(bestVote)} ${
+                            isHighlighted ? 'outline-2 -outline-offset-1 outline-accent' : ''
                           } ${singleOutOfMonth ? 'opacity-55' : ''}`}
                           title={`${poll.title} · ${bestVote}`}
                         >
                           <span
-                            className={`h-1.5 w-1.5 shrink-0 rounded-full ${getGroupDotColor(poll.pollGroupId)}`}
+                            className="h-[6px] w-[6px] shrink-0 rounded-[var(--radius-chip)]"
+                            style={{ backgroundColor: getGroupDotColor(poll.pollGroupId) }}
                             aria-hidden="true"
                           />
                           <span className="truncate">{poll.title}</span>
@@ -312,14 +323,14 @@ export function MonthCalendarGrid({
                     const accent = getCalendarAccent(ev.calendarKey);
                     const ignored = !ev.countsAsBusy;
                     const isHovered = hoveredEventId === ev.id;
+                    const isSelected =
+                      selectedItem?.kind === 'event' && selectedItem.event.id === ev.id;
                     const leftEdgeClasses = bar.continuesFromPrev
                       ? 'ml-0 rounded-l-none border-l-0'
-                      : ignored
-                        ? 'ml-1.5 rounded-l border-l-2 border-dashed'
-                        : `ml-1.5 rounded-l border-l-2 ${accent.border}`;
+                      : 'ml-1 rounded-l-[var(--radius-control)] border-l-[3px]';
                     const rightEdgeClasses = bar.continuesToNext
                       ? 'mr-0 rounded-r-none border-r-0'
-                      : 'mr-1.5 rounded-r';
+                      : 'mr-1 rounded-r-[var(--radius-control)]';
                     const showStartTime =
                       !ev.isAllDay && !bar.continuesFromPrev && span.startMinutes > 0;
                     const showEndTime =
@@ -333,48 +344,62 @@ export function MonthCalendarGrid({
                       <button
                         key={`e-${ev.id}-${weekKey}`}
                         type="button"
-                        style={gridStyle}
+                        style={{
+                          ...gridStyle,
+                          backgroundColor: ignored ? '#17181B' : accent.surface,
+                          borderLeftColor: bar.continuesFromPrev
+                            ? undefined
+                            : ignored
+                              ? '#898782'
+                              : accent.bar,
+                        }}
                         data-span-cols={bar.spanCols}
                         onClick={() => onSelectItem({ kind: 'event', event: ev })}
                         onMouseEnter={() => setHoveredEventId(ev.id)}
                         onMouseLeave={() =>
                           setHoveredEventId((cur) => (cur === ev.id ? null : cur))
                         }
-                        className={`flex min-w-0 items-center justify-between gap-1 border border-slate-700/50 px-1.5 py-0.5 text-left text-[11px] transition ${leftEdgeClasses} ${rightEdgeClasses} ${
+                        className={`flex min-w-0 items-center justify-between gap-1 border px-1.5 py-0.5 text-left text-[11px] transition ${leftEdgeClasses} ${rightEdgeClasses} ${
                           ignored
-                            ? 'border-dashed border-slate-600 bg-slate-900/60 text-slate-500 line-through opacity-60 hover:opacity-90'
+                            ? 'border-dashed border-border-strong text-ink-muted line-through'
                             : isHovered
-                              ? 'bg-slate-700 text-white ring-1 ring-white/40'
-                              : 'bg-slate-800/90 text-slate-200 hover:bg-slate-700'
-                        } ${singleOutOfMonth ? 'opacity-55' : ''}`}
+                              ? 'border-border-hover text-ink-primary'
+                              : 'border-hairline text-ink-primary hover:border-border-hover'
+                        } ${isSelected ? 'outline-2 -outline-offset-1 outline-accent' : ''} ${
+                          singleOutOfMonth ? 'opacity-55' : ''
+                        }`}
                         title={`${ev.title} · ${ev.calendarName} · ${formatDateTimeRange(ev.start, ev.end, ev.isAllDay, timeZone)}`}
                       >
                         <span className="flex min-w-0 flex-1 items-center gap-1">
                           {bar.continuesFromPrev && (
-                            <ChevronLeft
-                              className="h-3 w-3 shrink-0 opacity-65"
+                            <span
                               aria-hidden="true"
-                            />
+                              className="shrink-0 text-[12px] leading-none text-ink-muted"
+                            >
+                              ‹
+                            </span>
                           )}
                           {showStartTime && (
-                            <span className="shrink-0 text-[10px] tabular-nums opacity-75">
+                            <span className="shrink-0 font-mono text-[10px] text-ink-secondary num">
                               {formatTimeOnly(ev.start, timeZone)}
                             </span>
                           )}
                           <span className="truncate">{ev.title}</span>
                         </span>
                         {showEndTime && (
-                          <span className="shrink-0 text-[10px] tabular-nums opacity-75">
+                          <span className="shrink-0 font-mono text-[10px] text-ink-secondary num">
                             {bar.spanCols >= 2
                               ? `Ends ${formatTimeOnly(ev.end, timeZone)}`
                               : `→ ${formatTimeOnly(ev.end, timeZone)}`}
                           </span>
                         )}
                         {bar.continuesToNext && (
-                          <ChevronRight
-                            className="h-3 w-3 shrink-0 opacity-65"
+                          <span
                             aria-hidden="true"
-                          />
+                            className="shrink-0 text-[12px] leading-none text-ink-muted"
+                          >
+                            ›
+                          </span>
                         )}
                       </button>
                     );
@@ -392,7 +417,7 @@ export function MonthCalendarGrid({
                           <button
                             type="button"
                             onClick={() => onFocusDayWeek(day.dateKey)}
-                            className="block w-full px-1 text-left text-[10px] font-medium text-indigo-400 hover:text-indigo-300"
+                            className="block w-full px-1 text-left font-mono text-[10px] font-medium text-accent-text hover:underline"
                           >
                             +{overflowCount} more
                           </button>

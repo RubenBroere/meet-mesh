@@ -1,20 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  ChevronDown,
-  ChevronUp,
-  Eraser,
-  Info,
-  List,
-  Moon,
-  Plus,
-  Trash2,
-} from 'lucide-react';
 import type {
   DailyWorkingWindow,
   DayOfWeekName,
   WorkingWindowAvailability,
 } from '../types';
 import { getEarliestWorkingHour } from './schedule/scheduleUtils';
+import { AlertNotice } from './ui/AlertNotice';
+import { SegmentedControl } from './ui/SegmentedControl';
+import { StatusChip } from './ui/StatusChip';
 import {
   applyRectPaint,
   computeWeeklyHoursSummary,
@@ -38,6 +31,21 @@ export { DAYS_OF_WEEK };
 
 const HH_MM_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/;
 const HOURS = Array.from({ length: 24 }, (_, i) => i);
+
+const SHORT_DAY_LABEL: Record<DayOfWeekName, string> = {
+  Monday: 'Mon',
+  Tuesday: 'Tue',
+  Wednesday: 'Wed',
+  Thursday: 'Thu',
+  Friday: 'Fri',
+  Saturday: 'Sat',
+  Sunday: 'Sun',
+};
+
+const STEP_OPTIONS = [
+  { value: '30' as const, label: '30m' },
+  { value: '15' as const, label: '15m' },
+];
 
 interface Props {
   windows: DailyWorkingWindow[];
@@ -112,7 +120,7 @@ export function isValidWindowRow(win: DailyWorkingWindow): boolean {
 /**
  * Normalizes disabled rows with empty/equal times to safe defaults so the backend's
  * full-list validation succeeds, while validating every enabled row strictly.
- * Allows an empty list (all days/hours set to Unavailable / No).
+ * Allows an empty list (all days/hours set to Off).
  */
 export function normalizeAndValidateWindows(
   windows: DailyWorkingWindow[],
@@ -183,7 +191,7 @@ export function WorkingWindowsEditor({
   const dragRef = useRef<ActiveDrag | null>(null);
 
   const slotsPerDay = 1440 / stepMinutes;
-  const hourHeightPx = stepMinutes === 30 ? 52 : 64;
+  const hourHeightPx = stepMinutes === 30 ? 48 : 64;
   const slotHeightPx = hourHeightPx / (60 / stepMinutes);
   const dayHeightPx = hourHeightPx * 24;
 
@@ -248,7 +256,7 @@ export function WorkingWindowsEditor({
     if (e.button !== 0 && e.pointerType === 'mouse') return;
     e.preventDefault();
     const currentCell = baseGrid[dayIdx]?.[slotIdx] ?? 'Unavailable';
-    // Clicking an already-matching cell toggles it to Unavailable (Timeful / LettuceMeet UX)
+    // Clicking an already-matching cell toggles it to Off
     const paintValue: GridCellState =
       brush === 'Unavailable'
         ? 'Unavailable'
@@ -419,146 +427,114 @@ export function WorkingWindowsEditor({
             <div
               role="group"
               aria-label="Availability paint brush"
-              className="inline-flex rounded-lg border border-slate-700 bg-slate-950/80 p-0.5 text-xs"
+              className="segmented"
             >
               <button
                 type="button"
                 aria-pressed={brush === 'Available'}
                 onClick={() => setBrush('Available')}
-                className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 font-medium transition ${
+                className={`segmented-btn ${
                   brush === 'Available'
-                    ? 'bg-emerald-500/20 text-emerald-200 ring-1 ring-emerald-400/50'
-                    : 'text-slate-400 hover:text-slate-100'
+                    ? '!bg-available-slot-bg !font-bold !text-available-ink shadow-[inset_3px_0_0_0_var(--color-available-bar)]'
+                    : ''
                 }`}
               >
-                <span className="h-2 w-2 rounded-full bg-emerald-400" aria-hidden="true" />
-                Yes
+                Available
               </button>
               <button
                 type="button"
                 aria-pressed={brush === 'Maybe'}
                 onClick={() => setBrush('Maybe')}
-                className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 font-medium transition ${
+                className={`segmented-btn ${
                   brush === 'Maybe'
-                    ? 'bg-amber-500/20 text-amber-200 ring-1 ring-amber-400/50'
-                    : 'text-slate-400 hover:text-slate-100'
+                    ? '!bg-maybe-slot-bg !font-bold !text-maybe-ink shadow-[inset_3px_0_0_0_var(--color-maybe-bar)]'
+                    : ''
                 }`}
               >
-                <span
-                  className="h-2 w-2 rounded-full border border-amber-400 bg-amber-400/40"
-                  aria-hidden="true"
-                />
-                Maybe
+                If needed
               </button>
               <button
                 type="button"
                 aria-pressed={brush === 'Unavailable'}
                 onClick={() => setBrush('Unavailable')}
-                className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 font-medium transition ${
+                className={`segmented-btn ${
                   brush === 'Unavailable'
-                    ? 'bg-slate-700 text-white ring-1 ring-slate-500'
-                    : 'text-slate-400 hover:text-slate-100'
+                    ? '!bg-elevated !font-bold !text-ink-primary shadow-[inset_3px_0_0_0_var(--color-ink-muted)]'
+                    : ''
                 }`}
               >
-                <Eraser className="h-3 w-3" aria-hidden="true" />
-                No
+                Off
               </button>
             </div>
 
             {/* Precision Toggle */}
-            <div
-              role="group"
-              aria-label="Grid slot granularity"
-              className="inline-flex rounded-lg border border-slate-700 bg-slate-950/80 p-0.5 text-xs"
-            >
-              <button
-                type="button"
-                aria-pressed={stepMinutes === 30}
-                onClick={() => handleChangeStep(30)}
-                className={`rounded-md px-2 py-1 font-medium transition ${
-                  stepMinutes === 30
-                    ? 'bg-indigo-600 text-white'
-                    : 'text-slate-400 hover:text-slate-100'
-                }`}
-              >
-                30m
-              </button>
-              <button
-                type="button"
-                aria-pressed={stepMinutes === 15}
-                onClick={() => handleChangeStep(15)}
-                className={`rounded-md px-2 py-1 font-medium transition ${
-                  stepMinutes === 15
-                    ? 'bg-indigo-600 text-white'
-                    : 'text-slate-400 hover:text-slate-100'
-                }`}
-              >
-                15m
-              </button>
-            </div>
+            <SegmentedControl
+              options={STEP_OPTIONS}
+              value={String(stepMinutes) as '30' | '15'}
+              onChange={(val) => handleChangeStep(Number(val) as GridStepMinutes)}
+              ariaLabel="Grid slot granularity"
+              mode="toggle"
+              className="font-mono num"
+            />
           </div>
 
           {/* Live Selection Readout / Weekly Hours Summary */}
-          <div className="flex items-center gap-2 text-xs">
+          <div className="flex items-center gap-1.5">
             {activeDrag ? (
-              <span
-                role="status"
-                className="rounded-md border border-indigo-500/40 bg-indigo-500/15 px-2 py-0.5 font-medium text-indigo-200 tabular-nums"
-              >
-                {formatDragSelectionReadout(activeDrag, stepMinutes, activeDrag.paintValue)}
+              <span role="status">
+                <StatusChip tone="syncing" className="font-mono">
+                  {formatDragSelectionReadout(activeDrag, stepMinutes, activeDrag.paintValue)}
+                </StatusChip>
               </span>
             ) : (
-              <span className="inline-flex items-center gap-2 text-slate-400 tabular-nums">
-                <span className="inline-flex items-center gap-1 text-emerald-300">
-                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" aria-hidden="true" />
-                  {formatHoursCompact(summary.availableHours)} Yes
-                </span>
-                <span className="text-slate-600">·</span>
-                <span className="inline-flex items-center gap-1 text-amber-300">
-                  <span className="h-1.5 w-1.5 rounded-full bg-amber-400" aria-hidden="true" />
-                  {formatHoursCompact(summary.maybeHours)} Maybe
-                </span>
-              </span>
+              <>
+                <StatusChip tone="available" className="font-mono">
+                  {formatHoursCompact(summary.availableHours)} Available
+                </StatusChip>
+                <StatusChip tone="maybe" className="font-mono">
+                  {formatHoursCompact(summary.maybeHours)} If needed
+                </StatusChip>
+              </>
             )}
           </div>
         </div>
 
         {showPresets && (
-          <div className="flex flex-wrap items-center gap-1.5 text-xs">
-            <span className="text-slate-400">Presets:</span>
+          <div className="flex flex-wrap items-center gap-1.5 text-[12px]">
+            <span className="mr-0.5 text-ink-muted">Presets:</span>
             <button
               type="button"
               onClick={() => onChange(createPresetWindows('workdays'))}
-              className="rounded-md border border-slate-700 bg-slate-800/80 px-2.5 py-1 text-slate-300 hover:bg-slate-700 hover:text-white"
+              className="btn btn-sm"
             >
               Workdays
             </button>
             <button
               type="button"
               onClick={() => onChange(createPresetWindows('afternoons'))}
-              className="rounded-md border border-slate-700 bg-slate-800/80 px-2.5 py-1 text-slate-300 hover:bg-slate-700 hover:text-white"
+              className="btn btn-sm"
             >
               Afternoons
             </button>
             <button
               type="button"
               onClick={() => onChange(createPresetWindows('evenings'))}
-              className="rounded-md border border-slate-700 bg-slate-800/80 px-2.5 py-1 text-slate-300 hover:bg-slate-700 hover:text-white"
+              className="btn btn-sm"
             >
               Evenings
             </button>
             <button
               type="button"
               onClick={() => onChange(createPresetWindows('late-night'))}
-              className="rounded-md border border-slate-700 bg-slate-800/80 px-2.5 py-1 text-slate-300 hover:bg-slate-700 hover:text-white"
+              className="btn btn-sm"
             >
-              Fri–Sun Late
+              Fri–Sun late
             </button>
             {copyFromWindows && copyFromWindows.length > 0 && (
               <button
                 type="button"
                 onClick={() => onChange(copyFromWindows.map((w) => ({ ...w })))}
-                className="rounded-md border border-indigo-500/30 bg-indigo-950/40 px-2.5 py-1 text-indigo-300 hover:bg-indigo-900/50"
+                className="btn btn-sm border-accent text-accent-text"
               >
                 Copy global
               </button>
@@ -566,7 +542,7 @@ export function WorkingWindowsEditor({
             <button
               type="button"
               onClick={() => onChange([])}
-              className="ml-auto rounded-md border border-slate-800 bg-slate-900/80 px-2.5 py-1 text-slate-400 hover:border-rose-500/30 hover:bg-rose-950/30 hover:text-rose-300"
+              className="btn btn-danger btn-sm ml-auto"
             >
               Clear all
             </button>
@@ -575,48 +551,46 @@ export function WorkingWindowsEditor({
       </div>
 
       {unalignedTimes && (
-        <div className="flex items-center gap-2 rounded-lg border border-amber-500/30 bg-amber-950/20 px-3 py-1.5 text-[11px] text-amber-200">
-          <Info className="h-3.5 w-3.5 shrink-0 text-amber-400" aria-hidden="true" />
-          <span>
-            Some saved ranges aren&rsquo;t aligned to {stepMinutes}-minute slots. Switch to 15m
-            or use <strong>Exact time ranges</strong> below for exact minute edits.
-          </span>
-        </div>
+        <AlertNotice tone="warning">
+          Some saved ranges aren&rsquo;t aligned to {stepMinutes}-minute slots. Switch to{' '}
+          <span className="font-mono num">15m</span> or use <strong>Exact time ranges</strong> below
+          for exact minute edits.
+        </AlertNotice>
       )}
 
-      {/* Weekly Calendar Grid (matches WeekTimeGrid visual style) */}
-      <div className="overflow-hidden rounded-xl border border-slate-800 bg-slate-900/60">
+      {/* Weekly 24-Hour Paintable Grid (matches WeekTimeGrid architectural style) */}
+      <div className="overflow-hidden rounded-[var(--radius-control)] border border-border-strong bg-canvas">
         <div className="overflow-x-auto">
-          <div className="min-w-[600px]">
+          <div className="min-w-[560px]">
             {/* Sticky Day Headers */}
-            <div className="grid grid-cols-[56px_repeat(7,minmax(0,1fr))] border-b border-slate-800 bg-slate-900/95">
-              <div className="border-r border-slate-800/80 px-2 py-2 text-[10px] font-medium text-slate-500">
+            <div className="grid grid-cols-[50px_repeat(7,minmax(0,1fr))] border-b border-border-strong bg-surface">
+              <div className="flex items-center justify-center border-r border-hairline px-1 py-2 micro-heading">
                 Week
               </div>
               {SHORT_DAY_LABELS.map((shortLabel, dayIdx) => {
                 const col = displayGrid[dayIdx] ?? [];
-                const hasYes = col.some((c) => c === 'Available');
+                const hasAvailable = col.some((c) => c === 'Available');
                 const hasMaybe = col.some((c) => c === 'Maybe');
+                const headerAccent = hasAvailable
+                  ? 'border-t-2 border-t-available-bar pt-1.5'
+                  : hasMaybe
+                    ? 'border-t-2 border-t-maybe-bar pt-1.5'
+                    : 'pt-2';
                 return (
                   <div
                     key={shortLabel}
-                    className="flex items-center justify-center gap-1.5 border-r border-slate-800/70 px-2 py-2 text-xs font-medium text-slate-200 last:border-r-0"
+                    title={
+                      hasAvailable
+                        ? `${DAYS_OF_WEEK[dayIdx]}: has Available hours`
+                        : hasMaybe
+                          ? `${DAYS_OF_WEEK[dayIdx]}: If needed hours only`
+                          : `${DAYS_OF_WEEK[dayIdx]}: Off`
+                    }
+                    className={`flex items-center justify-center border-r border-hairline px-2 pb-2 text-[11px] font-bold last:border-r-0 ${headerAccent} ${
+                      hasAvailable || hasMaybe ? 'text-ink-primary' : 'text-ink-muted'
+                    }`}
                   >
-                    <span>{shortLabel}</span>
-                    {hasYes && (
-                      <span
-                        className="h-1.5 w-1.5 rounded-full bg-emerald-400"
-                        title="Has Yes hours"
-                        aria-hidden="true"
-                      />
-                    )}
-                    {!hasYes && hasMaybe && (
-                      <span
-                        className="h-1.5 w-1.5 rounded-full bg-amber-400"
-                        title="Has Maybe hours only"
-                        aria-hidden="true"
-                      />
-                    )}
+                    {shortLabel}
                   </div>
                 );
               })}
@@ -626,24 +600,24 @@ export function WorkingWindowsEditor({
             <div
               ref={scrollRef}
               onPointerMove={handleGridPointerMove}
-              className={`${compactHeight ? 'max-h-[44vh]' : 'max-h-[54vh]'} overflow-y-auto select-none`}
+              className={`${compactHeight ? 'max-h-[42vh]' : 'max-h-[52vh]'} overflow-y-auto select-none`}
             >
               <div
                 role="grid"
                 aria-label="Weekly working hours grid"
                 data-testid="working-hours-grid"
-                className="relative grid grid-cols-[56px_repeat(7,minmax(0,1fr))]"
+                className="relative grid grid-cols-[50px_repeat(7,minmax(0,1fr))]"
                 style={{ height: `${dayHeightPx}px` }}
               >
-                {/* Time Axis */}
-                <div className="relative border-r border-slate-800/80 bg-slate-950/50">
+                {/* Left 50px Time Gutter */}
+                <div className="relative border-r border-hairline bg-surface">
                   {HOURS.map((hour) => (
                     <div
                       key={hour}
-                      className="absolute right-2 -translate-y-1/2 text-[10px] font-medium text-slate-500 tabular-nums"
-                      style={{ top: `${hour * hourHeightPx}px` }}
+                      className="box-border border-b border-hairline pr-1.5 pt-0.5 text-right font-mono text-[10px] leading-[14px] font-medium text-ink-muted num"
+                      style={{ height: `${hourHeightPx}px` }}
                     >
-                      {hour > 0 ? `${String(hour).padStart(2, '0')}:00` : ''}
+                      {`${String(hour).padStart(2, '0')}:00`}
                     </div>
                   ))}
                 </div>
@@ -656,7 +630,7 @@ export function WorkingWindowsEditor({
                   return (
                     <div
                       key={dayName}
-                      className="relative border-r border-slate-800/70 bg-slate-950/75 last:border-r-0"
+                      className="relative border-r border-hairline bg-canvas last:border-r-0"
                       style={{ height: `${dayHeightPx}px` }}
                     >
                       {/* Interactive time slots */}
@@ -678,31 +652,32 @@ export function WorkingWindowsEditor({
                         const sameAsPrev = cellState !== 'Unavailable' && prevState === cellState;
                         const sameAsNext = cellState !== 'Unavailable' && nextState === cellState;
 
-                        let cellClasses =
-                          'bg-transparent hover:bg-slate-800/45';
+                        let cellClasses = 'off-hours-hatch hover:bg-elevated hover:bg-none';
                         let borderClasses = isHourStart
-                          ? 'border-t border-slate-800/60'
-                          : 'border-t border-slate-800/25 border-dashed';
+                          ? 'border-t border-hairline'
+                          : 'border-t border-dashed border-hairline/60';
 
                         if (cellState === 'Available') {
-                          cellClasses = 'bg-emerald-500/20 hover:bg-emerald-500/28 border-l-[3px] border-l-emerald-400';
+                          cellClasses =
+                            'bg-available-slot-bg border-l-[3px] border-l-available-bar hover:brightness-110';
                           borderClasses = [
                             !sameAsPrev
-                              ? 'border-t border-t-emerald-400/60'
+                              ? 'border-t border-t-available-slot-border'
                               : isHourStart
-                                ? 'border-t border-t-emerald-400/15'
+                                ? 'border-t border-t-available-slot-border/45'
                                 : 'border-t border-t-transparent',
-                            !sameAsNext ? 'border-b border-b-emerald-400/50' : '',
+                            !sameAsNext ? 'border-b border-b-available-slot-border' : '',
                           ].join(' ');
                         } else if (cellState === 'Maybe') {
-                          cellClasses = 'bg-hatch-maybe hover:brightness-110 border-l-[3px] border-l-amber-400';
+                          cellClasses =
+                            'maybe-hours-hatch border-l-[3px] border-l-dashed border-l-maybe-bar hover:brightness-110';
                           borderClasses = [
                             !sameAsPrev
-                              ? 'border-t border-dashed border-t-amber-400/65'
+                              ? 'border-t border-dashed border-t-maybe-slot-border'
                               : isHourStart
-                                ? 'border-t border-t-amber-400/15'
+                                ? 'border-t border-t-maybe-slot-border/45'
                                 : 'border-t border-t-transparent',
-                            !sameAsNext ? 'border-b border-dashed border-b-amber-400/55' : '',
+                            !sameAsNext ? 'border-b border-dashed border-b-maybe-slot-border' : '',
                           ].join(' ');
                         }
 
@@ -719,10 +694,10 @@ export function WorkingWindowsEditor({
                             data-cell-state={cellState}
                             aria-label={`${dayName} ${formatMinutesToHhMm(startMin)}–${formatMinutesToHhMm(endMin)}, ${
                               cellState === 'Available'
-                                ? 'Yes'
+                                ? 'Available'
                                 : cellState === 'Maybe'
-                                  ? 'Maybe'
-                                  : 'No'
+                                  ? 'If needed'
+                                  : 'Off'
                             }`}
                             onPointerDown={(e) => handleCellPointerDown(dayIdx, slotIdx, e)}
                             onPointerEnter={() => handleCellPointerEnter(dayIdx, slotIdx)}
@@ -732,8 +707,8 @@ export function WorkingWindowsEditor({
                               top: `${slotIdx * slotHeightPx}px`,
                               height: `${slotHeightPx}px`,
                             }}
-                            className={`absolute right-0 left-0 block w-full cursor-crosshair focus:z-20 focus:ring-1 focus:ring-indigo-400 focus:outline-none ${cellClasses} ${borderClasses} ${
-                              inDragRect ? 'ring-1 ring-white/45 ring-inset' : ''
+                            className={`absolute right-0 left-0 block w-full cursor-crosshair focus-visible:z-20 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent ${cellClasses} ${borderClasses} ${
+                              inDragRect ? 'z-10 outline-1 -outline-offset-1 outline-accent' : ''
                             }`}
                           />
                         );
@@ -754,22 +729,16 @@ export function WorkingWindowsEditor({
                             className="pointer-events-none absolute right-1 left-1.5 z-10 overflow-hidden"
                           >
                             <div
-                              className={`truncate text-[10px] leading-tight font-semibold tabular-nums ${
+                              className={`truncate font-mono text-[10px] leading-tight font-bold num ${
                                 block.state === 'Available'
-                                  ? 'text-emerald-200'
-                                  : 'text-amber-200'
+                                  ? 'text-available-ink'
+                                  : 'text-maybe-ink'
                               }`}
                             >
                               {block.label}
                             </div>
                             {blockHeightPx >= 36 && (
-                              <div
-                                className={`truncate text-[9px] leading-tight opacity-80 ${
-                                  block.state === 'Available'
-                                    ? 'text-emerald-300'
-                                    : 'text-amber-300'
-                                }`}
-                              >
+                              <div className="truncate text-[10px] leading-tight text-ink-secondary">
                                 {block.state === 'Available' ? 'Available' : 'If needed'}
                               </div>
                             )}
@@ -786,26 +755,23 @@ export function WorkingWindowsEditor({
       </div>
 
       {/* Footer Hint + Collapsible Exact Time Ranges Toggle */}
-      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] leading-[16px] text-ink-muted">
         <span>
           Click and drag across days &amp; hours to paint.{' '}
-          <span className="text-amber-300/90">Maybe</span> submits as &ldquo;If needed&rdquo; on
-          Timeful &amp; Datumprikker, and as Unavailable on LettuceMeet.
+          <span className="font-medium text-maybe-ink">If needed</span> submits as &ldquo;If
+          needed&rdquo; on Timeful &amp; Datumprikker, and as Unavailable on LettuceMeet.
         </span>
 
         <button
           type="button"
           aria-expanded={showExactList}
           onClick={() => setShowExactList((v) => !v)}
-          className="inline-flex shrink-0 items-center gap-1 rounded-md border border-slate-700/80 bg-slate-900 px-2 py-1 text-[11px] font-medium text-slate-300 hover:bg-slate-800 hover:text-white"
+          className="btn btn-sm shrink-0"
         >
-          <List className="h-3 w-3" aria-hidden="true" />
-          Exact time ranges ({enabledRangeCount})
-          {showExactList ? (
-            <ChevronUp className="h-3 w-3" aria-hidden="true" />
-          ) : (
-            <ChevronDown className="h-3 w-3" aria-hidden="true" />
-          )}
+          <span aria-hidden="true" className="text-[12px] leading-none text-ink-muted">
+            {showExactList ? '▾' : '▸'}
+          </span>
+          Exact time ranges (<span className="font-mono num">{enabledRangeCount}</span>)
         </button>
       </div>
 
@@ -813,7 +779,7 @@ export function WorkingWindowsEditor({
       {showExactList && (
         <div
           data-testid="exact-time-ranges-list"
-          className="divide-y divide-slate-800 rounded-lg border border-slate-800 bg-slate-950/50"
+          className="divide-y divide-hairline overflow-hidden rounded-[var(--radius-control)] border border-hairline bg-canvas"
         >
           {DAYS_OF_WEEK.map((day) => {
             const dayEntries = getDayEntries(day);
@@ -822,21 +788,24 @@ export function WorkingWindowsEditor({
             return (
               <div
                 key={day}
-                className="flex flex-col gap-2.5 px-4 py-2.5 sm:flex-row sm:items-start sm:justify-between"
+                className="flex min-h-[40px] flex-col gap-2 px-3 py-2 sm:flex-row sm:items-start sm:justify-between"
               >
-                <label className="mt-1 flex w-32 shrink-0 cursor-pointer items-center gap-2.5 text-sm font-medium text-slate-200">
+                <label
+                  className="mt-1 flex w-20 shrink-0 cursor-pointer items-center gap-2 text-[13px] font-medium text-ink-primary"
+                  title={day}
+                >
                   <input
                     type="checkbox"
                     checked={isDayEnabled}
                     onChange={(e) => toggleDay(day, e.target.checked)}
-                    className="h-4 w-4 rounded border-slate-600 bg-slate-800 text-indigo-500"
+                    className="h-3.5 w-3.5"
                   />
-                  {day}
+                  <span>{SHORT_DAY_LABEL[day]}</span>
                 </label>
 
-                <div className="flex flex-1 flex-col gap-2 sm:items-end">
+                <div className="flex flex-1 flex-col gap-1.5 sm:items-end">
                   {dayEntries.length === 0 ? (
-                    <span className="mt-1 text-xs text-slate-500">Unavailable</span>
+                    <span className="mt-1 font-mono text-[11px] text-ink-muted">Off</span>
                   ) : (
                     dayEntries.map(({ entry, index }, slotIdx) => {
                       const displayEnd = entry.endTime === '24:00' ? '00:00' : entry.endTime;
@@ -860,14 +829,14 @@ export function WorkingWindowsEditor({
                                 availability: e.target.value as WorkingWindowAvailability,
                               })
                             }
-                            className={`rounded-lg border px-2 py-1.5 text-xs font-medium disabled:opacity-40 ${
+                            className={`input-well !w-auto border-l-[3px] text-[12px] font-medium ${
                               availability === 'Maybe'
-                                ? 'border-amber-500/40 bg-amber-950/40 text-amber-200'
-                                : 'border-emerald-500/40 bg-emerald-950/40 text-emerald-200'
+                                ? 'border-l-maybe-bar text-maybe-ink'
+                                : 'border-l-available-bar text-available-ink'
                             }`}
                           >
-                            <option value="Available">Yes</option>
-                            <option value="Maybe">Maybe</option>
+                            <option value="Available">Available</option>
+                            <option value="Maybe">If needed</option>
                           </select>
 
                           <input
@@ -876,10 +845,10 @@ export function WorkingWindowsEditor({
                             value={entry.startTime}
                             disabled={!isDayEnabled}
                             onChange={(e) => updateRange(index, { startTime: e.target.value })}
-                            className="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-sm text-white disabled:opacity-40"
+                            className="input-well !w-auto font-mono text-[12px] num"
                           />
-                          <span className="text-xs text-slate-500" aria-hidden="true">
-                            to
+                          <span className="text-[11px] text-ink-muted" aria-hidden="true">
+                            –
                           </span>
                           <input
                             type="time"
@@ -887,21 +856,20 @@ export function WorkingWindowsEditor({
                             value={displayEnd}
                             disabled={!isDayEnabled}
                             onChange={(e) => updateRange(index, { endTime: e.target.value })}
-                            className="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-sm text-white disabled:opacity-40"
+                            className="input-well !w-auto font-mono text-[12px] num"
                           />
 
                           {overnight && !invalidRow && (
-                            <span
-                              className="inline-flex items-center gap-1 rounded-full bg-indigo-500/15 px-2 py-0.5 text-[11px] font-medium text-indigo-300 ring-1 ring-indigo-500/30"
+                            <StatusChip
+                              tone="syncing"
                               title="Window crosses midnight into the next day"
                             >
-                              <Moon className="h-3 w-3" aria-hidden="true" />
-                              +1 day
-                            </span>
+                              +1d
+                            </StatusChip>
                           )}
 
                           {invalidRow && (
-                            <span role="alert" className="text-xs text-rose-400">
+                            <span role="alert" className="text-[11px] text-conflict-ink">
                               {!entry.startTime || !entry.endTime
                                 ? 'Time required'
                                 : 'Start & end cannot match'}
@@ -911,11 +879,11 @@ export function WorkingWindowsEditor({
                           <button
                             type="button"
                             onClick={() => removeRange(index)}
-                            className="rounded-lg p-1 text-slate-500 hover:bg-rose-950/40 hover:text-rose-300"
+                            className="glyph-btn"
                             aria-label={`Remove time range ${slotIdx + 1} for ${day}`}
                             title="Remove time range"
                           >
-                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                            ×
                           </button>
                         </div>
                       );
@@ -926,10 +894,9 @@ export function WorkingWindowsEditor({
                     <button
                       type="button"
                       onClick={() => addRange(day)}
-                      className="inline-flex items-center gap-1 text-xs font-medium text-indigo-400 hover:text-indigo-300"
+                      className="text-[11px] font-medium text-accent-text hover:underline"
                     >
-                      <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                      Add time range
+                      + Add time range
                     </button>
                   )}
                 </div>
