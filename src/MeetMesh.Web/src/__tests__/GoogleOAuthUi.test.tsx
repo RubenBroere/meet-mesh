@@ -20,7 +20,7 @@ describe('Google OAuth production UI & public privacy links', () => {
     render(<LandingPage onSignIn={onSignIn} />);
 
     expect(
-      screen.getByRole('heading', { name: /keep your scheduling polls automatically in sync/i }),
+      screen.getByRole('heading', { level: 1, name: /^meetmesh$/i }),
     ).toBeInTheDocument();
     expect(screen.getByText(/https:\/\/www\.googleapis\.com\/auth\/calendar\.readonly/i)).toBeInTheDocument();
     expect(screen.getByText(/Google API Services User Data Policy/i)).toBeInTheDocument();
@@ -38,6 +38,18 @@ describe('Google OAuth production UI & public privacy links', () => {
     expect(signInLinks[0]).toBeDefined();
     fireEvent.click(signInLinks[0]!);
     expect(onSignIn).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows Open Workspace CTA linking to /app on LandingPage when authenticated', () => {
+    const onOpenWorkspace = vi.fn();
+    render(<LandingPage isAuthenticated onSignIn={vi.fn()} onOpenWorkspace={onOpenWorkspace} />);
+
+    const workspaceLinks = screen.getAllByRole('link', { name: /open workspace/i });
+    expect(workspaceLinks.length).toBeGreaterThan(0);
+    expect(workspaceLinks.every((el) => el.getAttribute('href') === '/app')).toBe(true);
+
+    fireEvent.click(workspaceLinks[0]!);
+    expect(onOpenWorkspace).toHaveBeenCalledTimes(1);
   });
 
   it('renders public app description and /privacy + /terms links on LoginView', () => {
@@ -59,7 +71,7 @@ describe('Google OAuth production UI & public privacy links', () => {
     expect(termsLink).toHaveAttribute('href', '/terms');
   });
 
-  it('redirects authenticated users visiting /login back to the `/` workspace', async () => {
+  it('redirects authenticated users visiting /login to the `/app` workspace', async () => {
     window.history.replaceState(null, '', '/login');
 
     vi.spyOn(globalThis, 'fetch').mockImplementation((input) => {
@@ -145,8 +157,91 @@ describe('Google OAuth production UI & public privacy links', () => {
       </QueryClientProvider>,
     );
 
-    await waitFor(() => expect(window.location.pathname).toBe('/'));
+    await waitFor(() => expect(window.location.pathname).toBe('/app'));
     expect(screen.getByRole('tab', { name: 'Calendar' })).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('never flickers LandingPage while /app is checking auth on reload', async () => {
+    window.history.replaceState(null, '', '/app');
+
+    let resolveMe!: (resp: Response) => void;
+    vi.spyOn(globalThis, 'fetch').mockImplementation((input) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      if (url.includes('/api/auth/me')) {
+        return new Promise<Response>((resolve) => {
+          resolveMe = resolve;
+        });
+      }
+      return Promise.resolve(
+        new Response(JSON.stringify([]), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      );
+    });
+
+    const client = createQueryClient();
+    render(
+      <QueryClientProvider client={client}>
+        <App />
+      </QueryClientProvider>,
+    );
+
+    expect(screen.getByRole('status')).toHaveTextContent(/loading meetmesh/i);
+    expect(
+      screen.queryByRole('heading', { level: 1, name: /^meetmesh$/i }),
+    ).not.toBeInTheDocument();
+
+    resolveMe(
+      new Response(JSON.stringify({ authenticated: false }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    );
+
+    await waitFor(() => expect(window.location.pathname).toBe('/login'));
+    expect(screen.getByLabelText('Email')).toBeInTheDocument();
+  });
+
+  it('keeps `/` on LandingPage with an Open Workspace link when authenticated', async () => {
+    window.history.replaceState(null, '', '/');
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation((input) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      if (url.includes('/api/auth/me')) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              authenticated: true,
+              user: {
+                id: 'user-1',
+                email: 'ruben@example.com',
+                displayName: 'Ruben',
+                isAdmin: false,
+              },
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          ),
+        );
+      }
+      return Promise.resolve(
+        new Response(JSON.stringify([]), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      );
+    });
+
+    const client = createQueryClient();
+    render(
+      <QueryClientProvider client={client}>
+        <App />
+      </QueryClientProvider>,
+    );
+
+    const workspaceLinks = await screen.findAllByRole('link', { name: /open workspace/i });
+    expect(workspaceLinks.some((el) => el.getAttribute('href') === '/app')).toBe(true);
+    expect(window.location.pathname).toBe('/');
   });
 
   it('disables Connect Google and shows guidance when Google OAuth is not configured on the server', () => {

@@ -87,7 +87,7 @@ Google__ClientSecret=<your-production-google-client-secret>
      1. **Verify your domain** in [Google Search Console](https://search.google.com/search-console) (DNS TXT record) using the same Google account that owns the GCP project.
      2. **Configure Branding** in Google Auth Platform (keeping the exact same canonical origin as `MeetMesh__PublicBaseUrl`, e.g., `https://meet-mesh.com`):
         - App name: `MeetMesh`
-        - App home page: `https://<your-domain>/` (serves a public, crawlable landing page explaining MeetMesh and its read-only Google Calendar usage with no login wall; sign-in lives at `/login`)
+        - App home page: `https://<your-domain>/` (serves a public, crawlable landing page explaining MeetMesh and its read-only Google Calendar usage with no login wall; sign-in lives at `/login` and the authenticated workspace lives at `/app`)
         - Privacy Policy link: `https://<your-domain>/privacy` (served directly as anonymous HTML by MeetMesh with full data collection/retention/GDPR disclosures, the Google API Services User Data Policy / Limited Use statement, and `<!--email_off-->` around `MeetMesh__SupportEmail` so Cloudflare does not obfuscate it)
         - Terms of Service link (optional): `https://<your-domain>/terms` (served directly as anonymous HTML by MeetMesh)
         - Authorized domain: `<your-root-domain>` (never add `localhost`)

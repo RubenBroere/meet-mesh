@@ -114,10 +114,12 @@ function mockWorkspaceFetch(data: MockWorkspaceData = {}) {
 
 describe('App navigation and de-jargoned UI', () => {
   afterEach(() => {
+    window.history.replaceState(null, '', '/');
     vi.restoreAllMocks();
   });
 
   it('defaults to the Calendar tab, shows Users tab for admins only, and omits Phase 3 / Hangfire jargon', async () => {
+    window.history.replaceState(null, '', '/app');
     mockWorkspaceFetch({ isAdmin: true });
     const client = createQueryClient();
 
@@ -144,6 +146,7 @@ describe('App navigation and de-jargoned UI', () => {
   });
 
   it('hides the Users tab and Sync Queue link for non-admin members', async () => {
+    window.history.replaceState(null, '', '/app');
     mockWorkspaceFetch({ isAdmin: false });
     const client = createQueryClient();
 
@@ -231,6 +234,7 @@ describe('App navigation and de-jargoned UI', () => {
       latestAttempt: null,
     };
 
+    window.history.replaceState(null, '', '/app');
     const fetchMock = mockWorkspaceFetch({
       pollGroups: [sampleGroup],
       polls: [futurePoll],

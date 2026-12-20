@@ -53,7 +53,7 @@ describe('Built-in authentication & admin users UI', () => {
 
     // Public landing page must NOT put a login form on `/`
     expect(
-      screen.getByRole('heading', { name: /keep your scheduling polls automatically in sync/i }),
+      screen.getByRole('heading', { level: 1, name: /^meetmesh$/i }),
     ).toBeInTheDocument();
     expect(screen.queryByLabelText('Password')).not.toBeInTheDocument();
 
