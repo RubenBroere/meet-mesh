@@ -4,55 +4,17 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../App';
 import { createQueryClient } from '../api/queryClient';
 import { FailureAlertsBanner } from '../components/FailureAlertsBanner';
-import { LandingPage } from '../components/LandingPage';
 import { LoginView } from '../components/LoginView';
 import { GoogleCalendarsSection } from '../components/calendar/GoogleCalendarsSection';
 import type { CalendarConnectionSummary, SyncedPollDto } from '../types';
 
 describe('Google OAuth production UI & public privacy links', () => {
   afterEach(() => {
-    window.history.replaceState(null, '', '/');
+    window.history.replaceState(null, '', '/login');
     vi.restoreAllMocks();
   });
 
-  it('renders public LandingPage with Google Calendar read-only info, /privacy, /terms, /login, and no login form', () => {
-    const onSignIn = vi.fn();
-    render(<LandingPage onSignIn={onSignIn} />);
-
-    expect(
-      screen.getByRole('heading', { level: 1, name: /^meetmesh$/i }),
-    ).toBeInTheDocument();
-    expect(screen.getByText(/https:\/\/www\.googleapis\.com\/auth\/calendar\.readonly/i)).toBeInTheDocument();
-    expect(screen.getByText(/Google API Services User Data Policy/i)).toBeInTheDocument();
-    expect(screen.queryByLabelText('Password')).not.toBeInTheDocument();
-
-    const privacyLinks = screen.getAllByRole('link', { name: /privacy policy/i });
-    expect(privacyLinks.some((el) => el.getAttribute('href') === '/privacy')).toBe(true);
-
-    const termsLinks = screen.getAllByRole('link', { name: /terms of service/i });
-    expect(termsLinks.some((el) => el.getAttribute('href') === '/terms')).toBe(true);
-
-    const signInLinks = screen.getAllByRole('link', { name: /sign in/i });
-    expect(signInLinks.some((el) => el.getAttribute('href') === '/login')).toBe(true);
-
-    expect(signInLinks[0]).toBeDefined();
-    fireEvent.click(signInLinks[0]!);
-    expect(onSignIn).toHaveBeenCalledTimes(1);
-  });
-
-  it('shows Open Workspace CTA linking to /app on LandingPage when authenticated', () => {
-    const onOpenWorkspace = vi.fn();
-    render(<LandingPage isAuthenticated onSignIn={vi.fn()} onOpenWorkspace={onOpenWorkspace} />);
-
-    const workspaceLinks = screen.getAllByRole('link', { name: /open workspace/i });
-    expect(workspaceLinks.length).toBeGreaterThan(0);
-    expect(workspaceLinks.every((el) => el.getAttribute('href') === '/app')).toBe(true);
-
-    fireEvent.click(workspaceLinks[0]!);
-    expect(onOpenWorkspace).toHaveBeenCalledTimes(1);
-  });
-
-  it('renders public app description and /privacy + /terms links on LoginView', () => {
+  it('renders public app description, plain home link, and /privacy + /terms links on LoginView', () => {
     const client = createQueryClient();
     render(
       <QueryClientProvider client={client}>
@@ -65,6 +27,10 @@ describe('Google OAuth production UI & public privacy links', () => {
     );
 
     expect(screen.getByText(/Google Calendar/i)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /back to meetmesh home/i })).toHaveAttribute(
+      'href',
+      '/',
+    );
     const privacyLink = screen.getByRole('link', { name: /privacy policy/i });
     expect(privacyLink).toHaveAttribute('href', '/privacy');
     const termsLink = screen.getByRole('link', { name: /terms of service/i });
@@ -161,7 +127,7 @@ describe('Google OAuth production UI & public privacy links', () => {
     expect(screen.getByRole('tab', { name: 'Calendar' })).toHaveAttribute('aria-selected', 'true');
   });
 
-  it('never flickers LandingPage while /app is checking auth on reload', async () => {
+  it('shows loading state while /app is checking auth on reload, then redirects unauthenticated users to /login', async () => {
     window.history.replaceState(null, '', '/app');
 
     let resolveMe!: (resp: Response) => void;
@@ -188,9 +154,7 @@ describe('Google OAuth production UI & public privacy links', () => {
     );
 
     expect(screen.getByRole('status')).toHaveTextContent(/loading meetmesh/i);
-    expect(
-      screen.queryByRole('heading', { level: 1, name: /^meetmesh$/i }),
-    ).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Email')).not.toBeInTheDocument();
 
     resolveMe(
       new Response(JSON.stringify({ authenticated: false }), {
@@ -201,47 +165,6 @@ describe('Google OAuth production UI & public privacy links', () => {
 
     await waitFor(() => expect(window.location.pathname).toBe('/login'));
     expect(screen.getByLabelText('Email')).toBeInTheDocument();
-  });
-
-  it('keeps `/` on LandingPage with an Open Workspace link when authenticated', async () => {
-    window.history.replaceState(null, '', '/');
-
-    vi.spyOn(globalThis, 'fetch').mockImplementation((input) => {
-      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-      if (url.includes('/api/auth/me')) {
-        return Promise.resolve(
-          new Response(
-            JSON.stringify({
-              authenticated: true,
-              user: {
-                id: 'user-1',
-                email: 'ruben@example.com',
-                displayName: 'Ruben',
-                isAdmin: false,
-              },
-            }),
-            { status: 200, headers: { 'Content-Type': 'application/json' } },
-          ),
-        );
-      }
-      return Promise.resolve(
-        new Response(JSON.stringify([]), {
-          status: 200,
-          headers: { 'Content-Type': 'application/json' },
-        }),
-      );
-    });
-
-    const client = createQueryClient();
-    render(
-      <QueryClientProvider client={client}>
-        <App />
-      </QueryClientProvider>,
-    );
-
-    const workspaceLinks = await screen.findAllByRole('link', { name: /open workspace/i });
-    expect(workspaceLinks.some((el) => el.getAttribute('href') === '/app')).toBe(true);
-    expect(window.location.pathname).toBe('/');
   });
 
   it('disables Connect Google and shows guidance when Google OAuth is not configured on the server', () => {

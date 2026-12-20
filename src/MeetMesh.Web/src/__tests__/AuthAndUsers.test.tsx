@@ -9,7 +9,7 @@ import { parseHashToken } from '../components/TokenActionView';
 
 describe('Built-in authentication & admin users UI', () => {
   afterEach(() => {
-    window.history.replaceState(null, '', '/');
+    window.history.replaceState(null, '', '/login');
     vi.restoreAllMocks();
   });
 
@@ -20,7 +20,9 @@ describe('Built-in authentication & admin users UI', () => {
     expect(parseHashToken('#other=1')).toBeNull();
   });
 
-  it('renders public landing page at `/` without a login form, navigates to `/login` on Sign in, and surfaces invalid credentials error', async () => {
+  it('renders login form at `/login` and surfaces invalid credentials error', async () => {
+    window.history.replaceState(null, '', '/login');
+
     vi.spyOn(globalThis, 'fetch').mockImplementation((input) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
       if (url.includes('/api/auth/me')) {
@@ -51,18 +53,6 @@ describe('Built-in authentication & admin users UI', () => {
       </QueryClientProvider>,
     );
 
-    // Public landing page must NOT put a login form on `/`
-    expect(
-      screen.getByRole('heading', { level: 1, name: /^meetmesh$/i }),
-    ).toBeInTheDocument();
-    expect(screen.queryByLabelText('Password')).not.toBeInTheDocument();
-
-    // Navigating via Sign in goes to `/login` and renders the login form
-    const [firstSignIn] = screen.getAllByRole('link', { name: /sign in/i });
-    expect(firstSignIn).toBeDefined();
-    fireEvent.click(firstSignIn!);
-    expect(window.location.pathname).toBe('/login');
-
     const emailInput = await screen.findByLabelText('Email');
     const passwordInput = screen.getByLabelText('Password');
 
@@ -73,8 +63,8 @@ describe('Built-in authentication & admin users UI', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Invalid email or password.');
   });
 
-  it('renders invite acceptance view from #invite= hash token and validates password length', async () => {
-    window.history.replaceState(null, '', '/#invite=demo-invite-token');
+  it('renders invite acceptance view from /login#invite= hash token and validates password length', async () => {
+    window.history.replaceState(null, '', '/login#invite=demo-invite-token');
 
     vi.spyOn(globalThis, 'fetch').mockImplementation((input) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
@@ -163,7 +153,7 @@ describe('Built-in authentication & admin users UI', () => {
                 createdAt: '2026-12-19T12:00:00Z',
                 expiresAt: '2026-12-22T12:00:00Z',
               },
-              inviteUrl: 'https://meet-mesh.example.com/#invite=secret-token-value',
+              inviteUrl: 'https://meet-mesh.example.com/login#invite=secret-token-value',
             }),
             { status: 201, headers: { 'Content-Type': 'application/json' } },
           ),
@@ -204,7 +194,7 @@ describe('Built-in authentication & admin users UI', () => {
 
     await waitFor(() =>
       expect(screen.getByLabelText('Generated action link')).toHaveValue(
-        'https://meet-mesh.example.com/#invite=secret-token-value',
+        'https://meet-mesh.example.com/login#invite=secret-token-value',
       ),
     );
   });

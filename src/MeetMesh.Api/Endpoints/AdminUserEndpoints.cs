@@ -127,7 +127,7 @@ public static class AdminUserEndpoints
             await db.SaveChangesAsync(ct);
 
             var baseUrl = EndpointHelpers.ResolveBaseUrl(httpContext, options.Value);
-            var inviteUrl = $"{baseUrl}/#invite={Uri.EscapeDataString(plainToken)}";
+            var inviteUrl = $"{baseUrl}/login#invite={Uri.EscapeDataString(plainToken)}";
 
             return Results.Created(
                 $"/api/admin/users/invites/{invite.Id}",
@@ -296,7 +296,7 @@ public static class AdminUserEndpoints
             await db.SaveChangesAsync(ct);
 
             var baseUrl = EndpointHelpers.ResolveBaseUrl(httpContext, options.Value);
-            var resetUrl = $"{baseUrl}/#reset={Uri.EscapeDataString(plainToken)}";
+            var resetUrl = $"{baseUrl}/login#reset={Uri.EscapeDataString(plainToken)}";
 
             return Results.Ok(new CreatePasswordResetResponse(resetToken.ExpiresAt, resetUrl));
         })

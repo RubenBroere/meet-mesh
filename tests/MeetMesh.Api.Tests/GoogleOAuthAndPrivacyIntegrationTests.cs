@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Hangfire.Logging;
+using MeetMesh.Api.Health;
 using MeetMesh.Core.Calendar;
 using MeetMesh.Core.Data;
 using MeetMesh.Core.Entities;
@@ -18,6 +19,58 @@ namespace MeetMesh.Api.Tests;
 [Collection(ApiIntegrationCollection.Name)]
 public sealed class GoogleOAuthAndPrivacyIntegrationTests(MeetMeshWebApplicationFactory factory)
 {
+    [Fact]
+    public async Task LandingPage_IsServerRendered_WithSharedShell_AndNoSpaOrLoginForm()
+    {
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            AllowAutoRedirect = false
+        });
+
+        var response = await client.GetAsync("/");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("text/html", response.Content.Headers.ContentType?.MediaType);
+        Assert.Equal("public, max-age=300", response.Headers.CacheControl?.ToString());
+
+        var html = await response.Content.ReadAsStringAsync();
+        Assert.Contains("<h1>MeetMesh</h1>", html, StringComparison.Ordinal);
+        Assert.Contains("rel=\"icon\"", html, StringComparison.Ordinal);
+        Assert.Contains("href=\"#main-content\"", html, StringComparison.Ordinal);
+        Assert.Contains("/fonts/ibm-plex-sans-latin-400-normal.woff2", html, StringComparison.Ordinal);
+        Assert.Contains("/fonts/ibm-plex-mono-latin-400-normal.woff2", html, StringComparison.Ordinal);
+        Assert.Contains("https://www.googleapis.com/auth/calendar.readonly", html, StringComparison.Ordinal);
+        Assert.Contains("Google API Services User Data Policy", html, StringComparison.Ordinal);
+        Assert.Contains("class=\"footer-version\"", html, StringComparison.Ordinal);
+        Assert.Contains("href=\"/privacy\"", html, StringComparison.Ordinal);
+        Assert.Contains("href=\"/terms\"", html, StringComparison.Ordinal);
+        Assert.Contains("https://github.com/RubenBroere/meet-mesh", html, StringComparison.Ordinal);
+        Assert.Equal(1, html.Split("href=\"/login\"", StringSplitOptions.None).Length - 1);
+        Assert.DoesNotContain("<div id=\"root\">", html, StringComparison.Ordinal);
+        Assert.DoesNotContain("type=\"password\"", html, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task UnknownRoutes_ReturnStyled404WithoutBootingSpa_AndApiReturnsProblemDetails()
+    {
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            AllowAutoRedirect = false
+        });
+
+        var pageResp = await client.GetAsync("/does-not-exist");
+        Assert.Equal(HttpStatusCode.NotFound, pageResp.StatusCode);
+        Assert.Equal("text/html", pageResp.Content.Headers.ContentType?.MediaType);
+        var pageHtml = await pageResp.Content.ReadAsStringAsync();
+        Assert.Contains("Page not found", pageHtml, StringComparison.Ordinal);
+        Assert.Contains("rel=\"icon\"", pageHtml, StringComparison.Ordinal);
+        Assert.Contains("/fonts/ibm-plex-sans-latin-400-normal.woff2", pageHtml, StringComparison.Ordinal);
+        Assert.DoesNotContain("<div id=\"root\">", pageHtml, StringComparison.Ordinal);
+
+        var apiResp = await client.GetAsync("/api/does-not-exist");
+        Assert.Equal(HttpStatusCode.NotFound, apiResp.StatusCode);
+        Assert.Equal("application/problem+json", apiResp.Content.Headers.ContentType?.MediaType);
+    }
+
     [Fact]
     public async Task PrivacyPolicy_IsPubliclyAccessible_WithComprehensiveDisclosures_AndOptionalSupportEmail()
     {
@@ -37,9 +90,17 @@ public sealed class GoogleOAuthAndPrivacyIntegrationTests(MeetMeshWebApplication
             var response = await client.GetAsync("/privacy");
             Assert.Equal(HttpStatusCode.OK, response.StatusCode);
             Assert.Equal("text/html", response.Content.Headers.ContentType?.MediaType);
+            Assert.Equal("public, max-age=300", response.Headers.CacheControl?.ToString());
 
             var html = await response.Content.ReadAsStringAsync();
             Assert.Contains("MeetMesh Privacy Policy", html, StringComparison.Ordinal);
+            Assert.Contains("rel=\"icon\"", html, StringComparison.Ordinal);
+            Assert.Contains("href=\"#main-content\"", html, StringComparison.Ordinal);
+            Assert.Contains("/fonts/ibm-plex-sans-latin-400-normal.woff2", html, StringComparison.Ordinal);
+            Assert.Contains("/fonts/ibm-plex-mono-latin-400-normal.woff2", html, StringComparison.Ordinal);
+            Assert.Contains("class=\"toc\"", html, StringComparison.Ordinal);
+            Assert.Contains("class=\"footer-version\"", html, StringComparison.Ordinal);
+            Assert.Contains("https://github.com/RubenBroere/meet-mesh", html, StringComparison.Ordinal);
             Assert.Contains("Effective Date:", html, StringComparison.Ordinal);
             Assert.Contains("https://meet-mesh.com", html, StringComparison.Ordinal);
             Assert.Contains("https://www.googleapis.com/auth/calendar.readonly", html, StringComparison.Ordinal);
@@ -56,7 +117,7 @@ public sealed class GoogleOAuthAndPrivacyIntegrationTests(MeetMeshWebApplication
             Assert.Contains("mailto:privacy@meet-mesh.example.com", html, StringComparison.Ordinal);
             Assert.Contains("href=\"/\"", html, StringComparison.Ordinal);
             Assert.Contains("href=\"/terms\"", html, StringComparison.Ordinal);
-            Assert.Contains("href=\"/login\"", html, StringComparison.Ordinal);
+            Assert.Equal(1, html.Split("href=\"/login\"", StringSplitOptions.None).Length - 1);
         }
         finally
         {
@@ -83,13 +144,23 @@ public sealed class GoogleOAuthAndPrivacyIntegrationTests(MeetMeshWebApplication
             var response = await client.GetAsync("/terms");
             Assert.Equal(HttpStatusCode.OK, response.StatusCode);
             Assert.Equal("text/html", response.Content.Headers.ContentType?.MediaType);
+            Assert.Equal("public, max-age=300", response.Headers.CacheControl?.ToString());
 
             var html = await response.Content.ReadAsStringAsync();
             Assert.Contains("MeetMesh Terms of Service", html, StringComparison.Ordinal);
+            Assert.Contains("rel=\"icon\"", html, StringComparison.Ordinal);
+            Assert.Contains("href=\"#main-content\"", html, StringComparison.Ordinal);
+            Assert.Contains("/fonts/ibm-plex-sans-latin-400-normal.woff2", html, StringComparison.Ordinal);
+            Assert.Contains("/fonts/ibm-plex-mono-latin-400-normal.woff2", html, StringComparison.Ordinal);
+            Assert.Contains("class=\"toc\"", html, StringComparison.Ordinal);
+            Assert.Contains("href=\"#acceptance\"", html, StringComparison.Ordinal);
+            Assert.Contains("href=\"#contact\"", html, StringComparison.Ordinal);
+            Assert.Contains("class=\"footer-version\"", html, StringComparison.Ordinal);
+            Assert.Contains("https://github.com/RubenBroere/meet-mesh", html, StringComparison.Ordinal);
             Assert.Contains("https://meet-mesh.com", html, StringComparison.Ordinal);
             Assert.Contains("href=\"/privacy\"", html, StringComparison.Ordinal);
             Assert.Contains("href=\"/\"", html, StringComparison.Ordinal);
-            Assert.Contains("href=\"/login\"", html, StringComparison.Ordinal);
+            Assert.Equal(1, html.Split("href=\"/login\"", StringSplitOptions.None).Length - 1);
             Assert.Contains("<!--email_off-->", html, StringComparison.Ordinal);
             Assert.Contains("mailto:support@meet-mesh.example.com", html, StringComparison.Ordinal);
         }
@@ -97,6 +168,18 @@ public sealed class GoogleOAuthAndPrivacyIntegrationTests(MeetMeshWebApplication
         {
             LogProvider.SetCurrentLogProvider(null);
         }
+    }
+
+    [Fact]
+    public void AppBuildInfo_FormatsReleaseAndDevDisplayLabels_MatchingFrontend()
+    {
+        var release = new AppBuildInfo("1.2.3", "d7d67d4abcdef", "1.2.3+d7d67d4abcdef", "2026-12-20");
+        Assert.Equal("MeetMesh v1.2.3 · d7d67d4", release.FormatDisplayLabel());
+        Assert.Equal("MeetMesh v1.2.3 (d7d67d4)", release.FormatDisplayTitle());
+
+        var dev = new AppBuildInfo("0.0.0-dev", "dev", "0.0.0-dev", "unknown");
+        Assert.Equal("MeetMesh dev", dev.FormatDisplayLabel());
+        Assert.Equal("MeetMesh dev", dev.FormatDisplayTitle());
     }
 
     [Fact]

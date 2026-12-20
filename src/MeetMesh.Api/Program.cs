@@ -282,7 +282,6 @@ if (!isOpenApiBuildGen)
     }
 }
 
-app.UseDefaultFiles();
 app.UseStaticFiles();
 
 app.UseRateLimiter();
@@ -326,9 +325,9 @@ app.MapWebhookEndpoints();
 app.MapPollGroupEndpoints();
 app.MapPollEndpoints();
 app.MapSettingsEndpoints();
-app.MapPublicLegalEndpoints();
+app.MapPublicPagesEndpoints();
 
-// Return 404 ProblemDetails for nonexistent /api/* routes instead of serving SPA index.html
+// Return 404 ProblemDetails for nonexistent /api/* routes instead of serving HTML
 app.Map("/api/{**slug}", () => Results.Problem(
     statusCode: StatusCodes.Status404NotFound,
     title: "Not Found",
@@ -336,7 +335,19 @@ app.Map("/api/{**slug}", () => Results.Problem(
     .AllowAnonymous()
     .ExcludeFromDescription();
 
-app.MapFallbackToFile("index.html");
+// Boot the React SPA strictly for /login and /app (including /app/* subpaths)
+app.MapFallbackToFile("/login", "index.html");
+app.MapFallbackToFile("/app/{**slug}", "index.html");
+
+// Styled zero-JS 404 for unknown non-file routes (never boots the SPA)
+app.MapFallback("{*path:nonfile}", (HttpContext httpContext, AppBuildInfo info) =>
+{
+    httpContext.Response.Headers.CacheControl = "no-store";
+    var html = PublicLegalEndpoints.RenderNotFoundHtml(info);
+    return Results.Content(html, "text/html; charset=utf-8", statusCode: StatusCodes.Status404NotFound);
+})
+.AllowAnonymous()
+.ExcludeFromDescription();
 
 app.Run();
 
