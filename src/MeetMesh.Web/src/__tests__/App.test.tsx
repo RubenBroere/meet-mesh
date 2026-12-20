@@ -268,10 +268,10 @@ describe('App navigation and workspace shell', () => {
       hasRespectWorkingHoursOverride: false,
       markBufferOverlapAsMaybe: true,
       hasMarkBufferOverlapAsMaybeOverride: false,
-      bufferBeforeMinutes: 15,
-      hasBufferBeforeOverride: false,
-      bufferAfterMinutes: 15,
-      hasBufferAfterOverride: false,
+      bufferBeforeMinutes: 20,
+      hasBufferBeforeOverride: true,
+      bufferAfterMinutes: 10,
+      hasBufferAfterOverride: true,
       isEnabled: true,
       sortOrder: 0,
       syncStatus: 'Synced',
@@ -322,6 +322,9 @@ describe('App navigation and workspace shell', () => {
     fireEvent.click(within(groupNode).getByText('February Retreat'));
     const inspector = screen.getByTestId('details-inspector-poll');
     expect(within(inspector).getByText('February Retreat')).toBeInTheDocument();
+    expect(within(inspector).getByText('Event buffers')).toBeInTheDocument();
+    expect(within(inspector).getByText('20m / 10m')).toBeInTheDocument();
+    expect(within(inspector).getByText('Override')).toBeInTheDocument();
 
     // Jump to poll on calendar from inside the Details inspector
     fireEvent.click(

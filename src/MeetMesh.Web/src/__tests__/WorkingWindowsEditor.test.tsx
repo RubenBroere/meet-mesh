@@ -7,21 +7,21 @@ import {
 import type { DailyWorkingWindow } from '../types';
 
 describe('WorkingWindowsEditor', () => {
-  it('paints a 2D rectangle across days and hours with Yes and Maybe brushes and toggles matching cells off', () => {
+  it('paints a 2D rectangle across days and hours with Available and If needed brushes and toggles matching cells off', () => {
     const onChange = vi.fn();
     render(<WorkingWindowsEditor windows={[]} onChange={onChange} />);
 
-    // Default brush is Yes (Available) in 30m mode: drag Monday 09:00 (slot 18) to Tuesday 10:00 (slot 19)
-    const mon0900 = screen.getByRole('button', { name: /Monday 09:00–09:30, No/i });
-    const tue0930 = screen.getByRole('button', { name: /Tuesday 09:30–10:00, No/i });
+    // Default brush is Available in 30m mode: drag Monday 09:00 (slot 18) to Tuesday 10:00 (slot 19)
+    const mon0900 = screen.getByRole('button', { name: /Monday 09:00–09:30, Off/i });
+    const tue0930 = screen.getByRole('button', { name: /Tuesday 09:30–10:00, Off/i });
 
     fireEvent.pointerDown(mon0900, { button: 0, pointerType: 'mouse' });
     fireEvent.pointerEnter(tue0930);
     fireEvent.pointerUp(window);
 
     expect(onChange).toHaveBeenCalledTimes(1);
-    const paintedYes = onChange.mock.calls[0]![0] as DailyWorkingWindow[];
-    expect(paintedYes).toEqual([
+    const paintedAvailable = onChange.mock.calls[0]![0] as DailyWorkingWindow[];
+    expect(paintedAvailable).toEqual([
       {
         dayOfWeek: 'Monday',
         enabled: true,
@@ -38,12 +38,12 @@ describe('WorkingWindowsEditor', () => {
       },
     ]);
 
-    // Switch to Maybe brush and paint Wednesday 10:00-10:30
+    // Switch to If needed brush and paint Wednesday 10:00-10:30
     const onMaybeChange = vi.fn();
-    render(<WorkingWindowsEditor windows={paintedYes} onChange={onMaybeChange} />);
+    render(<WorkingWindowsEditor windows={paintedAvailable} onChange={onMaybeChange} />);
 
-    fireEvent.click(screen.getAllByRole('button', { name: /^Maybe$/i })[1]!);
-    const wed1000 = screen.getAllByRole('button', { name: /Wednesday 10:00–10:30, No/i })[1]!;
+    fireEvent.click(screen.getAllByRole('button', { name: /^If needed$/i })[1]!);
+    const wed1000 = screen.getAllByRole('button', { name: /Wednesday 10:00–10:30, Off/i })[1]!;
     fireEvent.pointerDown(wed1000, { button: 0, pointerType: 'mouse' });
     fireEvent.pointerUp(window);
 
@@ -58,7 +58,7 @@ describe('WorkingWindowsEditor', () => {
     });
   });
 
-  it('toggles an already-Yes cell to No when clicked with the Yes brush and supports 15m granularity', () => {
+  it('toggles an already-Available cell to Off when clicked with the Available brush and supports 15m granularity', () => {
     const onChange = vi.fn();
     const initial: DailyWorkingWindow[] = [
       {
@@ -72,8 +72,8 @@ describe('WorkingWindowsEditor', () => {
 
     render(<WorkingWindowsEditor windows={initial} onChange={onChange} />);
 
-    // Click Monday 09:00-09:30 (already Yes) -> toggles to No, leaving 09:30-10:00
-    const mon0900 = screen.getByRole('button', { name: /Monday 09:00–09:30, Yes/i });
+    // Click Monday 09:00-09:30 (already Available) -> toggles to Off, leaving 09:30-10:00
+    const mon0900 = screen.getByRole('button', { name: /Monday 09:00–09:30, Available/i });
     fireEvent.pointerDown(mon0900, { button: 0, pointerType: 'mouse' });
     fireEvent.pointerUp(window);
 
@@ -89,7 +89,9 @@ describe('WorkingWindowsEditor', () => {
 
     // Switch to 15m precision and verify 15-minute slot button exists
     fireEvent.click(screen.getByRole('button', { name: '15m' }));
-    expect(screen.getByRole('button', { name: /Monday 09:15–09:30, Yes/i })).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: /Monday 09:15–09:30, Available/i }),
+    ).toBeInTheDocument();
   });
 
   it('expands exact time ranges list fallback and adds a valid next range without overflowing past 24:00', () => {
