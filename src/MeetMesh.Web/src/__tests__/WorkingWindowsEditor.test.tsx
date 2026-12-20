@@ -199,4 +199,50 @@ describe('WorkingWindowsEditor', () => {
     expect(invalid.valid).toBe(false);
     expect(invalid.error).toMatch(/cannot match/i);
   });
+
+  it('renders contiguous phase-locked hatch layers and dashed left bars instead of per-cell hatches or border-l-dashed', () => {
+    const initial: DailyWorkingWindow[] = [
+      {
+        dayOfWeek: 'Monday',
+        enabled: true,
+        startTime: '09:00',
+        endTime: '11:00',
+        availability: 'Maybe',
+      },
+      {
+        dayOfWeek: 'Monday',
+        enabled: true,
+        startTime: '11:00',
+        endTime: '17:00',
+        availability: 'Available',
+      },
+    ];
+
+    render(<WorkingWindowsEditor windows={initial} onChange={vi.fn()} />);
+
+    const grid = screen.getByTestId('working-hours-grid');
+    expect(grid.innerHTML).not.toContain('border-l-dashed');
+
+    const blocks = screen.getAllByTestId('working-hours-block');
+    expect(blocks).toHaveLength(2);
+
+    const maybeBlock = blocks.find((b) => b.getAttribute('data-block-state') === 'Maybe');
+    expect(maybeBlock).toBeDefined();
+    expect(maybeBlock).toHaveStyle({ top: '432px', height: '96px' });
+
+    const maybeHatch = maybeBlock!.querySelector('.maybe-hours-hatch');
+    expect(maybeHatch).not.toBeNull();
+    expect(maybeHatch).toHaveStyle({ top: '-432px', height: '1152px' });
+
+    const bars = screen.getAllByTestId('working-hours-block-bar');
+    expect(bars).toHaveLength(2);
+    expect(bars[0]).toHaveClass('maybe-left-bar');
+    expect(bars[1]).toHaveClass('bg-available-bar');
+
+    // Individual slot buttons remain interactive without per-cell hatch backgrounds
+    const mon0930 = screen.getByRole('button', { name: /Monday 09:30–10:00, If needed/i });
+    const mon0830 = screen.getByRole('button', { name: /Monday 08:30–09:00, Off/i });
+    expect(mon0930).not.toHaveClass('maybe-hours-hatch');
+    expect(mon0830).not.toHaveClass('off-hours-hatch');
+  });
 });
