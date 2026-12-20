@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { setUnauthorizedHandler } from './api/mutator';
 import { invalidatePollsAndGroups, invalidateWorkspaceQueries } from './api/queryClient';
+import { AccountMenu } from './components/AccountMenu';
 import { AdminUsersPanel } from './components/AdminUsersPanel';
 import { ConfirmDialog } from './components/ConfirmDialog';
 import { DetailsInspector, type InspectedItem } from './components/DetailsInspector';
@@ -425,6 +426,12 @@ export function App() {
 
   const openCalendarsSettings = () => {
     setSettingsSection('calendars');
+    setActiveTab('settings');
+    setMobileNavOpen(false);
+  };
+
+  const openAccountSettings = () => {
+    setSettingsSection('account');
     setActiveTab('settings');
     setMobileNavOpen(false);
   };
@@ -896,13 +903,6 @@ export function App() {
             </a>
           )}
 
-          <span
-            className="hidden text-[12px] text-ink-secondary md:inline"
-            title={auth.user.email}
-          >
-            {auth.user.displayName}
-          </span>
-
           {supportsInspector && (
             <button
               type="button"
@@ -913,14 +913,13 @@ export function App() {
             </button>
           )}
 
-          <button
-            type="button"
-            disabled={signingOut}
-            onClick={handleLogout}
-            className="btn btn-sm"
-          >
-            {signingOut ? 'Signing out…' : 'Sign out'}
-          </button>
+          <AccountMenu
+            user={auth.user}
+            signingOut={signingOut}
+            accountActive={activeTab === 'settings' && settingsSection === 'account'}
+            onOpenAccount={openAccountSettings}
+            onLogout={() => void handleLogout()}
+          />
         </div>
       </header>
 

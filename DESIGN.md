@@ -25,7 +25,7 @@ MeetMesh is a daily scheduling and poll-syncing workspace prioritizing fast time
 
 ```text
 +---------------------------------------------------------------------------------+
-| [M] MeetMesh                 [2 sync issues]  11:32 CET  Sync Queue  Alice  Out |
+| [M] MeetMesh                 [2 sync issues]  11:32 CET  Sync Queue  Alice ▾      |
 +-------------------+-----------------------------------+-------------------------+
 | WORKSPACE         | [< Today >] 14–20 Dec 2026        | Details          [Hide] |
 | > Calendar   Week |  [Week|Month] [Filters] [Refresh] |-------------------------|
@@ -49,7 +49,7 @@ MeetMesh is a daily scheduling and poll-syncing workspace prioritizing fast time
   220px Left Rail        Center Corridor (flex: 1)         300px Collapsible
 ```
 
-- **Top Header (`40px`):** Brand mark (`20×20px` `#E09132` square with `#111214` `M`) + `MeetMesh`; clickable left-bar issue chip (`N sync issues`) when `Failed`/`ActionRequired` polls exist; live 24h `HH:mm` clock + standard `Intl` short timezone abbreviation (e.g. `11:32 CET`) in a recessed `--color-well` pill; admin-only `Sync Queue` (`/hangfire`) link; signed-in display name; and `Sign out` button.
+- **Top Header (`40px`):** Brand mark (`20×20px` `#E09132` square with `#111214` `M`) + `MeetMesh`; clickable left-bar issue chip (`N sync issues`) when `Failed`/`ActionRequired` polls exist; live 24h `HH:mm` clock + standard `Intl` short timezone abbreviation (e.g. `11:32 CET`) in a recessed `--color-well` pill; admin-only `Sync Queue` (`/hangfire`) link; and a single interactive `AccountMenu` trigger (`DisplayName ▾`, always visible across viewports) opening a solid matte popover with identity (`displayName`, optional `Admin` chip, `email`), `Account settings` (jumping directly to `Settings → Account`), and `Sign out`.
 - **Left Sidebar (`220px`):**
   - `WORKSPACE`: `Calendar` (active view hint `Week`/`Month`), `Polls` (failure count chip when `> 0`), `Settings`, and `Users` (admin only). Active item uses `--color-elevated` with a `2px solid #E09132` left edge.
   - `POLL GROUPS`: Persistent group lens (`All groups`, user groups, `Ungrouped`) with `7×7px` (`2px`-radius) accent square and count.
@@ -200,7 +200,7 @@ Status chips share a neutral dark fill (`#1D1F23`, `1px solid #32353C`) with a *
   - **Calendar Event:** Left-bar `Event` / `Ignored` chip, event title, `--color-canvas` key-value box (`Time`, `Calendar` + source, `Availability impact` / exclusion reason).
   - **Poll / Poll Slot:** Left-bar status/vote chip, poll title + provider, key-value box aligned with existing DTOs (`Time`, `Poll group`, `Evaluation`, `Submitted vote`, `Last synced`), typographic `Open poll ↗`, `Sync now`, and `Edit` buttons, followed by `SYNC HISTORY` mono log (`PollHistoryDrawer`).
 - **Alerts (`FailureAlertsBanner`):** Matte `--color-surface` bar with `3px solid #D45B5B` left edge, `Failed`/`Action required` chip, error code (`CalendarAuthFailed`, etc.), poll title, `Reconnect Calendar` / `Manage Calendars` CTA (navigating to `Settings → Calendars` for calendar errors), `Inspect`, and `Retry`.
-- **Settings (`SettingsPanel`, `WorkingWindowsEditor`, `GoogleCalendarsSection`, `SubscribedCalendarsSection`, `CalendarFilterEditor`, `AccountSettingsSection`):** Sub-tabs `Availability`, `Calendars`, `Alerts`, `Account` inside `max-width: 760px` `--color-surface` cards (`6px` radius). Recessed `#0C0D0F` inputs for `Timezone`, `Buffer before (min)`, `Buffer after (min)`; 7-day 24h `Mon`–`Sun` rows (`Off` when disabled, warm-amber `+1d` chip for overnight spans, presets `Workdays` / `Afternoons` / `Evenings` / `Fri–Sun late`); regex include/exclude rules (`CalendarFilterEditor` & `PollGroupCalendarRulesEditor` inside Tier-2 `PollGroupForm`).
+- **Settings (`SettingsPanel`, `WorkingWindowsEditor`, `GoogleCalendarsSection`, `SubscribedCalendarsSection`, `CalendarFilterEditor`, `AccountSettingsSection`):** Sub-tabs `Availability`, `Calendars`, `Alerts`, `Account` inside `max-width: 760px` `--color-surface` cards (`6px` radius). Recessed `#0C0D0F` inputs for `Timezone`, `Buffer before (min)`, `Buffer after (min)`; 7-day 24h `Mon`–`Sun` rows (`Off` when disabled, warm-amber `+1d` chip for overnight spans, presets `Workdays` / `Afternoons` / `Evenings` / `Fri–Sun late`); regex include/exclude rules (`CalendarFilterEditor` & `PollGroupCalendarRulesEditor` inside Tier-2 `PollGroupForm`). `Settings → Account` is reachable both from `Settings` and directly from the top-right `AccountMenu` (`Account settings`).
 - **Users (`AdminUsersPanel`):** Hairline user directory table with left-bar role/status chips, `Invite user` opening a Tier-2 `480px` sheet, hairline `Pending invites` list, one-time generated-link copy bar (`--color-well` mono URL + `Copy link`), and Tier-3 `ConfirmDialog` for user deletion.
 - **Auth, Public & System States:**
   - `LoginView` & `TokenActionView`: Centered `360px` matte card (`6px` radius, `2px solid #E09132` top edge), `Back to MeetMesh home` link, `MeetMesh` + `Invite-only` header, concise 1-sentence read-only Google Calendar / `.ics` description on `LoginView` (preserving OAuth verification clarity, zero marketing fluff), recessed `#0C0D0F` inputs, full-width amber primary CTA, and `version · Privacy Policy · Terms of Service` footer.

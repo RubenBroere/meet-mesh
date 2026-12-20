@@ -415,4 +415,84 @@ describe('App navigation and workspace shell', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Show all calendars' }));
     expect(screen.getByText('Sprint Review')).toBeInTheDocument();
   });
+
+  it('opens top-right AccountMenu, jumps directly to Settings -> Account, keeps Account in Settings, and signs out', async () => {
+    window.history.replaceState(null, '', '/app');
+    const fetchMock = mockWorkspaceFetch({ isAdmin: true });
+    const client = createQueryClient();
+
+    render(
+      <QueryClientProvider client={client}>
+        <App />
+      </QueryClientProvider>,
+    );
+
+    await waitFor(() =>
+      expect(screen.getByRole('tab', { name: 'Calendar' })).toHaveAttribute('aria-selected', 'true'),
+    );
+
+    // No standalone Sign out button exposed in header before opening AccountMenu
+    expect(screen.queryByRole('button', { name: /^sign out$/i })).not.toBeInTheDocument();
+
+    // Open top-right AccountMenu
+    const accountTrigger = screen.getByRole('button', { name: /ruben/i });
+    expect(accountTrigger).toHaveAttribute('aria-haspopup', 'menu');
+    expect(accountTrigger).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(accountTrigger);
+
+    const menu = screen.getByRole('menu', { name: 'Account menu' });
+    expect(within(menu).getByText('Ruben')).toBeInTheDocument();
+    expect(within(menu).getByText('ruben@example.com')).toBeInTheDocument();
+    expect(within(menu).getByText('Admin')).toBeInTheDocument();
+    expect(within(menu).getByRole('menuitem', { name: 'Account settings' })).toBeInTheDocument();
+    expect(within(menu).getByRole('menuitem', { name: 'Sign out' })).toBeInTheDocument();
+
+    // Account settings closes popover and jumps directly to Settings -> Account
+    fireEvent.click(within(menu).getByRole('menuitem', { name: 'Account settings' }));
+    expect(screen.queryByRole('menu', { name: 'Account menu' })).not.toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Settings' })).toHaveAttribute('aria-selected', 'true');
+    expect(await screen.findByRole('tab', { name: 'Account' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    expect(screen.getByRole('tab', { name: 'Availability' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Calendars' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Alerts' })).toBeInTheDocument();
+    expect(screen.getByText('Profile')).toBeInTheDocument();
+    expect(screen.getByText('Change password')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Delete account' })).toBeInTheDocument();
+
+    // Sign out from AccountMenu logs out and returns to /login
+    fireEvent.click(screen.getByRole('button', { name: /ruben/i }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Sign out' }));
+
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith(
+        expect.stringContaining('/api/auth/logout'),
+        expect.objectContaining({ method: 'POST' }),
+      ),
+    );
+    expect(await screen.findByRole('button', { name: /sign in/i })).toBeInTheDocument();
+  });
+
+  it('omits the Admin chip in AccountMenu for non-admin users', async () => {
+    window.history.replaceState(null, '', '/app');
+    mockWorkspaceFetch({ isAdmin: false });
+    const client = createQueryClient();
+
+    render(
+      <QueryClientProvider client={client}>
+        <App />
+      </QueryClientProvider>,
+    );
+
+    await waitFor(() =>
+      expect(screen.getByRole('tab', { name: 'Calendar' })).toHaveAttribute('aria-selected', 'true'),
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /ruben/i }));
+    const menu = screen.getByRole('menu', { name: 'Account menu' });
+    expect(within(menu).getByText('ruben@example.com')).toBeInTheDocument();
+    expect(within(menu).queryByText('Admin')).not.toBeInTheDocument();
+  });
 });
