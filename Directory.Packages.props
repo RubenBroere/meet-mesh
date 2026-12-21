@@ -38,7 +38,7 @@
 
     <!-- Dev-only OpenAPI & Interactive API Docs -->
     <PackageVersion Include="Microsoft.AspNetCore.OpenApi" Version="10.0.16" />
-    <PackageVersion Include="Microsoft.Extensions.ApiDescription.Server" Version="10.0.16" />
+    <PackageVersion Include="Microsoft.Extensions.ApiDescription.Server" Version="11.0.1" />
     <PackageVersion Include="Scalar.AspNetCore" Version="3.6.0" />
 
     <!-- Testing -->
