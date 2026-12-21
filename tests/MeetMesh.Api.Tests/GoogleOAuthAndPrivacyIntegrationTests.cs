@@ -35,6 +35,8 @@ public sealed class GoogleOAuthAndPrivacyIntegrationTests(MeetMeshWebApplication
         var html = await response.Content.ReadAsStringAsync();
         Assert.Contains("<h1>MeetMesh</h1>", html, StringComparison.Ordinal);
         Assert.Contains("rel=\"icon\"", html, StringComparison.Ordinal);
+        Assert.Contains("#D4927A", html, StringComparison.Ordinal);
+        Assert.DoesNotContain("#E09132", html, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("href=\"#main-content\"", html, StringComparison.Ordinal);
         Assert.Contains("/fonts/ibm-plex-sans-latin-400-normal.woff2", html, StringComparison.Ordinal);
         Assert.Contains("/fonts/ibm-plex-mono-latin-400-normal.woff2", html, StringComparison.Ordinal);
@@ -95,6 +97,8 @@ public sealed class GoogleOAuthAndPrivacyIntegrationTests(MeetMeshWebApplication
             var html = await response.Content.ReadAsStringAsync();
             Assert.Contains("MeetMesh Privacy Policy", html, StringComparison.Ordinal);
             Assert.Contains("rel=\"icon\"", html, StringComparison.Ordinal);
+            Assert.Contains("#D4927A", html, StringComparison.Ordinal);
+            Assert.DoesNotContain("#E09132", html, StringComparison.OrdinalIgnoreCase);
             Assert.Contains("href=\"#main-content\"", html, StringComparison.Ordinal);
             Assert.Contains("/fonts/ibm-plex-sans-latin-400-normal.woff2", html, StringComparison.Ordinal);
             Assert.Contains("/fonts/ibm-plex-mono-latin-400-normal.woff2", html, StringComparison.Ordinal);

@@ -10,6 +10,7 @@ public sealed class User
     public required string PasswordHash { get; set; }
     public bool IsAdmin { get; set; }
     public bool IsActive { get; set; } = true;
+    public AccentTheme AccentTheme { get; set; } = AccentTheme.SoftClay;
     public required string SecurityStamp { get; set; }
     public int FailedLoginCount { get; set; }
     public Instant? LockoutEnd { get; set; }

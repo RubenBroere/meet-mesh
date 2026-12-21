@@ -1,4 +1,5 @@
 import type {
+  AccentTheme,
   AcceptInviteRequest,
   AdminUserDto,
   AdminUsersOverviewDto,
@@ -49,6 +50,7 @@ import type {
   TestWebhookResponse,
   TriggerPollSyncResponse,
   UpdateAccountProfileRequest,
+  UpdateAccountThemeRequest,
   UpdateAdminUserRequest,
   UpdateCalendarFilterRequest,
   UpdateCalendarSelectionRequest,
@@ -66,6 +68,7 @@ import type {
 } from './generated/models';
 
 export type {
+  AccentTheme,
   AcceptInviteRequest,
   AdminUserDto,
   AdminUsersOverviewDto,
@@ -115,6 +118,7 @@ export type {
   TestWebhookResponse,
   TriggerPollSyncResponse,
   UpdateAccountProfileRequest,
+  UpdateAccountThemeRequest,
   UpdateAdminUserRequest,
   UpdateCalendarFilterRequest,
   UpdateCalendarSelectionRequest,

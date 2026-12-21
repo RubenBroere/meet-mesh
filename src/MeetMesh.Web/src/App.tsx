@@ -52,6 +52,13 @@ import {
 } from './generated/endpoints/polls/polls';
 import { useGetSettings } from './generated/endpoints/settings/settings';
 import type { AuthStateDto, SyncedPollDto } from './types';
+import {
+  applyAccentTheme,
+  clearCachedAccentTheme,
+  DEFAULT_ACCENT_THEME,
+  resolveAccentTheme,
+  saveCachedAccentTheme,
+} from './utils/accentTheme';
 import { getAppVersionDisplay } from './utils/appVersion';
 
 type Tab = 'calendar' | 'polls' | 'settings' | 'users';
@@ -188,6 +195,24 @@ export function App() {
 
   const workspaceQueriesEnabled = isAuthenticated && !hashToken;
 
+  // Apply the signed-in account's accent theme in /app; keep /login & token views on Soft Clay
+  useEffect(() => {
+    if (hashToken) {
+      applyAccentTheme(DEFAULT_ACCENT_THEME);
+      return;
+    }
+    if (auth === null) {
+      return;
+    }
+    if (auth.authenticated && auth.user) {
+      const nextTheme = resolveAccentTheme(auth.user.accentTheme);
+      applyAccentTheme(nextTheme);
+      saveCachedAccentTheme(nextTheme);
+    } else {
+      applyAccentTheme(DEFAULT_ACCENT_THEME);
+    }
+  }, [auth, hashToken]);
+
   useEffect(() => {
     if (hashToken) return;
     if (normalizePathname(window.location.pathname) !== effectivePathname) {
@@ -275,6 +300,8 @@ export function App() {
 
   useEffect(() => {
     setUnauthorizedHandler(() => {
+      clearCachedAccentTheme();
+      applyAccentTheme(DEFAULT_ACCENT_THEME);
       queryClient.setQueryData(getGetMeQueryKey(), { authenticated: false });
       setSessionExpiredNotice(true);
       setAccountDeletedNotice(false);
@@ -396,6 +423,8 @@ export function App() {
   };
 
   const handleAccountDeleted = () => {
+    clearCachedAccentTheme();
+    applyAccentTheme(DEFAULT_ACCENT_THEME);
     setSessionExpiredNotice(false);
     setPasswordResetSuccessNotice(false);
     setAccountDeletedNotice(true);
@@ -414,6 +443,8 @@ export function App() {
       // Ignore network errors during logout and clear local session state
     } finally {
       setSigningOut(false);
+      clearCachedAccentTheme();
+      applyAccentTheme(DEFAULT_ACCENT_THEME);
       setSessionExpiredNotice(false);
       setAccountDeletedNotice(false);
       setActiveTab('calendar');

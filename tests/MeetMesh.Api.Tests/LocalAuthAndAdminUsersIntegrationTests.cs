@@ -5,6 +5,7 @@ using System.Text.Json.Serialization;
 using MeetMesh.Api.Auth;
 using MeetMesh.Api.Endpoints;
 using MeetMesh.Core.Data;
+using MeetMesh.Core.Entities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using NodaTime;
@@ -283,6 +284,59 @@ public sealed class LocalAuthAndAdminUsersIntegrationTests(MeetMeshWebApplicatio
         using var scope = factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<MeetMeshDbContext>();
         Assert.False(await db.Users.AnyAsync(u => u.Id == member.Id));
+    }
+
+    [Fact]
+    public async Task AccountAccentTheme_DefaultsToSoftClay_PersistsValidThemes_AndRejectsInvalidValues()
+    {
+        var memberEmail = $"theme-user-{Guid.NewGuid():N}@meet-mesh.local";
+        const string memberPassword = "theme-user-pass-1234";
+        await factory.SeedUserAsync(memberEmail, memberPassword, "Theme Member", isAdmin: false);
+
+        using var anonClient = factory.CreateCookieClient();
+        var anonResp = await anonClient.PutAsJsonAsync(
+            "/api/auth/account/theme",
+            new UpdateAccountThemeRequest(AccentTheme.OliveSage),
+            JsonOpts);
+        Assert.Equal(HttpStatusCode.Unauthorized, anonResp.StatusCode);
+
+        using var deviceA = factory.CreateCookieClient();
+        using var deviceB = factory.CreateCookieClient();
+        var loginResp = await deviceA.PostAsJsonAsync("/api/auth/login", new LoginRequest(memberEmail, memberPassword));
+        Assert.Equal(HttpStatusCode.OK, loginResp.StatusCode);
+        var loginState = await loginResp.Content.ReadFromJsonAsync<AuthStateDto>(JsonOpts);
+        Assert.Equal(AccentTheme.SoftClay, loginState?.User?.AccentTheme);
+
+        Assert.Equal(HttpStatusCode.OK, (await deviceB.PostAsJsonAsync("/api/auth/login", new LoginRequest(memberEmail, memberPassword))).StatusCode);
+
+        // Update to OliveSage
+        var updateResp = await deviceA.PutAsJsonAsync(
+            "/api/auth/account/theme",
+            new UpdateAccountThemeRequest(AccentTheme.OliveSage),
+            JsonOpts);
+        Assert.Equal(HttpStatusCode.OK, updateResp.StatusCode);
+        var updatedUser = await updateResp.Content.ReadFromJsonAsync<AuthUserDto>(JsonOpts);
+        Assert.Equal(AccentTheme.OliveSage, updatedUser?.AccentTheme);
+
+        // Persisted on subsequent /api/auth/me calls and does not revoke Device B
+        var meB = await deviceB.GetFromJsonAsync<AuthStateDto>("/api/auth/me", JsonOpts);
+        Assert.True(meB?.Authenticated);
+        Assert.Equal(AccentTheme.OliveSage, meB?.User?.AccentTheme);
+
+        // Opt-in WarmAmber is also accepted
+        var amberResp = await deviceA.PutAsJsonAsync(
+            "/api/auth/account/theme",
+            new UpdateAccountThemeRequest(AccentTheme.WarmAmber),
+            JsonOpts);
+        Assert.Equal(HttpStatusCode.OK, amberResp.StatusCode);
+        var amberUser = await amberResp.Content.ReadFromJsonAsync<AuthUserDto>(JsonOpts);
+        Assert.Equal(AccentTheme.WarmAmber, amberUser?.AccentTheme);
+
+        // Invalid enum value is rejected with 400 Bad Request
+        var invalidResp = await deviceA.PutAsJsonAsync(
+            "/api/auth/account/theme",
+            new { accentTheme = "NeonPurple" });
+        Assert.Equal(HttpStatusCode.BadRequest, invalidResp.StatusCode);
     }
 
     private static string ExtractHashParam(string url, string paramName)
