@@ -6,14 +6,14 @@ MeetMesh uses a **SemVer tag-driven GitHub Actions pipeline** that builds immuta
 
 ## Architecture & Workflow Overview
 
-1. **Pull Requests & `main` (`CI` — `.github/workflows/ci.yml`)**
+1. **Pull Requests (`CI` — `.github/workflows/ci.yml`)**
    - Builds and tests `.NET 10` (`Release`, warnings as errors) + NuGet vulnerability audit.
    - Generates OpenAPI/Orval frontend types, lints, typechecks, tests, builds, and audits production npm dependencies.
    - Validates `deploy/*.sh` with `bash -n` and `shellcheck`, and validates `docker-compose.prod.yml`.
    - Builds the production Docker image with GitHub Actions layer caching (`push: false`).
 2. **SemVer Tag Push (`Release` — `.github/workflows/release.yml`)**
    - Triggered on strict SemVer tags matching `vX.Y.Z` (for example `v1.0.0`, `v1.2.3`).
-   - Re-runs the full `CI` workflow before publishing.
+   - Re-runs the `CI` verification jobs (`backend`, `frontend`, `infra`) before publishing, skipping the redundant throwaway `docker` build because `publish` builds the release image next.
    - Builds and pushes `ghcr.io/rubenbroere/meet-mesh` with tags `X.Y.Z`, `X.Y`, `X`, `latest`, and `sha-<short>`, embedding `APP_VERSION`, `GIT_SHA`, and `BUILD_DATE` into OCI labels, .NET assembly metadata, `/health`, and the React SPA footer.
    - Attaches a GitHub build provenance attestation (`actions/attest-build-provenance`).
    - Creates a GitHub Release with categorized release notes (`.github/release.yml`).
@@ -169,6 +169,7 @@ In GitHub: **Settings → Rules → Rulesets**:
 1. **Protect `main` branch:**
    - Target branch: `main`
    - Require a pull request before merging
+   - Require branches to be up to date before merging (recommended since `CI` runs on pull requests rather than post-merge pushes to `main`)
    - Require status checks to pass before merging:
      - `Backend`
      - `Frontend`
@@ -199,7 +200,7 @@ git push origin v1.0.0
 ```
 
 What happens automatically:
-1. GitHub Actions runs the full CI verification suite (`verify`).
+1. GitHub Actions runs the `backend`, `frontend`, and `infra` CI verification jobs (`verify`), skipping the duplicate throwaway Docker build.
 2. Builds `ghcr.io/rubenbroere/meet-mesh:1.0.0` (+ `1.0`, `1`, `latest`, `sha-<short>`), pushes it to GHCR, attaches provenance attestation, and creates the GitHub Release (`publish`).
 3. Connects over SSH to your server (`deploy`), pulls the new image, takes a compressed `pg_dump` backup in `/opt/meet-mesh/backups/`, restarts `app`, and verifies `GET http://127.0.0.1:8080/health` returns HTTP `200` with `"version": "1.0.0"`.
 4. If health verification fails, `deploy/deploy.sh` prints the last 80 lines of container logs, automatically rolls back to the previous image, and fails the workflow run.
