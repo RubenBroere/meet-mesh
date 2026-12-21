@@ -3,13 +3,15 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../App';
 import { createQueryClient } from '../api/queryClient';
-import type { PollGroupDto, SyncedPollDto } from '../types';
+import type { AccentTheme, PollGroupDto, SyncedPollDto } from '../types';
+import { ACCENT_THEME_STORAGE_KEY } from '../utils/accentTheme';
 import { formatAppVersionDisplay } from '../utils/appVersion';
 
 interface MockWorkspaceData {
   polls?: SyncedPollDto[];
   pollGroups?: PollGroupDto[];
   isAdmin?: boolean;
+  accentTheme?: AccentTheme;
   events?: Array<{
     id: string;
     title: string;
@@ -51,6 +53,7 @@ function mockWorkspaceFetch(data: MockWorkspaceData = {}) {
               email: 'ruben@example.com',
               displayName: 'Ruben',
               isAdmin: data.isAdmin ?? true,
+              accentTheme: data.accentTheme ?? 'SoftClay',
             },
           }),
           { status: 200, headers: { 'Content-Type': 'application/json' } },
@@ -497,5 +500,32 @@ describe('App navigation and workspace shell', () => {
     const menu = screen.getByRole('menu', { name: 'Account menu' });
     expect(within(menu).getByText('ruben@example.com')).toBeInTheDocument();
     expect(within(menu).queryByText('Admin')).not.toBeInTheDocument();
+  });
+
+  it('applies the user accent theme in /app and resets to SoftClay on sign out', async () => {
+    delete document.documentElement.dataset.accent;
+    window.localStorage.clear();
+    window.history.replaceState(null, '', '/app');
+    mockWorkspaceFetch({ accentTheme: 'SlateCyan' });
+    const client = createQueryClient();
+
+    render(
+      <QueryClientProvider client={client}>
+        <App />
+      </QueryClientProvider>,
+    );
+
+    await waitFor(() => {
+      expect(document.documentElement.dataset.accent).toBe('SlateCyan');
+    });
+    expect(window.localStorage.getItem(ACCENT_THEME_STORAGE_KEY)).toBe('SlateCyan');
+
+    fireEvent.click(screen.getByRole('button', { name: /ruben/i }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Sign out' }));
+
+    await waitFor(() => {
+      expect(document.documentElement.dataset.accent).toBeUndefined();
+    });
+    expect(window.localStorage.getItem(ACCENT_THEME_STORAGE_KEY)).toBeNull();
   });
 });

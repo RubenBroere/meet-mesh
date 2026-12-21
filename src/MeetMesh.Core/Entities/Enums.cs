@@ -86,3 +86,17 @@ public enum UserActionTokenPurpose
     Invite = 0,
     PasswordReset = 1
 }
+
+public enum AccentTheme
+{
+    SoftClay = 0,
+    OliveSage = 1,
+    WarmSand = 2,
+    MutedCitrine = 3,
+    DustyRose = 4,
+    Alabaster = 5,
+    SteelBlue = 6,
+    SlateCyan = 7,
+    SeafoamTeal = 8,
+    WarmAmber = 9
+}

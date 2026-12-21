@@ -51,6 +51,11 @@ public sealed class MeetMeshDbContext(DbContextOptions<MeetMeshDbContext> option
             e.Property(x => x.PasswordHash).HasColumnName("password_hash").HasMaxLength(512).IsRequired();
             e.Property(x => x.IsAdmin).HasColumnName("is_admin").HasDefaultValue(false);
             e.Property(x => x.IsActive).HasColumnName("is_active").HasDefaultValue(true);
+            e.Property(x => x.AccentTheme)
+                .HasColumnName("accent_theme")
+                .HasConversion<string>()
+                .HasMaxLength(32)
+                .HasDefaultValue(AccentTheme.SoftClay);
             e.Property(x => x.SecurityStamp).HasColumnName("security_stamp").HasMaxLength(64).IsRequired();
             e.Property(x => x.FailedLoginCount).HasColumnName("failed_login_count").HasDefaultValue(0);
             e.Property(x => x.LockoutEnd).HasColumnName("lockout_end");

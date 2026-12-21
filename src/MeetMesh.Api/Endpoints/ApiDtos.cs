@@ -10,7 +10,8 @@ public sealed record AuthUserDto(
     Guid Id,
     string Email,
     string DisplayName,
-    bool IsAdmin);
+    bool IsAdmin,
+    AccentTheme AccentTheme);
 
 public sealed record AuthStateDto(
     bool Authenticated,
@@ -41,6 +42,8 @@ public sealed record CompletePasswordResetRequest(
 public sealed record PasswordResetCompleteResponse(bool Reset);
 
 public sealed record UpdateAccountProfileRequest(string DisplayName);
+
+public sealed record UpdateAccountThemeRequest(AccentTheme AccentTheme);
 
 public sealed record ChangePasswordRequest(
     string CurrentPassword,

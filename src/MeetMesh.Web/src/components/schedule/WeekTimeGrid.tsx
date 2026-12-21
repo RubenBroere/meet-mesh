@@ -692,7 +692,7 @@ export function WeekTimeGrid({
                       );
                     })}
 
-                    {/* Current-time 1px amber needle across Today */}
+                    {/* Current-time 1px accent needle across Today */}
                     {col.day.isToday && (
                       <div
                         aria-hidden="true"
