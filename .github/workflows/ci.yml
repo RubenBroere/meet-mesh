@@ -1,11 +1,15 @@
 name: CI
 
 on:
-  push:
-    branches: [main]
   pull_request:
     branches: [main]
   workflow_call:
+    inputs:
+      run_docker:
+        description: Build Docker image as part of CI verification
+        required: false
+        default: true
+        type: boolean
 
 permissions:
   contents: read
@@ -107,6 +111,7 @@ jobs:
     name: Docker
     runs-on: ubuntu-latest
     needs: [backend, frontend, infra]
+    if: ${{ github.event_name != 'workflow_call' || inputs.run_docker }}
     steps:
       - uses: actions/checkout@v7
 

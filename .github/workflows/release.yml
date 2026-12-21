@@ -16,6 +16,8 @@ jobs:
   verify:
     name: CI
     uses: ./.github/workflows/ci.yml
+    with:
+      run_docker: false
 
   publish:
     name: Publish
