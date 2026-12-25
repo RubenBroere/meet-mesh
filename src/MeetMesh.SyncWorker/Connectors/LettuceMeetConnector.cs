@@ -99,7 +99,7 @@ public sealed class LettuceMeetConnector(
                     reason: "LettuceMeet poll has already been scheduled/closed.");
             }
 
-            var candidates = BuildCandidateSlots(eventData);
+            var candidates = BuildCandidateSlots(eventData, context.Settings.TimeZoneId);
             if (candidates.Count == 0)
             {
                 return PollSyncResult.Failure(
@@ -107,7 +107,7 @@ public sealed class LettuceMeetConnector(
                     "LettuceMeet poll returned no parseable candidate dates or times.");
             }
 
-            var latestEnd = candidates.Max(c => c.End);
+            var latestEnd = candidates.Max(c => c.EvaluationSlot.End);
             var now = clock.GetCurrentInstant();
             if (latestEnd <= now)
             {
@@ -117,21 +117,19 @@ public sealed class LettuceMeetConnector(
                     "All candidate dates in this LettuceMeet poll are in the past.");
             }
 
-            var window = new Interval(candidates.Min(c => c.Start) - Duration.FromHours(1), latestEnd + Duration.FromHours(1));
+            var window = new Interval(
+                candidates.Min(c => c.EvaluationSlot.Start) - Duration.FromHours(1),
+                latestEnd + Duration.FromHours(1));
             var busyIntervals = await context.FetchBusyIntervalsAsync(window, ct);
 
             var evaluations = availabilityEngine.EvaluateCandidateSlots(
-                candidates,
+                candidates.Select(c => c.EvaluationSlot).ToList(),
                 busyIntervals,
                 context.Settings,
                 context.RespectWorkingHours);
 
-            var availableSlots = evaluations
-                .Where(e => e.Status == SlotEvaluationStatus.Available)
-                .Select(e => e.Slot)
-                .ToList();
-
-            var mergedAvailableBlocks = availabilityEngine.MergeIntervals(availableSlots);
+            var availableSlotCount = evaluations.Count(e => e.Status == SlotEvaluationStatus.Available);
+            var mergedAvailableBlocks = BuildAvailabilityBlocks(candidates, evaluations);
 
             var storedResponseId = string.IsNullOrWhiteSpace(context.Poll.ExternalResponseId)
                 ? null
@@ -166,7 +164,7 @@ public sealed class LettuceMeetConnector(
 
             return PollSyncResult.Success(
                 evaluated: evaluations.Count,
-                available: availableSlots.Count,
+                available: availableSlotCount,
                 maybe: 0,
                 title: eventData.Title,
                 responseId: responseId,
@@ -206,31 +204,51 @@ public sealed class LettuceMeetConnector(
         }
     }
 
-    internal static IReadOnlyList<Interval> BuildCandidateSlots(LettuceMeetEvent ev)
+    internal static DateTimeZone ResolveEventTimeZone(string? eventTimeZoneId, string? fallbackTimeZoneId)
+    {
+        if (!string.IsNullOrWhiteSpace(eventTimeZoneId))
+        {
+            var eventZone = DateTimeZoneProviders.Tzdb.GetZoneOrNull(eventTimeZoneId.Trim());
+            if (eventZone is not null)
+            {
+                return eventZone;
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(fallbackTimeZoneId))
+        {
+            var fallbackZone = DateTimeZoneProviders.Tzdb.GetZoneOrNull(fallbackTimeZoneId.Trim());
+            if (fallbackZone is not null)
+            {
+                return fallbackZone;
+            }
+        }
+
+        return DateTimeZone.Utc;
+    }
+
+    internal static IReadOnlyList<LettuceMeetCandidateSlot> BuildCandidateSlots(
+        LettuceMeetEvent ev,
+        string? fallbackTimeZoneId = null)
     {
         if (ev.PollDates is null || ev.PollDates.Count == 0)
         {
             return [];
         }
 
-        var zone = DateTimeZoneProviders.Tzdb.GetZoneOrNull(ev.TimeZone ?? "UTC") ?? DateTimeZone.Utc;
+        var zone = ResolveEventTimeZone(ev.TimeZone, fallbackTimeZoneId);
         var startTime = ParsePollTime(ev.PollStartTime, new LocalTime(9, 0));
         var endTime = ParsePollTime(ev.PollEndTime, new LocalTime(17, 0));
 
-        // Treat endTime == 00:00 (end of day) as midnight on the next day rather than clamping to 23:30
+        // Match LettuceMeet's hoursInPoll semantics: endTime <= startTime ends on the next day
+        // (covering 00:00 midnight, overnight polls like 22:00-02:00, and 24-hour polls like 09:00-09:00).
         var endsNextDay = endTime <= startTime;
-        if (endsNextDay && endTime != LocalTime.Midnight)
-        {
-            endTime = LocalTime.Midnight;
-        }
 
-        var slotDuration = Duration.FromMinutes(30);
-        var slots = new List<Interval>();
-        var dateCount = 0;
-
+        var parsedDates = new SortedSet<LocalDate>();
+        var rawDateCount = 0;
         foreach (var rawDate in ev.PollDates)
         {
-            if (++dateCount > MaxPollDates || slots.Count >= MaxCandidateSlots)
+            if (++rawDateCount > MaxPollDates)
             {
                 break;
             }
@@ -242,25 +260,111 @@ public sealed class LettuceMeetConnector(
 
             var datePart = rawDate.Length >= 10 ? rawDate[..10] : rawDate;
             var parsedDate = IsoDatePattern.Parse(datePart);
-            if (!parsedDate.Success)
+            if (parsedDate.Success)
+            {
+                parsedDates.Add(parsedDate.Value);
+            }
+        }
+
+        var slotDuration = Duration.FromMinutes(30);
+        var slots = new List<LettuceMeetCandidateSlot>();
+        var dayIndex = 0;
+
+        foreach (var parsedDate in parsedDates)
+        {
+            if (slots.Count >= MaxCandidateSlots)
+            {
+                break;
+            }
+
+            if (endsNextDay && parsedDate == LocalDate.MaxIsoValue)
             {
                 continue;
             }
 
-            var dayStart = zone.AtLeniently(parsedDate.Value + startTime).ToInstant();
-            var endDate = endsNextDay ? parsedDate.Value.PlusDays(1) : parsedDate.Value;
-            var dayEnd = zone.AtLeniently(endDate + endTime).ToInstant();
+            var dayStartLocal = parsedDate + startTime;
+            var endDate = endsNextDay ? parsedDate.PlusDays(1) : parsedDate;
+            var dayEndLocal = endDate + endTime;
 
-            var cursor = dayStart;
-            while (cursor + slotDuration <= dayEnd && slots.Count < MaxCandidateSlots)
+            var wallCursor = dayStartLocal;
+            var slotIndexInDay = 0;
+            while (slots.Count < MaxCandidateSlots)
             {
-                slots.Add(new Interval(cursor, cursor + slotDuration));
-                cursor += slotDuration;
+                var wallNext = wallCursor.PlusMinutes(30);
+                if (wallNext > dayEndLocal)
+                {
+                    break;
+                }
+
+                // Match LettuceMeet's moment.tz(wallCursor, event.timeZone) resolution on DST transitions.
+                var evalStart = zone.AtLeniently(wallCursor).ToInstant();
+                var evalEnd = evalStart + slotDuration;
+                slots.Add(new LettuceMeetCandidateSlot(
+                    dayIndex,
+                    slotIndexInDay++,
+                    wallCursor,
+                    wallNext,
+                    new Interval(evalStart, evalEnd)));
+                wallCursor = wallNext;
             }
+
+            dayIndex++;
         }
 
         return slots;
     }
+
+    internal static IReadOnlyList<LettuceMeetAvailabilityBlock> BuildAvailabilityBlocks(
+        IReadOnlyList<LettuceMeetCandidateSlot> candidates,
+        IReadOnlyList<CandidateSlotEvaluation> evaluations)
+    {
+        var blocks = new List<LettuceMeetAvailabilityBlock>();
+        int? activeDay = null;
+        var lastSlotIndex = -1;
+        LocalDateTime blockStart = default;
+        LocalDateTime blockEnd = default;
+
+        var count = Math.Min(candidates.Count, evaluations.Count);
+        for (var i = 0; i < count; i++)
+        {
+            if (evaluations[i].Status != SlotEvaluationStatus.Available)
+            {
+                continue;
+            }
+
+            var candidate = candidates[i];
+            if (activeDay == candidate.DayIndex && candidate.SlotIndexInDay == lastSlotIndex + 1)
+            {
+                blockEnd = candidate.WallEnd;
+                lastSlotIndex = candidate.SlotIndexInDay;
+            }
+            else
+            {
+                if (activeDay.HasValue)
+                {
+                    blocks.Add(new LettuceMeetAvailabilityBlock(blockStart, blockEnd));
+                }
+
+                activeDay = candidate.DayIndex;
+                lastSlotIndex = candidate.SlotIndexInDay;
+                blockStart = candidate.WallStart;
+                blockEnd = candidate.WallEnd;
+            }
+        }
+
+        if (activeDay.HasValue)
+        {
+            blocks.Add(new LettuceMeetAvailabilityBlock(blockStart, blockEnd));
+        }
+
+        return blocks;
+    }
+
+    // LettuceMeet's GraphQL DateTime scalar requires RFC 3339 UTC syntax ('...Z'),
+    // while its frontend interprets the wall-clock time before 'Z' as being in event.timeZone
+    // (see convertTimezone / setToUtc in LettuceMeet's web client).
+    internal static string FormatEventWallTimeAsUtc(LocalDateTime localDateTime) =>
+        LocalDateTimePattern.GeneralIso.Format(localDateTime) + "Z";
 
     private static LocalTime ParsePollTime(string? value, LocalTime fallback)
     {
@@ -360,7 +464,7 @@ public sealed class LettuceMeetConnector(
         bool allowFallbackOnAnyUnexpectedError,
         string participantName,
         string? participantEmail,
-        IReadOnlyList<Interval> availabilities,
+        IReadOnlyList<LettuceMeetAvailabilityBlock> availabilities,
         string? bearerToken,
         CancellationToken ct)
     {
@@ -453,14 +557,14 @@ public sealed class LettuceMeetConnector(
         string? existingResponseId,
         string participantName,
         string? participantEmail,
-        IReadOnlyList<Interval> availabilities,
+        IReadOnlyList<LettuceMeetAvailabilityBlock> availabilities,
         string? bearerToken,
         CancellationToken ct)
     {
         var formattedBlocks = availabilities.Select(a => new
         {
-            start = InstantPattern.ExtendedIso.Format(a.Start),
-            end = InstantPattern.ExtendedIso.Format(a.End)
+            start = FormatEventWallTimeAsUtc(a.WallStart),
+            end = FormatEventWallTimeAsUtc(a.WallEnd)
         }).ToList();
 
         object payload = !string.IsNullOrWhiteSpace(existingResponseId)
@@ -681,6 +785,17 @@ public sealed class LettuceMeetConnector(
 
     private static string Truncate(string s, int max) =>
         s.Length <= max ? s : (max <= 3 ? s[..max] : s[..(max - 3)] + "...");
+
+    internal readonly record struct LettuceMeetCandidateSlot(
+        int DayIndex,
+        int SlotIndexInDay,
+        LocalDateTime WallStart,
+        LocalDateTime WallEnd,
+        Interval EvaluationSlot);
+
+    internal readonly record struct LettuceMeetAvailabilityBlock(
+        LocalDateTime WallStart,
+        LocalDateTime WallEnd);
 
     internal sealed class LettuceMeetEvent
     {
