@@ -1,0 +1,4 @@
+{
+  "*.{cs,csproj,props,targets,xml,slnx}": "dotnet csharpier format",
+  "*.{ts,tsx,js,jsx,mjs,cjs,css,html,json,md,yml,yaml}": "prettier --write"
+}

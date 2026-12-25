@@ -32,6 +32,12 @@ jobs:
         with:
           dotnet-version: "10.0.x"
 
+      - name: Restore .NET tools
+        run: dotnet tool restore
+
+      - name: Format check (CSharpier)
+        run: dotnet csharpier check .
+
       - name: Restore
         run: dotnet restore MeetMesh.slnx
 
@@ -73,6 +79,9 @@ jobs:
 
       - name: Install
         run: npm ci
+
+      - name: Format check (Prettier)
+        run: npm run format:check
 
       - name: Generate API client
         run: npm run generate:api

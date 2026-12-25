@@ -1,0 +1,2 @@
+PATH="$(pwd)/src/MeetMesh.Web/node_modules/.bin:$PATH"
+lint-staged
