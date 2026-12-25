@@ -902,6 +902,567 @@ public sealed class ConnectorAndNotifierTests
     }
 
     [Fact]
+    public async Task LettuceMeetConnector_NonUtcEventTimeZone_SubmitsEventWallClockWithZSuffix_WhileKeepingTrueUtcEvaluatedSlots()
+    {
+        // Reproduces the reported CET (Europe/Amsterdam, UTC+1) bug where submitting true UTC instants
+        // shifted 15:00 CET -> 14:00Z (outside 15:00-23:00 poll bounds), triggering LettuceMeet's null-index loop bug.
+        var fixedClock = new FakeClock(Instant.FromUtc(2026, 12, 25, 10, 0));
+        string? mutationBody = null;
+
+        var handler = new StubHttpMessageHandler(async req =>
+        {
+            var body = await req.Content!.ReadAsStringAsync();
+            if (body.Contains("EventQuery", StringComparison.Ordinal))
+            {
+                return JsonResponse(
+                    """
+                    {
+                      "data": {
+                        "event": {
+                          "id": "lm-cet",
+                          "title": "RvT x RvB Teambuilding",
+                          "type": 0,
+                          "pollStartTime": "15:00:00Z",
+                          "pollEndTime": "23:00:00Z",
+                          "timeZone": "Europe/Amsterdam",
+                          "pollDates": ["2027-01-03", "2026-12-28", "2026-12-29", "2026-12-29"],
+                          "isScheduled": false,
+                          "pollResponses": []
+                        }
+                      }
+                    }
+                    """);
+            }
+
+            mutationBody = body;
+            return JsonResponse("""{ "data": { "createPollResponse": { "pollResponse": { "id": "resp-cet" } } } }""");
+        });
+
+        using var http = new HttpClient(handler);
+        var connector = new LettuceMeetConnector(
+            http,
+            new AvailabilityEngine(),
+            fixedClock,
+            NullLogger<LettuceMeetConnector>.Instance);
+
+        var poll = new SyncedPoll
+        {
+            UserId = Guid.NewGuid(),
+            Provider = PollProvider.LettuceMeet,
+            PollUrl = "https://lettucemeet.com/l/lm-cet",
+            ExternalPollId = "lm-cet",
+            ParticipantName = "Marcel van Laar",
+            RespectWorkingHours = false
+        };
+
+        var settings = new UserSettings
+        {
+            UserId = poll.UserId,
+            TimeZoneId = "Europe/Amsterdam",
+            BufferBeforeMinutes = 0,
+            BufferAfterMinutes = 0,
+            WeeklyWindows = UserSettings.CreateDefaultWindows()
+        };
+
+        // True UTC busy intervals:
+        // - Dec 28: busy entire 15:00-23:00 CET (14:00-22:00 UTC)
+        // - Dec 29: busy 15:00-20:00 CET (14:00-19:00 UTC) -> free 20:00-23:00 CET
+        // - Jan 3: completely free 15:00-23:00 CET (starts right at pollStartTime 15:00!)
+        var busy = new[]
+        {
+            new Interval(Instant.FromUtc(2026, 12, 28, 14, 0), Instant.FromUtc(2026, 12, 28, 22, 0)),
+            new Interval(Instant.FromUtc(2026, 12, 29, 14, 0), Instant.FromUtc(2026, 12, 29, 19, 0))
+        };
+
+        var result = await connector.SyncAsync(CreateSyncContext(
+            poll,
+            settings,
+            null,
+            (_, _) => Task.FromResult<IReadOnlyList<Interval>>(busy)));
+
+        Assert.Equal(PollSyncStatus.Synced, result.Status);
+        // 3 deduplicated dates x 16 half-hour slots = 48 evaluated; 6 (Dec 29 20-23) + 16 (Jan 3 15-23) = 22 available
+        Assert.Equal(48, result.SlotsEvaluated);
+        Assert.Equal(22, result.SlotsMarkedAvailable);
+        Assert.NotNull(mutationBody);
+
+        var blocks = ExtractLettuceMeetAvailabilities(mutationBody!);
+        Assert.Equal(
+            [
+                ("2026-12-29T20:00:00Z", "2026-12-29T23:00:00Z"),
+                ("2027-01-03T15:00:00Z", "2027-01-03T23:00:00Z")
+            ],
+            blocks);
+
+        // MeetMesh's own EvaluatedSlots snapshot must remain in true UTC Instants
+        Assert.NotNull(result.EvaluatedSlots);
+        var jan3Available = Assert.Single(result.EvaluatedSlots!, s =>
+            s.SubmittedVote == PollSlotVote.Available && s.Start >= Instant.FromUtc(2027, 1, 3, 0, 0));
+        Assert.Equal(Instant.FromUtc(2027, 1, 3, 14, 0), jan3Available.Start);
+        Assert.Equal(Instant.FromUtc(2027, 1, 3, 22, 0), jan3Available.End);
+    }
+
+    [Fact]
+    public async Task LettuceMeetConnector_CrossTimeZoneUserAndEvent_SubmitsInEventWallClockTimeZone()
+    {
+        var fixedClock = new FakeClock(Instant.FromUtc(2026, 12, 25, 10, 0));
+        string? mutationBody = null;
+
+        var handler = new StubHttpMessageHandler(async req =>
+        {
+            var body = await req.Content!.ReadAsStringAsync();
+            if (body.Contains("EventQuery", StringComparison.Ordinal))
+            {
+                return JsonResponse(
+                    """
+                    {
+                      "data": {
+                        "event": {
+                          "id": "lm-ny",
+                          "title": "Transatlantic Sync",
+                          "type": 0,
+                          "pollStartTime": "09:00:00Z",
+                          "pollEndTime": "17:00:00Z",
+                          "timeZone": "America/New_York",
+                          "pollDates": ["2026-12-28"],
+                          "isScheduled": false,
+                          "pollResponses": []
+                        }
+                      }
+                    }
+                    """);
+            }
+
+            mutationBody = body;
+            return JsonResponse("""{ "data": { "createPollResponse": { "pollResponse": { "id": "resp-ny" } } } }""");
+        });
+
+        using var http = new HttpClient(handler);
+        var connector = new LettuceMeetConnector(
+            http,
+            new AvailabilityEngine(),
+            fixedClock,
+            NullLogger<LettuceMeetConnector>.Instance);
+
+        var poll = new SyncedPoll
+        {
+            UserId = Guid.NewGuid(),
+            Provider = PollProvider.LettuceMeet,
+            PollUrl = "https://lettucemeet.com/l/lm-ny",
+            ExternalPollId = "lm-ny",
+            ParticipantName = "Alice",
+            RespectWorkingHours = false
+        };
+
+        var settings = new UserSettings
+        {
+            UserId = poll.UserId,
+            TimeZoneId = "Europe/Amsterdam",
+            BufferBeforeMinutes = 0,
+            BufferAfterMinutes = 0,
+            WeeklyWindows = UserSettings.CreateDefaultWindows()
+        };
+
+        // User is busy 15:00-16:00 CET = 14:00-15:00 UTC = 09:00-10:00 EST -> available 10:00-17:00 EST
+        var busy = new[]
+        {
+            new Interval(Instant.FromUtc(2026, 12, 28, 14, 0), Instant.FromUtc(2026, 12, 28, 15, 0))
+        };
+
+        var result = await connector.SyncAsync(CreateSyncContext(
+            poll,
+            settings,
+            null,
+            (_, _) => Task.FromResult<IReadOnlyList<Interval>>(busy)));
+
+        Assert.Equal(PollSyncStatus.Synced, result.Status);
+        Assert.Equal(16, result.SlotsEvaluated);
+        Assert.Equal(14, result.SlotsMarkedAvailable);
+        Assert.Equal(
+            [("2026-12-28T10:00:00Z", "2026-12-28T17:00:00Z")],
+            ExtractLettuceMeetAvailabilities(mutationBody!));
+    }
+
+    [Fact]
+    public async Task LettuceMeetConnector_TwentyFourHourPoll_DoesNotMergeAcrossPollDays()
+    {
+        var fixedClock = new FakeClock(Instant.FromUtc(2026, 12, 25, 10, 0));
+        string? mutationBody = null;
+
+        var handler = new StubHttpMessageHandler(async req =>
+        {
+            var body = await req.Content!.ReadAsStringAsync();
+            if (body.Contains("EventQuery", StringComparison.Ordinal))
+            {
+                return JsonResponse(
+                    """
+                    {
+                      "data": {
+                        "event": {
+                          "id": "lm-24h",
+                          "title": "On-Call Coverage",
+                          "type": 0,
+                          "pollStartTime": "00:00:00Z",
+                          "pollEndTime": "00:00:00Z",
+                          "timeZone": "Europe/Amsterdam",
+                          "pollDates": ["2026-12-28", "2026-12-29"],
+                          "isScheduled": false,
+                          "pollResponses": []
+                        }
+                      }
+                    }
+                    """);
+            }
+
+            mutationBody = body;
+            return JsonResponse("""{ "data": { "createPollResponse": { "pollResponse": { "id": "resp-24h" } } } }""");
+        });
+
+        using var http = new HttpClient(handler);
+        var connector = new LettuceMeetConnector(
+            http,
+            new AvailabilityEngine(),
+            fixedClock,
+            NullLogger<LettuceMeetConnector>.Instance);
+
+        var poll = new SyncedPoll
+        {
+            UserId = Guid.NewGuid(),
+            Provider = PollProvider.LettuceMeet,
+            PollUrl = "https://lettucemeet.com/l/lm-24h",
+            ExternalPollId = "lm-24h",
+            ParticipantName = "Alice",
+            RespectWorkingHours = false
+        };
+
+        var result = await connector.SyncAsync(CreateSyncContext(
+            poll,
+            new UserSettings { UserId = poll.UserId, TimeZoneId = "Europe/Amsterdam", BufferBeforeMinutes = 0, BufferAfterMinutes = 0 },
+            null,
+            (_, _) => Task.FromResult<IReadOnlyList<Interval>>([])));
+
+        Assert.Equal(PollSyncStatus.Synced, result.Status);
+        Assert.Equal(96, result.SlotsEvaluated);
+        Assert.Equal(96, result.SlotsMarkedAvailable);
+        Assert.Equal(
+            [
+                ("2026-12-28T00:00:00Z", "2026-12-29T00:00:00Z"),
+                ("2026-12-29T00:00:00Z", "2026-12-30T00:00:00Z")
+            ],
+            ExtractLettuceMeetAvailabilities(mutationBody!));
+    }
+
+    [Fact]
+    public async Task LettuceMeetConnector_OvernightPollWindow_PreservesSlotsAfterMidnight()
+    {
+        var fixedClock = new FakeClock(Instant.FromUtc(2026, 12, 25, 10, 0));
+        string? mutationBody = null;
+
+        var handler = new StubHttpMessageHandler(async req =>
+        {
+            var body = await req.Content!.ReadAsStringAsync();
+            if (body.Contains("EventQuery", StringComparison.Ordinal))
+            {
+                return JsonResponse(
+                    """
+                    {
+                      "data": {
+                        "event": {
+                          "id": "lm-overnight",
+                          "title": "Late Gaming Session",
+                          "type": 0,
+                          "pollStartTime": "22:00:00Z",
+                          "pollEndTime": "02:00:00Z",
+                          "timeZone": "Europe/Amsterdam",
+                          "pollDates": ["2026-12-28"],
+                          "isScheduled": false,
+                          "pollResponses": []
+                        }
+                      }
+                    }
+                    """);
+            }
+
+            mutationBody = body;
+            return JsonResponse("""{ "data": { "createPollResponse": { "pollResponse": { "id": "resp-night" } } } }""");
+        });
+
+        using var http = new HttpClient(handler);
+        var connector = new LettuceMeetConnector(
+            http,
+            new AvailabilityEngine(),
+            fixedClock,
+            NullLogger<LettuceMeetConnector>.Instance);
+
+        var poll = new SyncedPoll
+        {
+            UserId = Guid.NewGuid(),
+            Provider = PollProvider.LettuceMeet,
+            PollUrl = "https://lettucemeet.com/l/lm-overnight",
+            ExternalPollId = "lm-overnight",
+            ParticipantName = "Alice",
+            RespectWorkingHours = false
+        };
+
+        // Busy 23:00-00:00 CET (22:00-23:00 UTC) -> free 22:00-23:00 and 00:00-02:00 CET
+        var busy = new[]
+        {
+            new Interval(Instant.FromUtc(2026, 12, 28, 22, 0), Instant.FromUtc(2026, 12, 28, 23, 0))
+        };
+
+        var result = await connector.SyncAsync(CreateSyncContext(
+            poll,
+            new UserSettings { UserId = poll.UserId, TimeZoneId = "Europe/Amsterdam", BufferBeforeMinutes = 0, BufferAfterMinutes = 0 },
+            null,
+            (_, _) => Task.FromResult<IReadOnlyList<Interval>>(busy)));
+
+        Assert.Equal(PollSyncStatus.Synced, result.Status);
+        Assert.Equal(8, result.SlotsEvaluated);
+        Assert.Equal(6, result.SlotsMarkedAvailable);
+        Assert.Equal(
+            [
+                ("2026-12-28T22:00:00Z", "2026-12-28T23:00:00Z"),
+                ("2026-12-29T00:00:00Z", "2026-12-29T02:00:00Z")
+            ],
+            ExtractLettuceMeetAvailabilities(mutationBody!));
+    }
+
+    [Fact]
+    public async Task LettuceMeetConnector_DstTransitions_KeepCleanThirtyMinuteWallClockGrid()
+    {
+        // Europe/Amsterdam springs forward on 2026-03-29 (02:00 -> 03:00) and falls back on 2026-10-25 (03:00 -> 02:00).
+        var fixedClock = new FakeClock(Instant.FromUtc(2026, 3, 1, 10, 0));
+        string? mutationBody = null;
+
+        var handler = new StubHttpMessageHandler(async req =>
+        {
+            var body = await req.Content!.ReadAsStringAsync();
+            if (body.Contains("EventQuery", StringComparison.Ordinal))
+            {
+                return JsonResponse(
+                    """
+                    {
+                      "data": {
+                        "event": {
+                          "id": "lm-dst",
+                          "title": "DST Maintenance",
+                          "type": 0,
+                          "pollStartTime": "01:00:00Z",
+                          "pollEndTime": "04:00:00Z",
+                          "timeZone": "Europe/Amsterdam",
+                          "pollDates": ["2026-03-29", "2026-10-25"],
+                          "isScheduled": false,
+                          "pollResponses": []
+                        }
+                      }
+                    }
+                    """);
+            }
+
+            mutationBody = body;
+            return JsonResponse("""{ "data": { "createPollResponse": { "pollResponse": { "id": "resp-dst" } } } }""");
+        });
+
+        using var http = new HttpClient(handler);
+        var connector = new LettuceMeetConnector(
+            http,
+            new AvailabilityEngine(),
+            fixedClock,
+            NullLogger<LettuceMeetConnector>.Instance);
+
+        var poll = new SyncedPoll
+        {
+            UserId = Guid.NewGuid(),
+            Provider = PollProvider.LettuceMeet,
+            PollUrl = "https://lettucemeet.com/l/lm-dst",
+            ExternalPollId = "lm-dst",
+            ParticipantName = "Alice",
+            RespectWorkingHours = false
+        };
+
+        // On 2026-03-29: 01:00 CET = 00:00 UTC, 01:30 CET = 00:30 UTC, 03:00 CEST = 01:00 UTC.
+        // Busy 01:00-02:00 UTC (03:00-04:00 CEST, which also covers AtLeniently(02:00) and AtLeniently(02:30)).
+        // On 2026-10-25: 02:00 CEST = 00:00 UTC, 02:30 CEST = 00:30 UTC, 03:00 CET = 02:00 UTC.
+        // Busy 00:00-00:30 UTC -> blocks 02:00-02:30 wall-clock slot cleanly.
+        var busy = new[]
+        {
+            new Interval(Instant.FromUtc(2026, 3, 29, 1, 0), Instant.FromUtc(2026, 3, 29, 2, 0)),
+            new Interval(Instant.FromUtc(2026, 10, 25, 0, 0), Instant.FromUtc(2026, 10, 25, 0, 30))
+        };
+
+        var result = await connector.SyncAsync(CreateSyncContext(
+            poll,
+            new UserSettings { UserId = poll.UserId, TimeZoneId = "Europe/Amsterdam", BufferBeforeMinutes = 0, BufferAfterMinutes = 0 },
+            null,
+            (_, _) => Task.FromResult<IReadOnlyList<Interval>>(busy)));
+
+        Assert.Equal(PollSyncStatus.Synced, result.Status);
+        // 2 days x 6 wall-clock half-hour slots (01:00..04:00) = 12 slots
+        Assert.Equal(12, result.SlotsEvaluated);
+        Assert.Equal(
+            [
+                ("2026-03-29T01:00:00Z", "2026-03-29T02:00:00Z"),
+                ("2026-10-25T01:00:00Z", "2026-10-25T02:00:00Z"),
+                ("2026-10-25T02:30:00Z", "2026-10-25T04:00:00Z")
+            ],
+            ExtractLettuceMeetAvailabilities(mutationBody!));
+    }
+
+    [Fact]
+    public async Task LettuceMeetConnector_NullOrUnknownEventTimeZone_FallsBackToUserSettingsThenUtc()
+    {
+        var fixedClock = new FakeClock(Instant.FromUtc(2026, 12, 25, 10, 0));
+        string? mutationBody = null;
+
+        var handler = new StubHttpMessageHandler(async req =>
+        {
+            var body = await req.Content!.ReadAsStringAsync();
+            if (body.Contains("EventQuery", StringComparison.Ordinal))
+            {
+                return JsonResponse(
+                    """
+                    {
+                      "data": {
+                        "event": {
+                          "id": "lm-null-tz",
+                          "title": "No TZ Poll",
+                          "type": 0,
+                          "pollStartTime": "15:00:00Z",
+                          "pollEndTime": "17:00:00Z",
+                          "timeZone": null,
+                          "pollDates": ["2026-12-28"],
+                          "isScheduled": false,
+                          "pollResponses": []
+                        }
+                      }
+                    }
+                    """);
+            }
+
+            mutationBody = body;
+            return JsonResponse("""{ "data": { "createPollResponse": { "pollResponse": { "id": "resp-null-tz" } } } }""");
+        });
+
+        using var http = new HttpClient(handler);
+        var connector = new LettuceMeetConnector(
+            http,
+            new AvailabilityEngine(),
+            fixedClock,
+            NullLogger<LettuceMeetConnector>.Instance);
+
+        var poll = new SyncedPoll
+        {
+            UserId = Guid.NewGuid(),
+            Provider = PollProvider.LettuceMeet,
+            PollUrl = "https://lettucemeet.com/l/lm-null-tz",
+            ExternalPollId = "lm-null-tz",
+            ParticipantName = "Alice",
+            RespectWorkingHours = false
+        };
+
+        // Busy 15:00-16:00 CET (14:00-15:00 UTC) -> should fall back to user's Europe/Amsterdam timezone
+        var busy = new[]
+        {
+            new Interval(Instant.FromUtc(2026, 12, 28, 14, 0), Instant.FromUtc(2026, 12, 28, 15, 0))
+        };
+
+        var result = await connector.SyncAsync(CreateSyncContext(
+            poll,
+            new UserSettings { UserId = poll.UserId, TimeZoneId = "Europe/Amsterdam", BufferBeforeMinutes = 0, BufferAfterMinutes = 0 },
+            null,
+            (_, _) => Task.FromResult<IReadOnlyList<Interval>>(busy)));
+
+        Assert.Equal(PollSyncStatus.Synced, result.Status);
+        Assert.Equal(
+            [("2026-12-28T16:00:00Z", "2026-12-28T17:00:00Z")],
+            ExtractLettuceMeetAvailabilities(mutationBody!));
+
+        // Both invalid -> UTC
+        Assert.Equal(DateTimeZone.Utc, LettuceMeetConnector.ResolveEventTimeZone("Invalid/Zone", "Also/Invalid"));
+    }
+
+    [Fact]
+    public async Task LettuceMeetConnector_AllSlotsBusy_StillSubmitsEmptyAvailabilitiesArray()
+    {
+        var fixedClock = new FakeClock(Instant.FromUtc(2026, 12, 25, 10, 0));
+        string? mutationBody = null;
+
+        var handler = new StubHttpMessageHandler(async req =>
+        {
+            var body = await req.Content!.ReadAsStringAsync();
+            if (body.Contains("EventQuery", StringComparison.Ordinal))
+            {
+                return JsonResponse(
+                    """
+                    {
+                      "data": {
+                        "event": {
+                          "id": "lm-empty",
+                          "title": "Busy Day",
+                          "type": 0,
+                          "pollStartTime": "15:00:00Z",
+                          "pollEndTime": "17:00:00Z",
+                          "timeZone": "Europe/Amsterdam",
+                          "pollDates": ["2026-12-28"],
+                          "isScheduled": false,
+                          "pollResponses": []
+                        }
+                      }
+                    }
+                    """);
+            }
+
+            mutationBody = body;
+            return JsonResponse("""{ "data": { "createPollResponse": { "pollResponse": { "id": "resp-empty" } } } }""");
+        });
+
+        using var http = new HttpClient(handler);
+        var connector = new LettuceMeetConnector(
+            http,
+            new AvailabilityEngine(),
+            fixedClock,
+            NullLogger<LettuceMeetConnector>.Instance);
+
+        var poll = new SyncedPoll
+        {
+            UserId = Guid.NewGuid(),
+            Provider = PollProvider.LettuceMeet,
+            PollUrl = "https://lettucemeet.com/l/lm-empty",
+            ExternalPollId = "lm-empty",
+            ParticipantName = "Alice",
+            RespectWorkingHours = false
+        };
+
+        var busy = new[]
+        {
+            new Interval(Instant.FromUtc(2026, 12, 28, 14, 0), Instant.FromUtc(2026, 12, 28, 16, 0))
+        };
+
+        var result = await connector.SyncAsync(CreateSyncContext(
+            poll,
+            new UserSettings { UserId = poll.UserId, TimeZoneId = "Europe/Amsterdam", BufferBeforeMinutes = 0, BufferAfterMinutes = 0 },
+            null,
+            (_, _) => Task.FromResult<IReadOnlyList<Interval>>(busy)));
+
+        Assert.Equal(PollSyncStatus.Synced, result.Status);
+        Assert.Equal(4, result.SlotsEvaluated);
+        Assert.Equal(0, result.SlotsMarkedAvailable);
+        Assert.Empty(ExtractLettuceMeetAvailabilities(mutationBody!));
+    }
+
+    private static List<(string Start, string End)> ExtractLettuceMeetAvailabilities(string graphQlBody)
+    {
+        using var doc = System.Text.Json.JsonDocument.Parse(graphQlBody);
+        return doc.RootElement
+            .GetProperty("variables")
+            .GetProperty("input")
+            .GetProperty("availabilities")
+            .EnumerateArray()
+            .Select(el => (el.GetProperty("start").GetString()!, el.GetProperty("end").GetString()!))
+            .ToList();
+    }
+
+    [Fact]
     public async Task TimefulConnector_SpecificDates_SubmitsAvailabilityAndIfNeededForBufferOverlap()
     {
         var fixedClock = new FakeClock(Instant.FromUtc(2026, 12, 10, 8, 0));
