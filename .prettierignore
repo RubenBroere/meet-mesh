@@ -1,0 +1,16 @@
+# VCS & hooks
+.git/
+src/MeetMesh.Web/.husky/_/
+
+# Build & dependency outputs
+bin/
+obj/
+dist/
+coverage/
+node_modules/
+
+# Generated & tool-managed files
+src/MeetMesh.Api/wwwroot/
+src/MeetMesh.Web/src/generated/
+src/MeetMesh.Web/package-lock.json
+dotnet-tools.json

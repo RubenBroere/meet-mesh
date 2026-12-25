@@ -52,12 +52,17 @@ Generated files live in `src/MeetMesh.Web/src/generated/` (gitignored). On fresh
 
 ```bash
 # Backend (.NET 10 + Testcontainers PostgreSQL 17)
+dotnet tool restore
+dotnet csharpier check .         # or `dotnet csharpier format .` to auto-format
 dotnet build MeetMesh.slnx -c Release
 dotnet test MeetMesh.slnx -c Release
 dotnet list MeetMesh.slnx package --vulnerable --include-transitive
 
-# Frontend (React 19 + Vitest)
+# Frontend & repo-wide formatting (React 19 + Vitest + Prettier)
 cd src/MeetMesh.Web
+npm run format:check             # or `npm run format` to auto-format repo-wide
 npm run lint && npm run typecheck && npm test && npm run build
 npm audit --omit=dev
 ```
+
+Pre-commit hooks (Husky + `lint-staged`, configured automatically on `npm install` in `src/MeetMesh.Web`) auto-format staged C#/XML files with CSharpier and staged frontend/config/doc files with Prettier.

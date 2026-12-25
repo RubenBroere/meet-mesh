@@ -7,10 +7,10 @@ insert_final_newline = true
 trim_trailing_whitespace = true
 indent_style = space
 
-[*.{cs,csproj,props,targets,xml,slnx}]
+[*.cs]
 indent_size = 4
 
-[*.{ts,tsx,js,jsx,json,yml,yaml,css,html,md}]
+[*.{csproj,props,targets,xml,slnx,ts,tsx,js,jsx,json,yml,yaml,css,html,md}]
 indent_size = 2
 
 [*.cs]
