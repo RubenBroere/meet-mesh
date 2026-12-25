@@ -33,13 +33,7 @@ updates:
       - dependencies
       - frontend
     groups:
-      frontend-production:
-        dependency-type: production
-        update-types:
-          - minor
-          - patch
-      frontend-development:
-        dependency-type: development
+      frontend-minor-and-patch:
         update-types:
           - minor
           - patch
