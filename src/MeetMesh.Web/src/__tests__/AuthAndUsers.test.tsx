@@ -224,6 +224,7 @@ describe('Built-in authentication & admin users UI', () => {
             email: 'bob@meet-mesh.local',
             displayName: 'Bob Host',
             isAdmin: false,
+            accentTheme: 'SoftClay',
           }}
           onAccountDeleted={onAccountDeleted}
         />
@@ -244,5 +245,104 @@ describe('Built-in authentication & admin users UI', () => {
       expect.stringContaining('/api/auth/account/delete'),
       expect.objectContaining({ method: 'POST' }),
     );
+  });
+
+  it('renders all 10 accent themes in Appearance and persists selection immediately on click', async () => {
+    delete document.documentElement.dataset.accent;
+    window.localStorage.clear();
+    document.head.innerHTML = `<link rel="icon" type="image/svg+xml" href="initial" />`;
+
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      if (url.endsWith('/api/auth/account/theme') && init?.method === 'PUT') {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              id: 'user-2',
+              email: 'bob@meet-mesh.local',
+              displayName: 'Bob Host',
+              isAdmin: false,
+              accentTheme: 'OliveSage',
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          ),
+        );
+      }
+      return Promise.resolve(new Response(JSON.stringify({}), { status: 200 }));
+    });
+
+    const client = createQueryClient();
+    render(
+      <QueryClientProvider client={client}>
+        <AccountSettingsSection
+          user={{
+            id: 'user-2',
+            email: 'bob@meet-mesh.local',
+            displayName: 'Bob Host',
+            isAdmin: false,
+            accentTheme: 'SoftClay',
+          }}
+        />
+      </QueryClientProvider>,
+    );
+
+    const radios = screen.getAllByRole('radio');
+    expect(radios).toHaveLength(10);
+    expect(screen.getByRole('radio', { name: /soft clay/i })).toHaveAttribute('aria-checked', 'true');
+
+    const oliveRadio = screen.getByRole('radio', { name: /olive sage/i });
+    fireEvent.click(oliveRadio);
+
+    expect(oliveRadio).toHaveAttribute('aria-checked', 'true');
+    expect(document.documentElement.dataset.accent).toBe('OliveSage');
+
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith(
+        expect.stringContaining('/api/auth/account/theme'),
+        expect.objectContaining({
+          method: 'PUT',
+          body: JSON.stringify({ accentTheme: 'OliveSage' }),
+        }),
+      ),
+    );
+  });
+
+  it('rolls back accent theme and shows an error alert if saving fails', async () => {
+    delete document.documentElement.dataset.accent;
+    window.localStorage.clear();
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      if (url.endsWith('/api/auth/account/theme') && init?.method === 'PUT') {
+        return Promise.resolve(
+          new Response(JSON.stringify({ error: 'Theme save failed.' }), {
+            status: 500,
+            headers: { 'Content-Type': 'application/json' },
+          }),
+        );
+      }
+      return Promise.resolve(new Response(JSON.stringify({}), { status: 200 }));
+    });
+
+    const client = createQueryClient();
+    render(
+      <QueryClientProvider client={client}>
+        <AccountSettingsSection
+          user={{
+            id: 'user-2',
+            email: 'bob@meet-mesh.local',
+            displayName: 'Bob Host',
+            isAdmin: false,
+            accentTheme: 'SoftClay',
+          }}
+        />
+      </QueryClientProvider>,
+    );
+
+    fireEvent.click(screen.getByRole('radio', { name: /steel blue/i }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Theme save failed.');
+    expect(screen.getByRole('radio', { name: /soft clay/i })).toHaveAttribute('aria-checked', 'true');
+    expect(document.documentElement.dataset.accent).toBeUndefined();
   });
 });

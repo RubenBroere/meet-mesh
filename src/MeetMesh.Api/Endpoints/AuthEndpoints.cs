@@ -36,7 +36,7 @@ public static class AuthEndpoints
                 var user = await principal.GetRequiredCurrentUserAsync(db, clock, ct);
                 return Results.Ok(new AuthStateDto(
                     true,
-                    new AuthUserDto(user.Id, user.Email, user.DisplayName, user.IsAdmin)));
+                    new AuthUserDto(user.Id, user.Email, user.DisplayName, user.IsAdmin, user.AccentTheme)));
             }
             catch (UnauthorizedAccessException)
             {
@@ -135,7 +135,7 @@ public static class AuthEndpoints
 
             return Results.Ok(new AuthStateDto(
                 true,
-                new AuthUserDto(user.Id, user.Email, user.DisplayName, user.IsAdmin)));
+                new AuthUserDto(user.Id, user.Email, user.DisplayName, user.IsAdmin, user.AccentTheme)));
         })
         .AllowAnonymous()
         .RequireRateLimiting("auth")
@@ -284,7 +284,7 @@ public static class AuthEndpoints
 
             return Results.Ok(new AuthStateDto(
                 true,
-                new AuthUserDto(user.Id, user.Email, user.DisplayName, user.IsAdmin)));
+                new AuthUserDto(user.Id, user.Email, user.DisplayName, user.IsAdmin, user.AccentTheme)));
         })
         .AllowAnonymous()
         .RequireRateLimiting("auth")
@@ -393,10 +393,38 @@ public static class AuthEndpoints
                     new AuthenticationProperties { IsPersistent = true });
             }
 
-            return Results.Ok(new AuthUserDto(user.Id, user.Email, user.DisplayName, user.IsAdmin));
+            return Results.Ok(new AuthUserDto(user.Id, user.Email, user.DisplayName, user.IsAdmin, user.AccentTheme));
         })
         .WithName("updateAccountProfile")
         .WithSummary("Updates the current user's display name.")
+        .Produces<AuthUserDto>(StatusCodes.Status200OK)
+        .Produces<ApiErrorResponse>(StatusCodes.Status400BadRequest);
+
+        accountGroup.MapPut("/theme", async (
+            UpdateAccountThemeRequest request,
+            ClaimsPrincipal principal,
+            MeetMeshDbContext db,
+            IClock clock,
+            CancellationToken ct) =>
+        {
+            if (!Enum.IsDefined(request.AccentTheme))
+            {
+                return Results.BadRequest(new ApiErrorResponse("Invalid accent theme."));
+            }
+
+            var user = await principal.GetRequiredCurrentUserAsync(db, clock, ct);
+            user.AccentTheme = request.AccentTheme;
+            await db.SaveChangesAsync(ct);
+
+            return Results.Ok(new AuthUserDto(
+                user.Id,
+                user.Email,
+                user.DisplayName,
+                user.IsAdmin,
+                user.AccentTheme));
+        })
+        .WithName("updateAccountTheme")
+        .WithSummary("Updates the current user's workspace accent color theme.")
         .Produces<AuthUserDto>(StatusCodes.Status200OK)
         .Produces<ApiErrorResponse>(StatusCodes.Status400BadRequest);
 

@@ -9,7 +9,7 @@ public static class PublicLegalEndpoints
 {
     internal const string PolicyEffectiveDate = "December 19, 2026";
     private const string FaviconHref =
-        "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='4' fill='%23E09132'/%3E%3Cpath d='M8 23V9h3.4l4.6 8.4L20.6 9H24v14h-2.9v-8.8L17.2 21h-2.4l-3.9-6.8V23H8z' fill='%23111214'/%3E%3C/svg%3E";
+        "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='4' fill='%23D4927A'/%3E%3Cpath d='M8 23V9h3.4l4.6 8.4L20.6 9H24v14h-2.9v-8.8L17.2 21h-2.4l-3.9-6.8V23H8z' fill='%23111214'/%3E%3C/svg%3E";
 
     public static IEndpointRouteBuilder MapPublicPagesEndpoints(this IEndpointRouteBuilder app)
     {
@@ -201,7 +201,7 @@ public static class PublicLegalEndpoints
       -webkit-font-smoothing: antialiased;
     }
     a:focus-visible, button:focus-visible {
-      outline: 2px solid #E09132;
+      outline: 2px solid #D4927A;
       outline-offset: 2px;
     }
     .skip-link {
@@ -228,7 +228,7 @@ public static class PublicLegalEndpoints
       clip: auto;
       white-space: normal;
       border-radius: 4px;
-      background: #E09132;
+      background: #D4927A;
       padding: 8px 12px;
       font-size: 12px;
       line-height: 1;
@@ -274,7 +274,7 @@ public static class PublicLegalEndpoints
       height: 20px;
       flex-shrink: 0;
       border-radius: 2px;
-      background: #E09132;
+      background: #D4927A;
       color: #111214;
       font-family: var(--font-mono);
       font-size: 12px;
@@ -315,8 +315,8 @@ public static class PublicLegalEndpoints
       height: 26px;
       padding: 0 8px;
       border-radius: 4px;
-      border: 1px solid #E09132;
-      background: #E09132;
+      border: 1px solid #D4927A;
+      background: #D4927A;
       color: #111214;
       font-size: 11px;
       font-weight: 700;
@@ -326,8 +326,8 @@ public static class PublicLegalEndpoints
       transition: background-color 120ms ease, border-color 120ms ease;
     }
     .nav-links a.nav-cta:hover {
-      background: #EBA248;
-      border-color: #EBA248;
+      background: #DFA38D;
+      border-color: #DFA38D;
       color: #111214;
       text-decoration: none;
     }
@@ -456,7 +456,7 @@ public static class PublicLegalEndpoints
       border-radius: 4px;
       background: #17181B;
       border: 1px solid #32353C;
-      border-left: 3px solid #E09132;
+      border-left: 3px solid #D4927A;
     }
     .callout p { margin: 0; color: #DEDCD7; }
     .table-wrap {
@@ -489,7 +489,7 @@ public static class PublicLegalEndpoints
     }
     tr:last-child td { border-bottom: none; }
     a {
-      color: #EBB060;
+      color: #E8B6A3;
       text-decoration: none;
       text-underline-offset: 2px;
     }

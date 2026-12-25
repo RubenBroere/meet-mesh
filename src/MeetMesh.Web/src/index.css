@@ -10,21 +10,21 @@
   --color-surface: #17181B;       /* Header, sidebar, cards, inspector, sheets */
   --color-elevated: #1F2024;      /* Buttons, hovered/selected rows */
   --color-active: #27292E;        /* Button hover/active fill */
-  --color-today: #1C1A17;         /* Today column header tint under 2px amber rule */
+  --color-today: #1E1715;         /* Today column header tint under 2px accent rule */
 
   --color-hairline: #23252A;      /* 1px structural dividers & gridlines */
   --color-border-strong: #32353C; /* Inputs, buttons, cards, chips, overlays */
   --color-border-hover: #464A54;  /* Hovered control & grid-item border */
 
-  /* Warm Alabaster Ink & Warm Amber Accent */
+  /* Warm Alabaster Ink & Soft Clay Default Accent */
   --color-ink-primary: #DEDCD7;   /* 12.95:1 AAA on #17181B */
   --color-ink-secondary: #9C9A95; /* 6.31:1 AA+ on #17181B */
   --color-ink-muted: #898782;     /* 4.53:1 AA on #1F2024 | 4.95:1 on #17181B | 5.22:1 on #111214 */
-  --color-ink-on-accent: #111214; /* 7.38:1 AAA on #E09132 */
+  --color-ink-on-accent: #111214; /* 7.31:1 AAA on #D4927A */
 
-  --color-accent: #E09132;        /* Primary CTAs, active rail bar, now needle, focus ring */
-  --color-accent-hover: #EBA248;  /* Primary button hover */
-  --color-accent-text: #EBB060;   /* 9.22:1 AAA on #17181B (links, today numeral, +1d chip) */
+  --color-accent: #D4927A;        /* Primary CTAs, active rail bar, now needle, focus ring */
+  --color-accent-hover: #DFA38D;  /* Primary button hover */
+  --color-accent-text: #E8B6A3;   /* 9.85:1 AAA on #17181B (links, today numeral, +1d chip) */
 
   /* Neutral Left-Bar Chips & Calendar Poll-Slot Wells */
   --color-chip-base: #1D1F23;
@@ -44,8 +44,8 @@
   --color-conflict-slot-bg: #231516;
   --color-conflict-slot-border: #592A2D;
 
-  --color-syncing-bar: #E09132;
-  --color-syncing-ink: #EBB060;
+  --color-syncing-bar: #D4927A;
+  --color-syncing-ink: #E8B6A3;
 
   /* Hybrid Radii */
   --radius-grid: 0px;
@@ -56,6 +56,88 @@
 
 :root {
   color-scheme: dark;
+}
+
+/* Per-account accent theme overrides (default SoftClay comes from @theme above) */
+:root[data-accent="OliveSage"] {
+  --color-accent: #98B56A;
+  --color-accent-hover: #A9C57E;
+  --color-accent-text: #BCD496;
+  --color-today: #181C14;
+  --color-syncing-bar: #98B56A;
+  --color-syncing-ink: #BCD496;
+}
+
+:root[data-accent="WarmSand"] {
+  --color-accent: #C7B38B;
+  --color-accent-hover: #D5C39E;
+  --color-accent-text: #DFD0B2;
+  --color-today: #1C1A16;
+  --color-syncing-bar: #C7B38B;
+  --color-syncing-ink: #DFD0B2;
+}
+
+:root[data-accent="MutedCitrine"] {
+  --color-accent: #B8BC66;
+  --color-accent-hover: #C6CA7A;
+  --color-accent-text: #D4D790;
+  --color-today: #1B1C14;
+  --color-syncing-bar: #B8BC66;
+  --color-syncing-ink: #D4D790;
+}
+
+:root[data-accent="DustyRose"] {
+  --color-accent: #D48A9A;
+  --color-accent-hover: #DF9DAA;
+  --color-accent-text: #E8B1BD;
+  --color-today: #1E1618;
+  --color-syncing-bar: #D48A9A;
+  --color-syncing-ink: #E8B1BD;
+}
+
+:root[data-accent="Alabaster"] {
+  --color-accent: #D4D2CC;
+  --color-accent-hover: #E2E0DA;
+  --color-accent-text: #E6E4DF;
+  --color-today: #1B1C20;
+  --color-syncing-bar: #D4D2CC;
+  --color-syncing-ink: #E6E4DF;
+}
+
+:root[data-accent="SteelBlue"] {
+  --color-accent: #5BA8E0;
+  --color-accent-hover: #70B7EA;
+  --color-accent-text: #82C3F0;
+  --color-today: #141B22;
+  --color-syncing-bar: #5BA8E0;
+  --color-syncing-ink: #82C3F0;
+}
+
+:root[data-accent="SlateCyan"] {
+  --color-accent: #4EB0C4;
+  --color-accent-hover: #63BFD1;
+  --color-accent-text: #7ACEE0;
+  --color-today: #141C1F;
+  --color-syncing-bar: #4EB0C4;
+  --color-syncing-ink: #7ACEE0;
+}
+
+:root[data-accent="SeafoamTeal"] {
+  --color-accent: #46B39E;
+  --color-accent-hover: #5AC2AE;
+  --color-accent-text: #72D4C1;
+  --color-today: #131D1B;
+  --color-syncing-bar: #46B39E;
+  --color-syncing-ink: #72D4C1;
+}
+
+:root[data-accent="WarmAmber"] {
+  --color-accent: #E09132;
+  --color-accent-hover: #EBA248;
+  --color-accent-text: #EBB060;
+  --color-today: #1C1A17;
+  --color-syncing-bar: #E09132;
+  --color-syncing-ink: #EBB060;
 }
 
 @layer base {

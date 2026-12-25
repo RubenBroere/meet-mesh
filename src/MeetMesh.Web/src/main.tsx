@@ -10,7 +10,12 @@ import '@fontsource/ibm-plex-mono/700.css';
 import { queryClient } from './api/queryClient';
 import { App } from './App';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { applyAccentTheme, loadCachedAccentTheme } from './utils/accentTheme';
 import './index.css';
+
+if (window.location.pathname.toLowerCase().startsWith('/app')) {
+  applyAccentTheme(loadCachedAccentTheme());
+}
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

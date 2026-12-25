@@ -1,12 +1,19 @@
-import { useId, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   getGetMeQueryKey,
   useChangePassword,
   useDeleteAccount,
   useUpdateAccountProfile,
+  useUpdateAccountTheme,
 } from '../generated/endpoints/auth/auth';
-import type { AuthUserDto } from '../types';
+import type { AccentTheme, AuthStateDto, AuthUserDto } from '../types';
+import {
+  ACCENT_THEMES,
+  applyAccentTheme,
+  resolveAccentTheme,
+  saveCachedAccentTheme,
+} from '../utils/accentTheme';
 import { ConfirmDialog } from './ConfirmDialog';
 import { AlertNotice } from './ui/AlertNotice';
 import { SectionCard } from './ui/SectionCard';
@@ -19,12 +26,25 @@ interface Props {
 export function AccountSettingsSection({ user, onAccountDeleted }: Props) {
   const queryClient = useQueryClient();
   const updateProfileMutation = useUpdateAccountProfile();
+  const updateThemeMutation = useUpdateAccountTheme();
   const changePasswordMutation = useChangePassword();
   const deleteAccountMutation = useDeleteAccount();
 
   const [displayName, setDisplayName] = useState(user.displayName);
   const [profileMessage, setProfileMessage] = useState<string | null>(null);
   const [profileError, setProfileError] = useState<string | null>(null);
+
+  const persistedTheme = resolveAccentTheme(user.accentTheme);
+  const [optimisticTheme, setOptimisticTheme] = useState<{
+    base: AccentTheme;
+    value: AccentTheme;
+  } | null>(null);
+  const [themeError, setThemeError] = useState<string | null>(null);
+  const themeRequestSeqRef = useRef(0);
+  const selectedTheme =
+    optimisticTheme && optimisticTheme.base === persistedTheme
+      ? optimisticTheme.value
+      : persistedTheme;
 
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
@@ -41,6 +61,43 @@ export function AccountSettingsSection({ user, onAccountDeleted }: Props) {
   const newPasswordId = useId();
   const confirmPasswordId = useId();
   const deletePasswordId = useId();
+
+  const handleSelectTheme = async (nextTheme: AccentTheme) => {
+    if (nextTheme === selectedTheme && !themeError) {
+      return;
+    }
+
+    const seq = ++themeRequestSeqRef.current;
+    setThemeError(null);
+    setOptimisticTheme({ base: persistedTheme, value: nextTheme });
+    applyAccentTheme(nextTheme);
+    saveCachedAccentTheme(nextTheme);
+
+    try {
+      const updatedUser = await updateThemeMutation.mutateAsync({
+        data: { accentTheme: nextTheme },
+      });
+      if (seq !== themeRequestSeqRef.current) {
+        return;
+      }
+      const savedTheme = resolveAccentTheme(updatedUser.accentTheme);
+      queryClient.setQueryData<AuthStateDto>(getGetMeQueryKey(), {
+        authenticated: true,
+        user: updatedUser,
+      });
+      setOptimisticTheme({ base: persistedTheme, value: savedTheme });
+      applyAccentTheme(savedTheme);
+      saveCachedAccentTheme(savedTheme);
+    } catch (err) {
+      if (seq !== themeRequestSeqRef.current) {
+        return;
+      }
+      setOptimisticTheme(null);
+      applyAccentTheme(persistedTheme);
+      saveCachedAccentTheme(persistedTheme);
+      setThemeError(err instanceof Error ? err.message : 'Failed to update accent theme.');
+    }
+  };
 
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -177,6 +234,61 @@ export function AccountSettingsSection({ user, onAccountDeleted }: Props) {
           </div>
         </SectionCard>
       </form>
+
+      <SectionCard
+        title="Appearance"
+        subtitle="Choose the accent color for your signed-in workspace. Public pages and the sign-in screen always use Soft Clay."
+        bodyClassName="space-y-3 p-4"
+      >
+        <div
+          role="radiogroup"
+          aria-label="Accent color theme"
+          className="grid grid-cols-1 gap-2 sm:grid-cols-2"
+        >
+          {ACCENT_THEMES.map((option) => {
+            const isSelected = selectedTheme === option.id;
+            return (
+              <button
+                key={option.id}
+                type="button"
+                role="radio"
+                aria-checked={isSelected}
+                onClick={() => void handleSelectTheme(option.id)}
+                className={`flex min-h-[40px] cursor-pointer items-center justify-between gap-3 rounded-[var(--radius-control)] border px-3 py-2 text-left transition-colors ${
+                  isSelected
+                    ? 'border-accent border-l-2 border-l-accent bg-elevated text-ink-primary'
+                    : 'border-border-strong bg-canvas text-ink-secondary hover:border-border-hover hover:bg-elevated hover:text-ink-primary'
+                }`}
+              >
+                <span className="flex min-w-0 items-center gap-2.5">
+                  <span
+                    aria-hidden="true"
+                    className="h-3 w-3 shrink-0 rounded-[var(--radius-chip)] border border-well"
+                    style={{ backgroundColor: option.accent }}
+                  />
+                  <span
+                    className={`truncate text-[13px] leading-[18px] ${
+                      isSelected ? 'font-bold text-ink-primary' : 'font-medium'
+                    }`}
+                  >
+                    {option.label}
+                  </span>
+                  {option.isDefault && (
+                    <span className="shrink-0 rounded-[var(--radius-chip)] border border-hairline bg-surface px-1.5 py-0.5 font-mono text-[10px] leading-none text-ink-muted">
+                      Default
+                    </span>
+                  )}
+                </span>
+                <span className="shrink-0 font-mono text-[11px] text-ink-muted num">
+                  {option.accent}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
+        {themeError && <AlertNotice tone="error">{themeError}</AlertNotice>}
+      </SectionCard>
 
       <form onSubmit={handleChangePassword}>
         <SectionCard
