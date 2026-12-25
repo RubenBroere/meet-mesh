@@ -14,7 +14,7 @@ export const DEFAULT_ACCENT_THEME: AccentTheme = 'SoftClay';
 export const ACCENT_THEME_STORAGE_KEY = 'meetmesh:accent-theme';
 
 /**
- * Canonical 10 WCAG AAA-verified accent palettes (DESIGN.md §3.2).
+ * Canonical 10 WCAG AAA-verified accent palettes (see DESIGN.md).
  * SoftClay is the default for all accounts and always used on public & sign-in views.
  */
 export const ACCENT_THEMES: readonly AccentThemeOption[] = [

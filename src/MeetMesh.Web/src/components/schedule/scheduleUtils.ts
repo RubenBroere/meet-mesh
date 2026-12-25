@@ -140,7 +140,7 @@ const MONTH_LONG_NAMES = [
   'December',
 ];
 
-/** Purple-free 8-color calendar & group palette (DESIGN.md §3.3). */
+/** Purple-free 8-color calendar & group palette (see DESIGN.md). */
 export const CALENDAR_PALETTE = [
   { name: 'Warm Copper', bar: '#D99045', surface: '#1E1914' },
   { name: 'Muted Cyan', bar: '#529FAE', surface: '#141E21' },
