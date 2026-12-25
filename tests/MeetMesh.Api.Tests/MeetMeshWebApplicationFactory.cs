@@ -61,55 +61,63 @@ public sealed class MeetMeshWebApplicationFactory : WebApplicationFactory<Progra
         builder.ConfigureServices(services =>
         {
             const string selectorScheme = "TestOrCookie";
-            services.AddAuthentication(options =>
-            {
-                options.DefaultScheme = selectorScheme;
-                options.DefaultAuthenticateScheme = selectorScheme;
-                options.DefaultChallengeScheme = selectorScheme;
-                options.DefaultForbidScheme = selectorScheme;
-            })
-            .AddPolicyScheme(selectorScheme, "Select TestAuth or Cookie", options =>
-            {
-                options.ForwardDefaultSelector = context =>
-                    context.Request.Headers.ContainsKey(TestAuthHandler.UserHeader)
-                        ? TestAuthHandler.SchemeName
-                        : CookieAuthenticationDefaults.AuthenticationScheme;
-            })
-            .AddScheme<AuthenticationSchemeOptions, TestAuthHandler>(TestAuthHandler.SchemeName, _ => { });
+            services
+                .AddAuthentication(options =>
+                {
+                    options.DefaultScheme = selectorScheme;
+                    options.DefaultAuthenticateScheme = selectorScheme;
+                    options.DefaultChallengeScheme = selectorScheme;
+                    options.DefaultForbidScheme = selectorScheme;
+                })
+                .AddPolicyScheme(selectorScheme, "Select TestAuth or Cookie", options =>
+                {
+                    options.ForwardDefaultSelector = context =>
+                        context.Request.Headers.ContainsKey(TestAuthHandler.UserHeader)
+                            ? TestAuthHandler.SchemeName
+                            : CookieAuthenticationDefaults.AuthenticationScheme;
+                })
+                .AddScheme<AuthenticationSchemeOptions, TestAuthHandler>(
+                    TestAuthHandler.SchemeName,
+                    _ => { }
+                );
 
             services.RemoveAll<IPollConnector>();
             services.AddScoped<IPollConnector>(sp => new TestPollConnector(
                 PollProvider.LettuceMeet,
                 sp.GetRequiredService<IAvailabilityEngine>(),
-                sp.GetRequiredService<IClock>()));
+                sp.GetRequiredService<IClock>()
+            ));
             services.AddScoped<IPollConnector>(sp => new TestPollConnector(
                 PollProvider.Datumprikker,
                 sp.GetRequiredService<IAvailabilityEngine>(),
-                sp.GetRequiredService<IClock>()));
+                sp.GetRequiredService<IClock>()
+            ));
             services.AddScoped<IPollConnector>(sp => new TestPollConnector(
                 PollProvider.Timeful,
                 sp.GetRequiredService<IAvailabilityEngine>(),
-                sp.GetRequiredService<IClock>()));
+                sp.GetRequiredService<IClock>()
+            ));
         });
     }
 
     public HttpClient CreateAuthenticatedClient(string userKey)
     {
-        var client = CreateClient(new WebApplicationFactoryClientOptions
-        {
-            AllowAutoRedirect = false
-        });
+        var client = CreateClient(
+            new WebApplicationFactoryClientOptions { AllowAutoRedirect = false }
+        );
         client.DefaultRequestHeaders.Add(TestAuthHandler.UserHeader, userKey);
         return client;
     }
 
     public HttpClient CreateCookieClient()
     {
-        var client = CreateClient(new WebApplicationFactoryClientOptions
-        {
-            AllowAutoRedirect = false,
-            HandleCookies = true
-        });
+        var client = CreateClient(
+            new WebApplicationFactoryClientOptions
+            {
+                AllowAutoRedirect = false,
+                HandleCookies = true,
+            }
+        );
         client.DefaultRequestHeaders.Add("X-Requested-With", "XMLHttpRequest");
         return client;
     }
@@ -119,7 +127,8 @@ public sealed class MeetMeshWebApplicationFactory : WebApplicationFactory<Progra
         string password,
         string displayName,
         bool isAdmin = false,
-        bool isActive = true)
+        bool isActive = true
+    )
     {
         using var scope = Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<MeetMeshDbContext>();
@@ -136,7 +145,7 @@ public sealed class MeetMeshWebApplicationFactory : WebApplicationFactory<Progra
             IsActive = isActive,
             SecurityStamp = hasher.GenerateSecurityStamp(),
             CreatedAt = now,
-            Settings = LocalAuthExtensions.CreateDefaultSettings(now)
+            Settings = LocalAuthExtensions.CreateDefaultSettings(now),
         };
 
         db.Users.Add(user);
@@ -151,14 +160,18 @@ public sealed class TestAuthHandler(
     UrlEncoder encoder,
     MeetMeshDbContext db,
     IPasswordHashingService hasher,
-    IClock clock) : AuthenticationHandler<AuthenticationSchemeOptions>(options, logger, encoder)
+    IClock clock
+) : AuthenticationHandler<AuthenticationSchemeOptions>(options, logger, encoder)
 {
     public const string SchemeName = "TestAuth";
     public const string UserHeader = "X-Test-User";
 
     protected override async Task<AuthenticateResult> HandleAuthenticateAsync()
     {
-        if (!Request.Headers.TryGetValue(UserHeader, out var values) || string.IsNullOrWhiteSpace(values.FirstOrDefault()))
+        if (
+            !Request.Headers.TryGetValue(UserHeader, out var values)
+            || string.IsNullOrWhiteSpace(values.FirstOrDefault())
+        )
         {
             return AuthenticateResult.NoResult();
         }
@@ -170,7 +183,7 @@ public sealed class TestAuthHandler(
         {
             "alice" => "Alice Admin",
             "bob" => "Bob Host",
-            _ => userKey
+            _ => userKey,
         };
 
         var user = await db.Users.FirstOrDefaultAsync(u => u.Email == email);
@@ -186,7 +199,7 @@ public sealed class TestAuthHandler(
                 IsActive = true,
                 SecurityStamp = hasher.GenerateSecurityStamp(),
                 CreatedAt = now,
-                Settings = LocalAuthExtensions.CreateDefaultSettings(now)
+                Settings = LocalAuthExtensions.CreateDefaultSettings(now),
             };
             db.Users.Add(user);
             try
@@ -206,7 +219,7 @@ public sealed class TestAuthHandler(
             new(ClaimTypes.NameIdentifier, user.Id.ToString()),
             new(ClaimTypes.Email, user.Email),
             new(ClaimTypes.Name, user.DisplayName),
-            new(LocalAuthExtensions.SecurityStampClaim, user.SecurityStamp)
+            new(LocalAuthExtensions.SecurityStampClaim, user.SecurityStamp),
         };
 
         if (user.IsAdmin)
@@ -224,11 +237,15 @@ public sealed class TestAuthHandler(
 file sealed class TestPollConnector(
     PollProvider provider,
     IAvailabilityEngine availabilityEngine,
-    IClock clock) : IPollConnector
+    IClock clock
+) : IPollConnector
 {
     public PollProvider Provider => provider;
 
-    public async Task<PollSyncResult> SyncAsync(PollSyncContext context, CancellationToken ct = default)
+    public async Task<PollSyncResult> SyncAsync(
+        PollSyncContext context,
+        CancellationToken ct = default
+    )
     {
         var url = context.Poll.PollUrl;
         if (url.Contains("simulate-error", StringComparison.OrdinalIgnoreCase))
@@ -238,7 +255,8 @@ file sealed class TestPollConnector(
                     ? PollSyncErrorCode.SelectorMismatch
                     : PollSyncErrorCode.SchemaChanged,
                 "Simulated failure for integration test.",
-                transient: false);
+                transient: false
+            );
         }
 
         var now = clock.GetCurrentInstant();
@@ -247,11 +265,13 @@ file sealed class TestPollConnector(
             return PollSyncResult.Archived(
                 title: $"{Provider} Poll ({context.Poll.ExternalPollId})",
                 latestEnd: now - Duration.FromDays(1),
-                reason: "All candidate dates are in the past.");
+                reason: "All candidate dates are in the past."
+            );
         }
 
         var tomorrow = now.InUtc().Date.PlusDays(1);
-        var candidates = Enumerable.Range(9, 4)
+        var candidates = Enumerable
+            .Range(9, 4)
             .Select(hour =>
             {
                 var start = tomorrow.At(new LocalTime(hour, 0)).InUtc().ToInstant();
@@ -261,16 +281,20 @@ file sealed class TestPollConnector(
 
         var window = new Interval(
             candidates.First().Start - Duration.FromHours(1),
-            candidates.Last().End + Duration.FromHours(1));
+            candidates.Last().End + Duration.FromHours(1)
+        );
         var busyIntervals = await context.FetchBusyIntervalsAsync(window, ct);
 
         var evaluations = availabilityEngine.EvaluateCandidateSlots(
             candidates,
             busyIntervals,
             context.Settings,
-            context.RespectWorkingHours);
+            context.RespectWorkingHours
+        );
 
-        var supportsMaybe = Provider is PollProvider.Datumprikker or PollProvider.Timeful && context.MarkBufferOverlapAsMaybe;
+        var supportsMaybe =
+            Provider is PollProvider.Datumprikker or PollProvider.Timeful
+            && context.MarkBufferOverlapAsMaybe;
         var available = evaluations.Count(e => e.Status == SlotEvaluationStatus.Available);
         var maybe = supportsMaybe
             ? evaluations.Count(e => e.Status == SlotEvaluationStatus.BufferConflict)
@@ -282,19 +306,22 @@ file sealed class TestPollConnector(
                 e.Slot.End,
                 IsAllDay: false,
                 e.Status,
-                e.Status == SlotEvaluationStatus.Available
-                    ? PollSlotVote.Available
+                e.Status == SlotEvaluationStatus.Available ? PollSlotVote.Available
                     : e.Status == SlotEvaluationStatus.BufferConflict && supportsMaybe
                         ? PollSlotVote.Maybe
-                        : PollSlotVote.Unavailable)));
+                    : PollSlotVote.Unavailable
+            ))
+        );
 
         return PollSyncResult.Success(
             evaluated: evaluations.Count,
             available: available,
             maybe: maybe,
             title: context.Poll.Title ?? $"{Provider} Poll ({context.Poll.ExternalPollId})",
-            responseId: context.Poll.ExternalResponseId ?? $"test-resp-{context.Poll.ExternalPollId}",
+            responseId: context.Poll.ExternalResponseId
+                ?? $"test-resp-{context.Poll.ExternalPollId}",
             latestEnd: candidates.Last().End,
-            evaluatedSlots: evaluatedSlots);
+            evaluatedSlots: evaluatedSlots
+        );
     }
 }

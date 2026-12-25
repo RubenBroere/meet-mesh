@@ -83,7 +83,7 @@ export function PollCard({
           </span>
 
           <span
-            className="hidden text-right font-mono text-[11px] font-medium text-ink-secondary num sm:block"
+            className="num hidden text-right font-mono text-[11px] font-medium text-ink-secondary sm:block"
             title={
               poll.latestAttempt && poll.latestAttempt.slotsEvaluated > 0
                 ? `${poll.latestAttempt.slotsMarkedAvailable} available of ${poll.latestAttempt.slotsEvaluated} slots`
@@ -94,8 +94,10 @@ export function PollCard({
           </span>
 
           <span
-            className="text-right font-mono text-[11px] font-medium text-ink-muted num"
-            title={poll.lastSyncedAt ? new Date(poll.lastSyncedAt).toLocaleString() : 'Never synced'}
+            className="num text-right font-mono text-[11px] font-medium text-ink-muted"
+            title={
+              poll.lastSyncedAt ? new Date(poll.lastSyncedAt).toLocaleString() : 'Never synced'
+            }
           >
             {lastSyncedLabel}
           </span>

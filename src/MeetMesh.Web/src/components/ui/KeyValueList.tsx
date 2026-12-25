@@ -19,7 +19,7 @@ export function KeyValueList({ items, className = '' }: Props) {
           <dt className="shrink-0 text-ink-secondary">{item.label}</dt>
           <dd
             className={`min-w-0 text-right text-ink-primary ${
-              item.mono ? 'font-mono text-[11px] num' : 'num'
+              item.mono ? 'num font-mono text-[11px]' : 'num'
             }`}
           >
             {item.value}

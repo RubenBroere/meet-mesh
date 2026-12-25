@@ -177,7 +177,10 @@ describe('App navigation and workspace shell', () => {
     );
 
     await waitFor(() =>
-      expect(screen.getByRole('tab', { name: 'Calendar' })).toHaveAttribute('aria-selected', 'true'),
+      expect(screen.getByRole('tab', { name: 'Calendar' })).toHaveAttribute(
+        'aria-selected',
+        'true',
+      ),
     );
 
     expect(screen.getByRole('tab', { name: 'Polls' })).toBeInTheDocument();
@@ -212,7 +215,10 @@ describe('App navigation and workspace shell', () => {
     );
 
     await waitFor(() =>
-      expect(screen.getByRole('tab', { name: 'Calendar' })).toHaveAttribute('aria-selected', 'true'),
+      expect(screen.getByRole('tab', { name: 'Calendar' })).toHaveAttribute(
+        'aria-selected',
+        'true',
+      ),
     );
 
     expect(screen.queryByRole('tab', { name: 'Users' })).not.toBeInTheDocument();
@@ -303,7 +309,10 @@ describe('App navigation and workspace shell', () => {
     );
 
     await waitFor(() =>
-      expect(screen.getByRole('tab', { name: 'Calendar' })).toHaveAttribute('aria-selected', 'true'),
+      expect(screen.getByRole('tab', { name: 'Calendar' })).toHaveAttribute(
+        'aria-selected',
+        'true',
+      ),
     );
 
     fireEvent.click(screen.getByRole('tab', { name: /^polls$/i }));
@@ -335,7 +344,10 @@ describe('App navigation and workspace shell', () => {
     );
 
     await waitFor(() =>
-      expect(screen.getByRole('tab', { name: 'Calendar' })).toHaveAttribute('aria-selected', 'true'),
+      expect(screen.getByRole('tab', { name: 'Calendar' })).toHaveAttribute(
+        'aria-selected',
+        'true',
+      ),
     );
     expect(screen.getByText('Feb 15 – 21, 2027')).toBeInTheDocument();
     expect(screen.getByLabelText('Active filters')).toHaveTextContent('Evening Social');
@@ -397,7 +409,10 @@ describe('App navigation and workspace shell', () => {
 
     // OAuth callback routes straight to Settings -> Calendars
     await waitFor(() =>
-      expect(screen.getByRole('tab', { name: 'Settings' })).toHaveAttribute('aria-selected', 'true'),
+      expect(screen.getByRole('tab', { name: 'Settings' })).toHaveAttribute(
+        'aria-selected',
+        'true',
+      ),
     );
     expect(await screen.findByRole('tab', { name: 'Calendars' })).toHaveAttribute(
       'aria-selected',
@@ -434,7 +449,10 @@ describe('App navigation and workspace shell', () => {
     );
 
     await waitFor(() =>
-      expect(screen.getByRole('tab', { name: 'Calendar' })).toHaveAttribute('aria-selected', 'true'),
+      expect(screen.getByRole('tab', { name: 'Calendar' })).toHaveAttribute(
+        'aria-selected',
+        'true',
+      ),
     );
 
     // No standalone Sign out button exposed in header before opening AccountMenu
@@ -493,7 +511,10 @@ describe('App navigation and workspace shell', () => {
     );
 
     await waitFor(() =>
-      expect(screen.getByRole('tab', { name: 'Calendar' })).toHaveAttribute('aria-selected', 'true'),
+      expect(screen.getByRole('tab', { name: 'Calendar' })).toHaveAttribute(
+        'aria-selected',
+        'true',
+      ),
     );
 
     fireEvent.click(screen.getByRole('button', { name: /ruben/i }));

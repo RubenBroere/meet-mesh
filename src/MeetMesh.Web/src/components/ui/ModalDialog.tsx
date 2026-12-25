@@ -42,7 +42,7 @@ export function ModalDialog({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center scrim p-4"
+      className="scrim fixed inset-0 z-50 flex items-center justify-center p-4"
       role="presentation"
       onClick={(e) => {
         if (e.target === e.currentTarget && !busy) {

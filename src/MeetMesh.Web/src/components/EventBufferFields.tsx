@@ -107,9 +107,7 @@ export function EventBufferFields(props: EventBufferFieldsProps) {
   })();
 
   const isUsingInherited =
-    props.mode === 'inherit' &&
-    props.beforeText.trim() === '' &&
-    props.afterText.trim() === '';
+    props.mode === 'inherit' && props.beforeText.trim() === '' && props.afterText.trim() === '';
 
   const beforePlaceholder =
     props.mode === 'inherit'
@@ -260,7 +258,7 @@ export function EventBufferFields(props: EventBufferFieldsProps) {
                 aria-pressed={isActive}
                 onClick={() => handlePresetClick(mins)}
                 title={`Set event buffer to ${mins} minutes before and after`}
-                className={`segmented-btn font-mono text-[11px] num ${
+                className={`segmented-btn num font-mono text-[11px] ${
                   isActive ? 'segmented-btn-active' : ''
                 }`}
               >

@@ -14,40 +14,57 @@ public static class PublicLegalEndpoints
     public static IEndpointRouteBuilder MapPublicPagesEndpoints(this IEndpointRouteBuilder app)
     {
         app.MapGet("/", (HttpContext httpContext, AppBuildInfo buildInfo) =>
-        {
-            httpContext.Response.Headers.CacheControl = "public, max-age=300";
-            var html = RenderLandingPageHtml(buildInfo);
-            return Results.Content(html, "text/html; charset=utf-8");
-        })
-        .AllowAnonymous()
-        .ExcludeFromDescription();
+            {
+                httpContext.Response.Headers.CacheControl = "public, max-age=300";
+                var html = RenderLandingPageHtml(buildInfo);
+                return Results.Content(html, "text/html; charset=utf-8");
+            })
+            .AllowAnonymous()
+            .ExcludeFromDescription();
 
-        app.MapGet("/privacy", (HttpContext httpContext, IOptions<MeetMeshOptions> options, AppBuildInfo buildInfo) =>
-        {
-            httpContext.Response.Headers.CacheControl = "public, max-age=300";
-            var supportEmail = options.Value.SupportEmail?.Trim();
-            var siteOrigin = ResolveSafeDisplayOrigin(httpContext, options.Value);
-            var html = RenderPrivacyPolicyHtml(supportEmail, siteOrigin, buildInfo);
-            return Results.Content(html, "text/html; charset=utf-8");
-        })
-        .AllowAnonymous()
-        .ExcludeFromDescription();
+        app.MapGet(
+                "/privacy",
+                (
+                    HttpContext httpContext,
+                    IOptions<MeetMeshOptions> options,
+                    AppBuildInfo buildInfo
+                ) =>
+                {
+                    httpContext.Response.Headers.CacheControl = "public, max-age=300";
+                    var supportEmail = options.Value.SupportEmail?.Trim();
+                    var siteOrigin = ResolveSafeDisplayOrigin(httpContext, options.Value);
+                    var html = RenderPrivacyPolicyHtml(supportEmail, siteOrigin, buildInfo);
+                    return Results.Content(html, "text/html; charset=utf-8");
+                }
+            )
+            .AllowAnonymous()
+            .ExcludeFromDescription();
 
-        app.MapGet("/terms", (HttpContext httpContext, IOptions<MeetMeshOptions> options, AppBuildInfo buildInfo) =>
-        {
-            httpContext.Response.Headers.CacheControl = "public, max-age=300";
-            var supportEmail = options.Value.SupportEmail?.Trim();
-            var siteOrigin = ResolveSafeDisplayOrigin(httpContext, options.Value);
-            var html = RenderTermsOfServiceHtml(supportEmail, siteOrigin, buildInfo);
-            return Results.Content(html, "text/html; charset=utf-8");
-        })
-        .AllowAnonymous()
-        .ExcludeFromDescription();
+        app.MapGet(
+                "/terms",
+                (
+                    HttpContext httpContext,
+                    IOptions<MeetMeshOptions> options,
+                    AppBuildInfo buildInfo
+                ) =>
+                {
+                    httpContext.Response.Headers.CacheControl = "public, max-age=300";
+                    var supportEmail = options.Value.SupportEmail?.Trim();
+                    var siteOrigin = ResolveSafeDisplayOrigin(httpContext, options.Value);
+                    var html = RenderTermsOfServiceHtml(supportEmail, siteOrigin, buildInfo);
+                    return Results.Content(html, "text/html; charset=utf-8");
+                }
+            )
+            .AllowAnonymous()
+            .ExcludeFromDescription();
 
         return app;
     }
 
-    internal static string? ResolveSafeDisplayOrigin(HttpContext httpContext, MeetMeshOptions options)
+    internal static string? ResolveSafeDisplayOrigin(
+        HttpContext httpContext,
+        MeetMeshOptions options
+    )
     {
         var candidate = EndpointHelpers.ResolveBaseUrl(httpContext, options);
         return NormalizeSafeOrigin(candidate);
@@ -527,12 +544,16 @@ public static class PublicLegalEndpoints
     }
 """;
 
-    private static (string EncodedLabel, string EncodedTitle) FormatVersionHtml(AppBuildInfo? buildInfo)
+    private static (string EncodedLabel, string EncodedTitle) FormatVersionHtml(
+        AppBuildInfo? buildInfo
+    )
     {
-        var effective = buildInfo ?? AppBuildInfo.FromAssembly(typeof(PublicLegalEndpoints).Assembly);
+        var effective = buildInfo
+            ?? AppBuildInfo.FromAssembly(typeof(PublicLegalEndpoints).Assembly);
         return (
             WebUtility.HtmlEncode(effective.FormatDisplayLabel()),
-            WebUtility.HtmlEncode(effective.FormatDisplayTitle()));
+            WebUtility.HtmlEncode(effective.FormatDisplayTitle())
+        );
     }
 
     private static string RenderDocumentShell(
@@ -540,7 +561,8 @@ public static class PublicLegalEndpoints
         string title,
         string description,
         string mainHtml,
-        AppBuildInfo? buildInfo)
+        AppBuildInfo? buildInfo
+    )
     {
         var (versionLabel, versionTitle) = FormatVersionHtml(buildInfo);
         var homeCurrent = activePath == "/" ? " aria-current=\"page\"" : string.Empty;
@@ -563,7 +585,9 @@ public static class PublicLegalEndpoints
             footerLinks.Add("<a href=\"/terms\">Terms of Service</a>");
         }
 
-        footerLinks.Add("<a href=\"https://github.com/RubenBroere/meet-mesh\" target=\"_blank\" rel=\"noopener noreferrer\">GitHub</a>");
+        footerLinks.Add(
+            "<a href=\"https://github.com/RubenBroere/meet-mesh\" target=\"_blank\" rel=\"noopener noreferrer\">GitHub</a>"
+        );
         var footerLinksHtml = string.Join("\n        ", footerLinks);
 
         return $$"""
@@ -682,7 +706,8 @@ public static class PublicLegalEndpoints
             title: "MeetMesh — Calendar &amp; Poll Auto-Sync",
             description: "MeetMesh is an invite-only, open-source scheduling assistant that reads your Google Calendar (read-only) and subscribed .ics feeds to automatically sync availability onto LettuceMeet, Datumprikker, and Timeful polls.",
             mainHtml: mainHtml,
-            buildInfo: buildInfo);
+            buildInfo: buildInfo
+        );
     }
 
     internal static string RenderNotFoundHtml(AppBuildInfo? buildInfo = null)
@@ -707,13 +732,15 @@ public static class PublicLegalEndpoints
             title: "Page Not Found — MeetMesh",
             description: "The requested page could not be found on MeetMesh.",
             mainHtml: mainHtml,
-            buildInfo: buildInfo);
+            buildInfo: buildInfo
+        );
     }
 
     internal static string RenderPrivacyPolicyHtml(
         string? supportEmail,
         string? siteOrigin = null,
-        AppBuildInfo? buildInfo = null)
+        AppBuildInfo? buildInfo = null
+    )
     {
         var safeOrigin = NormalizeSafeOrigin(siteOrigin);
         var originClause = safeOrigin is not null
@@ -722,7 +749,10 @@ public static class PublicLegalEndpoints
         var originMeta = safeOrigin is not null
             ? $"<span><strong>Service URL:</strong> {WebUtility.HtmlEncode(safeOrigin)}</span>"
             : string.Empty;
-        var contactHtml = BuildContactHtml(supportEmail, "this Privacy Policy or how your data is handled on MeetMesh");
+        var contactHtml = BuildContactHtml(
+            supportEmail,
+            "this Privacy Policy or how your data is handled on MeetMesh"
+        );
 
         var mainHtml = $$"""
     <header class="doc-header">
@@ -1032,13 +1062,15 @@ public static class PublicLegalEndpoints
             title: "Privacy Policy — MeetMesh",
             description: "Comprehensive Privacy Policy, GDPR disclosures, and Google API Services User Data Policy (Limited Use) compliance statement for MeetMesh.",
             mainHtml: mainHtml,
-            buildInfo: buildInfo);
+            buildInfo: buildInfo
+        );
     }
 
     internal static string RenderTermsOfServiceHtml(
         string? supportEmail,
         string? siteOrigin = null,
-        AppBuildInfo? buildInfo = null)
+        AppBuildInfo? buildInfo = null
+    )
     {
         var safeOrigin = NormalizeSafeOrigin(siteOrigin);
         var originClause = safeOrigin is not null
@@ -1154,6 +1186,7 @@ public static class PublicLegalEndpoints
             title: "Terms of Service — MeetMesh",
             description: "Terms of Service for using MeetMesh calendar and scheduling poll auto-sync.",
             mainHtml: mainHtml,
-            buildInfo: buildInfo);
+            buildInfo: buildInfo
+        );
     }
 }

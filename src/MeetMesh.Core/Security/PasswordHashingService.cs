@@ -8,7 +8,7 @@ public enum PasswordVerificationResult
 {
     Failed = 0,
     Success = 1,
-    SuccessRehashNeeded = 2
+    SuccessRehashNeeded = 2,
 }
 
 public interface IPasswordHashingService
@@ -52,11 +52,13 @@ public sealed class PasswordHashingService : IPasswordHashingService
             salt,
             CurrentIterations,
             HashAlgorithmName.SHA256,
-            HashByteLength);
+            HashByteLength
+        );
 
         return string.Create(
             CultureInfo.InvariantCulture,
-            $"{CurrentFormatVersion}${CurrentIterations}${Convert.ToBase64String(salt)}${Convert.ToBase64String(hash)}");
+            $"{CurrentFormatVersion}${CurrentIterations}${Convert.ToBase64String(salt)}${Convert.ToBase64String(hash)}"
+        );
     }
 
     public PasswordVerificationResult VerifyPassword(string password, string storedHash)
@@ -67,14 +69,24 @@ public sealed class PasswordHashingService : IPasswordHashingService
         }
 
         var parts = storedHash.Split('$');
-        if (parts.Length != 4 || !string.Equals(parts[0], CurrentFormatVersion, StringComparison.Ordinal))
+        if (
+            parts.Length != 4
+            || !string.Equals(parts[0], CurrentFormatVersion, StringComparison.Ordinal)
+        )
         {
             return PasswordVerificationResult.Failed;
         }
 
-        if (!int.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out var iterations) ||
-            iterations < 10_000 ||
-            iterations > 5_000_000)
+        if (
+            !int.TryParse(
+                parts[1],
+                NumberStyles.None,
+                CultureInfo.InvariantCulture,
+                out var iterations
+            )
+            || iterations < 10_000
+            || iterations > 5_000_000
+        )
         {
             return PasswordVerificationResult.Failed;
         }
@@ -101,7 +113,8 @@ public sealed class PasswordHashingService : IPasswordHashingService
             salt,
             iterations,
             HashAlgorithmName.SHA256,
-            expectedHash.Length);
+            expectedHash.Length
+        );
 
         if (!CryptographicOperations.FixedTimeEquals(actualHash, expectedHash))
         {
@@ -158,8 +171,5 @@ public sealed class PasswordHashingService : IPasswordHashingService
     }
 
     private static string Base64UrlEncode(byte[] bytes) =>
-        Convert.ToBase64String(bytes)
-            .Replace('+', '-')
-            .Replace('/', '_')
-            .TrimEnd('=');
+        Convert.ToBase64String(bytes).Replace('+', '-').Replace('/', '_').TrimEnd('=');
 }

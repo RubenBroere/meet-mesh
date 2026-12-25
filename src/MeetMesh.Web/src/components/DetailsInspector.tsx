@@ -246,12 +246,7 @@ function PollSlotInspectorBody({
 
       <div className="flex flex-wrap items-center gap-1.5">
         {safeUrl && (
-          <a
-            href={safeUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="btn btn-sm"
-          >
+          <a href={safeUrl} target="_blank" rel="noopener noreferrer" className="btn btn-sm">
             Open poll
             <span aria-hidden="true" className="text-[12px] text-ink-muted">
               ↗
@@ -342,7 +337,7 @@ function PollRowInspectorBody({
       label: 'Event buffers',
       value: (
         <span className="inline-flex items-center justify-end gap-1.5">
-          <span className="font-mono num">
+          <span className="num font-mono">
             {poll.bufferBeforeMinutes}m / {poll.bufferAfterMinutes}m
           </span>
           {(poll.hasBufferBeforeOverride || poll.hasBufferAfterOverride) && (
@@ -373,7 +368,7 @@ function PollRowInspectorBody({
         </div>
         <h3 className="text-[15px] leading-[22px] font-bold text-ink-primary">{pollLabel}</h3>
         {poll.lastErrorMessage && (
-          <p className="rounded-[var(--radius-control)] border border-conflict-slot-border border-l-[3px] border-l-conflict-bar bg-conflict-slot-bg px-2.5 py-1.5 text-[12px] text-conflict-ink">
+          <p className="rounded-[var(--radius-control)] border border-l-[3px] border-conflict-slot-border border-l-conflict-bar bg-conflict-slot-bg px-2.5 py-1.5 text-[12px] text-conflict-ink">
             {poll.lastErrorCode !== 'None' && (
               <span className="mr-1.5 font-mono text-[11px]">{poll.lastErrorCode}</span>
             )}

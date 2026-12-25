@@ -252,9 +252,10 @@ export function App() {
   const updatePollMutation = useUpdatePoll();
   const deletePollMutation = useDeletePoll();
   const logoutMutation = useLogout();
-  const prevPollStatesRef = useRef<
-    Map<string, { status: string; lastSyncedAt: string | null }> | null
-  >(null);
+  const prevPollStatesRef = useRef<Map<
+    string,
+    { status: string; lastSyncedAt: string | null }
+  > | null>(null);
 
   // Invalidate cached calendar schedules and trigger detent-tick when a background poll finishes syncing
   useEffect(() => {
@@ -492,7 +493,10 @@ export function App() {
     saveHiddenCalendarKeys(empty);
   };
 
-  const handleInspectScheduleItem = (item: SelectedScheduleItem, activeGroupName: string | null) => {
+  const handleInspectScheduleItem = (
+    item: SelectedScheduleItem,
+    activeGroupName: string | null,
+  ) => {
     if (item.kind === 'event') {
       setInspectedItem({ kind: 'event', event: item.event, activeGroupName });
     } else {
@@ -749,7 +753,7 @@ export function App() {
               />
               <span className="truncate">All groups</span>
             </span>
-            <span className="font-mono text-[11px] text-ink-muted num">{activePolls.length}</span>
+            <span className="num font-mono text-[11px] text-ink-muted">{activePolls.length}</span>
           </button>
 
           {pollGroups.map((group) => {
@@ -771,7 +775,7 @@ export function App() {
                   />
                   <span className="truncate">{group.name}</span>
                 </span>
-                <span className="font-mono text-[11px] text-ink-muted num">{count}</span>
+                <span className="num font-mono text-[11px] text-ink-muted">{count}</span>
               </button>
             );
           })}
@@ -789,7 +793,7 @@ export function App() {
               />
               <span className="truncate">Ungrouped</span>
             </span>
-            <span className="font-mono text-[11px] text-ink-muted num">{ungroupedActiveCount}</span>
+            <span className="num font-mono text-[11px] text-ink-muted">{ungroupedActiveCount}</span>
           </button>
         </div>
       </div>
@@ -914,7 +918,7 @@ export function App() {
 
           <span
             data-testid="live-clock"
-            className="hidden h-[26px] items-center rounded-[var(--radius-chip)] border border-hairline bg-well px-2 font-mono text-[11px] font-medium text-ink-secondary num sm:inline-flex"
+            className="num hidden h-[26px] items-center rounded-[var(--radius-chip)] border border-hairline bg-well px-2 font-mono text-[11px] font-medium text-ink-secondary sm:inline-flex"
             title={resolvedTimeZone}
           >
             {formatClockWithShortTz(clockNow, resolvedTimeZone)}
@@ -968,10 +972,7 @@ export function App() {
         </aside>
 
         {/* Center Corridor */}
-        <main
-          id="main-content"
-          className="flex min-h-0 min-w-0 flex-col overflow-y-auto bg-canvas"
-        >
+        <main id="main-content" className="flex min-h-0 min-w-0 flex-col overflow-y-auto bg-canvas">
           {visibleError && (
             <div className="border-b border-hairline px-3 py-2">
               <AlertNotice
@@ -1128,7 +1129,7 @@ export function App() {
           </a>
         </div>
         <span
-          className="font-mono text-[11px] text-ink-muted num"
+          className="num font-mono text-[11px] text-ink-muted"
           title={appVersion.title}
           data-testid="app-version"
         >
@@ -1186,7 +1187,11 @@ export function App() {
       {/* Tier-2 Slide-Over Sheet: Edit Poll */}
       <SlideOverSheet
         open={editingPoll !== null}
-        title={editingPoll ? `Edit poll — ${editingPoll.title ?? editingPoll.externalPollId}` : 'Edit poll'}
+        title={
+          editingPoll
+            ? `Edit poll — ${editingPoll.title ?? editingPoll.externalPollId}`
+            : 'Edit poll'
+        }
         subtitle={editingPoll ? `${editingPoll.provider} · Assign group & overrides` : undefined}
         closeLabel="Close edit poll form"
         onClose={() => setEditingPollId(null)}

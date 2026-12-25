@@ -98,7 +98,9 @@ export function PollGroupCalendarRulesEditor({
                         <span className="text-[11px] font-normal text-ink-muted">
                           {item.sublabel}
                         </span>
-                        {!item.globallyEnabled && <StatusChip tone="maybe">Globally off</StatusChip>}
+                        {!item.globallyEnabled && (
+                          <StatusChip tone="maybe">Globally off</StatusChip>
+                        )}
                       </div>
 
                       {activeInGroup && rule.inheritGlobalFilter && (

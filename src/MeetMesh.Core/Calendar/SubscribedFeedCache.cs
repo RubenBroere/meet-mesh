@@ -8,26 +8,30 @@ public sealed record SubscribedFeedCacheEntry(
     string? ETag,
     string? LastModified,
     Instant ExpiresAt,
-    int ByteSize);
+    int ByteSize
+);
 
 public sealed record SubscribedFeedFetchOutcome(
     string? Content,
     string? ETag,
     string? LastModified,
     bool NotModified,
-    string? ErrorMessage);
+    string? ErrorMessage
+);
 
 public interface ISubscribedFeedCache
 {
     ValueTask<SubscribedFeedCacheEntry?> GetFreshAsync(
         Guid subscriptionId,
         string feedUrl,
-        CancellationToken ct = default);
+        CancellationToken ct = default
+    );
 
     ValueTask<SubscribedFeedCacheEntry?> GetStaleAsync(
         Guid subscriptionId,
         string feedUrl,
-        CancellationToken ct = default);
+        CancellationToken ct = default
+    );
 
     ValueTask SetAsync(
         Guid subscriptionId,
@@ -35,25 +39,35 @@ public interface ISubscribedFeedCache
         string content,
         string? etag,
         string? lastModified,
-        CancellationToken ct = default);
+        CancellationToken ct = default
+    );
 
     ValueTask RefreshExpiryAsync(
         Guid subscriptionId,
         string feedUrl,
         string? etag,
         string? lastModified,
-        CancellationToken ct = default);
+        CancellationToken ct = default
+    );
 
     Task<SubscribedFeedFetchOutcome> GetOrFetchAsync(
         Guid subscriptionId,
         string feedUrl,
         bool bypassCache,
-        Func<SubscribedFeedCacheEntry?, CancellationToken, Task<SubscribedFeedFetchOutcome>> fetcher,
-        CancellationToken ct = default);
+        Func<
+            SubscribedFeedCacheEntry?,
+            CancellationToken,
+            Task<SubscribedFeedFetchOutcome>
+        > fetcher,
+        CancellationToken ct = default
+    );
 
     ValueTask InvalidateAsync(Guid subscriptionId, CancellationToken ct = default);
 
-    ValueTask InvalidateManyAsync(IEnumerable<Guid> subscriptionIds, CancellationToken ct = default);
+    ValueTask InvalidateManyAsync(
+        IEnumerable<Guid> subscriptionIds,
+        CancellationToken ct = default
+    );
 }
 
 public sealed class SubscribedFeedCache(IClock clock) : ISubscribedFeedCache
@@ -66,7 +80,10 @@ public sealed class SubscribedFeedCache(IClock clock) : ISubscribedFeedCache
 
     private readonly Lock _sync = new();
     private readonly Dictionary<FeedCacheKey, SubscribedFeedCacheEntry> _entries = [];
-    private readonly ConcurrentDictionary<FeedCacheKey, Task<SubscribedFeedFetchOutcome>> _inFlight = new();
+    private readonly ConcurrentDictionary<
+        FeedCacheKey,
+        Task<SubscribedFeedFetchOutcome>
+    > _inFlight = new();
     private long _totalBytes;
 
     public int MaxEntries { get; init; } = DefaultMaxEntries;
@@ -75,7 +92,8 @@ public sealed class SubscribedFeedCache(IClock clock) : ISubscribedFeedCache
     public ValueTask<SubscribedFeedCacheEntry?> GetFreshAsync(
         Guid subscriptionId,
         string feedUrl,
-        CancellationToken ct = default)
+        CancellationToken ct = default
+    )
     {
         var key = new FeedCacheKey(subscriptionId, feedUrl);
         var now = clock.GetCurrentInstant();
@@ -93,7 +111,8 @@ public sealed class SubscribedFeedCache(IClock clock) : ISubscribedFeedCache
     public ValueTask<SubscribedFeedCacheEntry?> GetStaleAsync(
         Guid subscriptionId,
         string feedUrl,
-        CancellationToken ct = default)
+        CancellationToken ct = default
+    )
     {
         var key = new FeedCacheKey(subscriptionId, feedUrl);
         lock (_sync)
@@ -108,12 +127,19 @@ public sealed class SubscribedFeedCache(IClock clock) : ISubscribedFeedCache
         string content,
         string? etag,
         string? lastModified,
-        CancellationToken ct = default)
+        CancellationToken ct = default
+    )
     {
         var key = new FeedCacheKey(subscriptionId, feedUrl);
         var now = clock.GetCurrentInstant();
         var byteSize = checked(content.Length * sizeof(char));
-        var entry = new SubscribedFeedCacheEntry(content, etag, lastModified, now + DefaultTtl, byteSize);
+        var entry = new SubscribedFeedCacheEntry(
+            content,
+            etag,
+            lastModified,
+            now + DefaultTtl,
+            byteSize
+        );
 
         lock (_sync)
         {
@@ -142,7 +168,8 @@ public sealed class SubscribedFeedCache(IClock clock) : ISubscribedFeedCache
         string feedUrl,
         string? etag,
         string? lastModified,
-        CancellationToken ct = default)
+        CancellationToken ct = default
+    )
     {
         var key = new FeedCacheKey(subscriptionId, feedUrl);
         var now = clock.GetCurrentInstant();
@@ -154,7 +181,7 @@ public sealed class SubscribedFeedCache(IClock clock) : ISubscribedFeedCache
                 {
                     ETag = etag ?? existing.ETag,
                     LastModified = lastModified ?? existing.LastModified,
-                    ExpiresAt = now + DefaultTtl
+                    ExpiresAt = now + DefaultTtl,
                 };
             }
         }
@@ -166,8 +193,13 @@ public sealed class SubscribedFeedCache(IClock clock) : ISubscribedFeedCache
         Guid subscriptionId,
         string feedUrl,
         bool bypassCache,
-        Func<SubscribedFeedCacheEntry?, CancellationToken, Task<SubscribedFeedFetchOutcome>> fetcher,
-        CancellationToken ct = default)
+        Func<
+            SubscribedFeedCacheEntry?,
+            CancellationToken,
+            Task<SubscribedFeedFetchOutcome>
+        > fetcher,
+        CancellationToken ct = default
+    )
     {
         var key = new FeedCacheKey(subscriptionId, feedUrl);
 
@@ -185,7 +217,8 @@ public sealed class SubscribedFeedCache(IClock clock) : ISubscribedFeedCache
                         fresh.ETag,
                         fresh.LastModified,
                         NotModified: false,
-                        ErrorMessage: null);
+                        ErrorMessage: null
+                    );
                 }
 
                 if (_inFlight.TryGetValue(key, out var existingTask))
@@ -202,7 +235,9 @@ public sealed class SubscribedFeedCache(IClock clock) : ISubscribedFeedCache
                 }
             }
 
-            var tcs = new TaskCompletionSource<SubscribedFeedFetchOutcome>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var tcs = new TaskCompletionSource<SubscribedFeedFetchOutcome>(
+                TaskCreationOptions.RunContinuationsAsynchronously
+            );
             var ownedTask = tcs.Task;
 
             if (!bypassCache)
@@ -233,17 +268,31 @@ public sealed class SubscribedFeedCache(IClock clock) : ISubscribedFeedCache
                 SubscribedFeedFetchOutcome finalOutcome;
                 if (outcome.NotModified && stale is not null)
                 {
-                    await RefreshExpiryAsync(subscriptionId, feedUrl, outcome.ETag, outcome.LastModified, CancellationToken.None);
+                    await RefreshExpiryAsync(
+                        subscriptionId,
+                        feedUrl,
+                        outcome.ETag,
+                        outcome.LastModified,
+                        CancellationToken.None
+                    );
                     finalOutcome = new SubscribedFeedFetchOutcome(
                         stale.Content,
                         outcome.ETag ?? stale.ETag,
                         outcome.LastModified ?? stale.LastModified,
                         NotModified: true,
-                        ErrorMessage: null);
+                        ErrorMessage: null
+                    );
                 }
                 else if (outcome.ErrorMessage is null && outcome.Content is not null)
                 {
-                    await SetAsync(subscriptionId, feedUrl, outcome.Content, outcome.ETag, outcome.LastModified, CancellationToken.None);
+                    await SetAsync(
+                        subscriptionId,
+                        feedUrl,
+                        outcome.Content,
+                        outcome.ETag,
+                        outcome.LastModified,
+                        CancellationToken.None
+                    );
                     finalOutcome = outcome;
                 }
                 else
@@ -266,7 +315,9 @@ public sealed class SubscribedFeedCache(IClock clock) : ISubscribedFeedCache
             }
             finally
             {
-                _inFlight.TryRemove(new KeyValuePair<FeedCacheKey, Task<SubscribedFeedFetchOutcome>>(key, ownedTask));
+                _inFlight.TryRemove(
+                    new KeyValuePair<FeedCacheKey, Task<SubscribedFeedFetchOutcome>>(key, ownedTask)
+                );
             }
         }
     }
@@ -275,7 +326,9 @@ public sealed class SubscribedFeedCache(IClock clock) : ISubscribedFeedCache
     {
         lock (_sync)
         {
-            var keysToRemove = _entries.Keys.Where(k => k.SubscriptionId == subscriptionId).ToList();
+            var keysToRemove = _entries
+                .Keys.Where(k => k.SubscriptionId == subscriptionId)
+                .ToList();
             foreach (var key in keysToRemove)
             {
                 if (_entries.Remove(key, out var removed))
@@ -288,7 +341,10 @@ public sealed class SubscribedFeedCache(IClock clock) : ISubscribedFeedCache
         return ValueTask.CompletedTask;
     }
 
-    public ValueTask InvalidateManyAsync(IEnumerable<Guid> subscriptionIds, CancellationToken ct = default)
+    public ValueTask InvalidateManyAsync(
+        IEnumerable<Guid> subscriptionIds,
+        CancellationToken ct = default
+    )
     {
         var idSet = subscriptionIds as HashSet<Guid> ?? [.. subscriptionIds];
         if (idSet.Count == 0)

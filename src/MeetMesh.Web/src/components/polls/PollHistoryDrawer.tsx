@@ -21,11 +21,7 @@ export function PollHistoryDrawer({ pollId, pollUpdatedAt, timeZone = 'UTC' }: P
   const attempts = attemptsQuery.data ?? null;
   const rawError: unknown = attemptsQuery.error;
   const error =
-    rawError instanceof Error
-      ? rawError.message
-      : rawError
-        ? 'Failed to load sync history.'
-        : null;
+    rawError instanceof Error ? rawError.message : rawError ? 'Failed to load sync history.' : null;
 
   return (
     <div className="space-y-2 border-t border-hairline pt-3">
@@ -59,13 +55,10 @@ export function PollHistoryDrawer({ pollId, pollUpdatedAt, timeZone = 'UTC' }: P
             return (
               <div
                 key={a.id}
-                className="border-b border-hairline px-2.5 py-1.5 font-mono text-[11px] leading-[15px] last:border-b-0 num"
+                className="num border-b border-hairline px-2.5 py-1.5 font-mono text-[11px] leading-[15px] last:border-b-0"
               >
                 <div className="flex items-center justify-between gap-2">
-                  <span
-                    className="text-ink-muted"
-                    title={new Date(a.startedAt).toLocaleString()}
-                  >
+                  <span className="text-ink-muted" title={new Date(a.startedAt).toLocaleString()}>
                     {formatHourMinute(a.startedAt, timeZone)}
                   </span>
                   <span
@@ -85,7 +78,10 @@ export function PollHistoryDrawer({ pollId, pollUpdatedAt, timeZone = 'UTC' }: P
                   </span>
                 </div>
                 {a.errorMessage && (
-                  <p className="mt-0.5 truncate font-sans text-[11px] text-conflict-ink" title={a.errorMessage}>
+                  <p
+                    className="mt-0.5 truncate font-sans text-[11px] text-conflict-ink"
+                    title={a.errorMessage}
+                  >
                     {a.errorMessage}
                   </p>
                 )}

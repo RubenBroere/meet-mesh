@@ -2,11 +2,11 @@ version: 2
 
 updates:
   - package-ecosystem: nuget
-    directory: "/"
+    directory: '/'
     schedule:
       interval: weekly
       day: monday
-      time: "05:00"
+      time: '05:00'
       timezone: UTC
     open-pull-requests-limit: 5
     labels:
@@ -22,11 +22,11 @@ updates:
       - dependency-name: Microsoft.Playwright
 
   - package-ecosystem: npm
-    directory: "/src/MeetMesh.Web"
+    directory: '/src/MeetMesh.Web'
     schedule:
       interval: weekly
       day: monday
-      time: "05:00"
+      time: '05:00'
       timezone: UTC
     open-pull-requests-limit: 5
     labels:
@@ -39,11 +39,11 @@ updates:
           - patch
 
   - package-ecosystem: github-actions
-    directory: "/"
+    directory: '/'
     schedule:
       interval: weekly
       day: monday
-      time: "05:00"
+      time: '05:00'
       timezone: UTC
     open-pull-requests-limit: 5
     labels:
@@ -56,11 +56,11 @@ updates:
           - patch
 
   - package-ecosystem: docker
-    directory: "/"
+    directory: '/'
     schedule:
       interval: weekly
       day: monday
-      time: "05:00"
+      time: '05:00'
       timezone: UTC
     open-pull-requests-limit: 5
     labels:

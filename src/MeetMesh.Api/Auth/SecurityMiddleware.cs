@@ -7,38 +7,38 @@ namespace MeetMesh.Api.Auth;
 public sealed class SecurityHeadersMiddleware(RequestDelegate next, IHostEnvironment environment)
 {
     private const string SpaCsp =
-        "default-src 'self'; " +
-        "script-src 'self'; " +
-        "style-src 'self' 'unsafe-inline'; " +
-        "img-src 'self' data:; " +
-        "font-src 'self'; " +
-        "connect-src 'self'; " +
-        "object-src 'none'; " +
-        "base-uri 'self'; " +
-        "frame-ancestors 'none'";
+        "default-src 'self'; "
+        + "script-src 'self'; "
+        + "style-src 'self' 'unsafe-inline'; "
+        + "img-src 'self' data:; "
+        + "font-src 'self'; "
+        + "connect-src 'self'; "
+        + "object-src 'none'; "
+        + "base-uri 'self'; "
+        + "frame-ancestors 'none'";
 
     private const string HangfireCsp =
-        "default-src 'self'; " +
-        "script-src 'self' 'unsafe-inline'; " +
-        "style-src 'self' 'unsafe-inline'; " +
-        "img-src 'self' data:; " +
-        "font-src 'self' data:; " +
-        "connect-src 'self'; " +
-        "object-src 'none'; " +
-        "base-uri 'self'; " +
-        "frame-ancestors 'none'";
+        "default-src 'self'; "
+        + "script-src 'self' 'unsafe-inline'; "
+        + "style-src 'self' 'unsafe-inline'; "
+        + "img-src 'self' data:; "
+        + "font-src 'self' data:; "
+        + "connect-src 'self'; "
+        + "object-src 'none'; "
+        + "base-uri 'self'; "
+        + "frame-ancestors 'none'";
 
     private const string DevApiDocsCsp =
-        "default-src 'self'; " +
-        "script-src 'self' 'unsafe-inline' 'unsafe-eval'; " +
-        "style-src 'self' 'unsafe-inline'; " +
-        "img-src 'self' data: blob:; " +
-        "font-src 'self' data: https://fonts.scalar.com; " +
-        "connect-src 'self'; " +
-        "worker-src 'self' blob:; " +
-        "object-src 'none'; " +
-        "base-uri 'self'; " +
-        "frame-ancestors 'none'";
+        "default-src 'self'; "
+        + "script-src 'self' 'unsafe-inline' 'unsafe-eval'; "
+        + "style-src 'self' 'unsafe-inline'; "
+        + "img-src 'self' data: blob:; "
+        + "font-src 'self' data: https://fonts.scalar.com; "
+        + "connect-src 'self'; "
+        + "worker-src 'self' blob:; "
+        + "object-src 'none'; "
+        + "base-uri 'self'; "
+        + "frame-ancestors 'none'";
 
     public Task InvokeAsync(HttpContext context)
     {
@@ -50,9 +50,16 @@ public sealed class SecurityHeadersMiddleware(RequestDelegate next, IHostEnviron
             headers.TryAdd("Referrer-Policy", "strict-origin-when-cross-origin");
             headers.TryAdd("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
 
-            var isHangfire = context.Request.Path.StartsWithSegments("/hangfire", StringComparison.OrdinalIgnoreCase);
-            var isDevApiDocs = environment.IsDevelopment() &&
-                               context.Request.Path.StartsWithSegments("/api-docs", StringComparison.OrdinalIgnoreCase);
+            var isHangfire = context.Request.Path.StartsWithSegments(
+                "/hangfire",
+                StringComparison.OrdinalIgnoreCase
+            );
+            var isDevApiDocs =
+                environment.IsDevelopment()
+                && context.Request.Path.StartsWithSegments(
+                    "/api-docs",
+                    StringComparison.OrdinalIgnoreCase
+                );
 
             var csp = isDevApiDocs ? DevApiDocsCsp : (isHangfire ? HangfireCsp : SpaCsp);
             headers.TryAdd("Content-Security-Policy", csp);
@@ -74,19 +81,26 @@ public sealed class SecurityHeadersMiddleware(RequestDelegate next, IHostEnviron
 public sealed class CsrfProtectionMiddleware(
     RequestDelegate next,
     IOptions<MeetMeshOptions> options,
-    ILogger<CsrfProtectionMiddleware> logger)
+    ILogger<CsrfProtectionMiddleware> logger
+)
 {
     public async Task InvokeAsync(HttpContext context)
     {
         var method = context.Request.Method;
-        var isMutating = HttpMethods.IsPost(method) ||
-                         HttpMethods.IsPut(method) ||
-                         HttpMethods.IsPatch(method) ||
-                         HttpMethods.IsDelete(method);
+        var isMutating =
+            HttpMethods.IsPost(method)
+            || HttpMethods.IsPut(method)
+            || HttpMethods.IsPatch(method)
+            || HttpMethods.IsDelete(method);
 
-        if (!isMutating ||
-            !context.Request.Path.StartsWithSegments("/api", StringComparison.OrdinalIgnoreCase) ||
-            context.Request.Path.StartsWithSegments("/api/webhooks", StringComparison.OrdinalIgnoreCase))
+        if (
+            !isMutating
+            || !context.Request.Path.StartsWithSegments("/api", StringComparison.OrdinalIgnoreCase)
+            || context.Request.Path.StartsWithSegments(
+                "/api/webhooks",
+                StringComparison.OrdinalIgnoreCase
+            )
+        )
         {
             await next(context);
             return;
@@ -94,14 +108,22 @@ public sealed class CsrfProtectionMiddleware(
 
         // 1. Check Sec-Fetch-Site when supplied by modern browsers
         var fetchSite = context.Request.Headers["Sec-Fetch-Site"].FirstOrDefault();
-        if (!string.IsNullOrEmpty(fetchSite) &&
-            !string.Equals(fetchSite, "same-origin", StringComparison.OrdinalIgnoreCase) &&
-            !string.Equals(fetchSite, "none", StringComparison.OrdinalIgnoreCase))
+        if (
+            !string.IsNullOrEmpty(fetchSite)
+            && !string.Equals(fetchSite, "same-origin", StringComparison.OrdinalIgnoreCase)
+            && !string.Equals(fetchSite, "none", StringComparison.OrdinalIgnoreCase)
+        )
         {
-            logger.LogWarning("Blocked cross-site API mutation ({Method} {Path}) with Sec-Fetch-Site={FetchSite}",
-                method, context.Request.Path, fetchSite);
+            logger.LogWarning(
+                "Blocked cross-site API mutation ({Method} {Path}) with Sec-Fetch-Site={FetchSite}",
+                method,
+                context.Request.Path,
+                fetchSite
+            );
             context.Response.StatusCode = StatusCodes.Status403Forbidden;
-            await context.Response.WriteAsJsonAsync(new { error = "Cross-site requests are not allowed." });
+            await context.Response.WriteAsJsonAsync(
+                new { error = "Cross-site requests are not allowed." }
+            );
             return;
         }
 
@@ -109,29 +131,40 @@ public sealed class CsrfProtectionMiddleware(
         var origin = context.Request.Headers.Origin.FirstOrDefault();
         if (!string.IsNullOrEmpty(origin) && !IsAllowedOrigin(origin, context, options.Value))
         {
-            logger.LogWarning("Blocked API mutation ({Method} {Path}) with untrusted Origin={Origin}",
-                method, context.Request.Path, origin);
+            logger.LogWarning(
+                "Blocked API mutation ({Method} {Path}) with untrusted Origin={Origin}",
+                method,
+                context.Request.Path,
+                origin
+            );
             context.Response.StatusCode = StatusCodes.Status403Forbidden;
             await context.Response.WriteAsJsonAsync(new { error = "Untrusted request origin." });
             return;
         }
 
         // 3. Require X-Requested-With on cookie-authenticated mutations
-        var isCookieAuth = context.Request.Cookies.ContainsKey(LocalAuthExtensions.SessionCookieName) ||
-                           string.Equals(
-                               context.User.Identity?.AuthenticationType,
-                               CookieAuthenticationDefaults.AuthenticationScheme,
-                               StringComparison.OrdinalIgnoreCase);
+        var isCookieAuth =
+            context.Request.Cookies.ContainsKey(LocalAuthExtensions.SessionCookieName)
+            || string.Equals(
+                context.User.Identity?.AuthenticationType,
+                CookieAuthenticationDefaults.AuthenticationScheme,
+                StringComparison.OrdinalIgnoreCase
+            );
 
         if (isCookieAuth)
         {
             var requestedWith = context.Request.Headers["X-Requested-With"].FirstOrDefault();
             if (string.IsNullOrWhiteSpace(requestedWith))
             {
-                logger.LogWarning("Blocked cookie-authenticated API mutation ({Method} {Path}) missing X-Requested-With header",
-                    method, context.Request.Path);
+                logger.LogWarning(
+                    "Blocked cookie-authenticated API mutation ({Method} {Path}) missing X-Requested-With header",
+                    method,
+                    context.Request.Path
+                );
                 context.Response.StatusCode = StatusCodes.Status403Forbidden;
-                await context.Response.WriteAsJsonAsync(new { error = "Missing required X-Requested-With header." });
+                await context.Response.WriteAsJsonAsync(
+                    new { error = "Missing required X-Requested-With header." }
+                );
                 return;
             }
         }
@@ -139,7 +172,11 @@ public sealed class CsrfProtectionMiddleware(
         await next(context);
     }
 
-    private static bool IsAllowedOrigin(string originHeader, HttpContext context, MeetMeshOptions opts)
+    private static bool IsAllowedOrigin(
+        string originHeader,
+        HttpContext context,
+        MeetMeshOptions opts
+    )
     {
         if (!Uri.TryCreate(originHeader, UriKind.Absolute, out var originUri))
         {
@@ -147,15 +184,19 @@ public sealed class CsrfProtectionMiddleware(
         }
 
         var requestOrigin = $"{context.Request.Scheme}://{context.Request.Host}";
-        if (Uri.TryCreate(requestOrigin, UriKind.Absolute, out var reqUri) &&
-            SameOrigin(originUri, reqUri))
+        if (
+            Uri.TryCreate(requestOrigin, UriKind.Absolute, out var reqUri)
+            && SameOrigin(originUri, reqUri)
+        )
         {
             return true;
         }
 
-        if (!string.IsNullOrWhiteSpace(opts.PublicBaseUrl) &&
-            Uri.TryCreate(opts.PublicBaseUrl, UriKind.Absolute, out var publicUri) &&
-            SameOrigin(originUri, publicUri))
+        if (
+            !string.IsNullOrWhiteSpace(opts.PublicBaseUrl)
+            && Uri.TryCreate(opts.PublicBaseUrl, UriKind.Absolute, out var publicUri)
+            && SameOrigin(originUri, publicUri)
+        )
         {
             return true;
         }
@@ -164,7 +205,7 @@ public sealed class CsrfProtectionMiddleware(
     }
 
     private static bool SameOrigin(Uri a, Uri b) =>
-        string.Equals(a.Scheme, b.Scheme, StringComparison.OrdinalIgnoreCase) &&
-        string.Equals(a.Host, b.Host, StringComparison.OrdinalIgnoreCase) &&
-        a.Port == b.Port;
+        string.Equals(a.Scheme, b.Scheme, StringComparison.OrdinalIgnoreCase)
+        && string.Equals(a.Host, b.Host, StringComparison.OrdinalIgnoreCase)
+        && a.Port == b.Port;
 }

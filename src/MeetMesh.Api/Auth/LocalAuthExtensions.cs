@@ -31,106 +31,141 @@ public static class LocalAuthExtensions
 
     public static IServiceCollection AddMeetMeshAuth(
         this IServiceCollection services,
-        IHostEnvironment environment)
+        IHostEnvironment environment
+    )
     {
-        var requireSecureCookies = !environment.IsDevelopment() && !environment.IsEnvironment("Testing");
+        var requireSecureCookies =
+            !environment.IsDevelopment() && !environment.IsEnvironment("Testing");
 
-        services.AddAuthentication(options =>
-        {
-            options.DefaultScheme = CookieAuthenticationDefaults.AuthenticationScheme;
-            options.DefaultChallengeScheme = CookieAuthenticationDefaults.AuthenticationScheme;
-        })
-        .AddCookie(CookieAuthenticationDefaults.AuthenticationScheme, options =>
-        {
-            options.Cookie.Name = SessionCookieName;
-            options.Cookie.HttpOnly = true;
-            options.Cookie.SameSite = SameSiteMode.Lax;
-            options.Cookie.SecurePolicy = requireSecureCookies
-                ? CookieSecurePolicy.Always
-                : CookieSecurePolicy.SameAsRequest;
-            options.SlidingExpiration = true;
-            options.ExpireTimeSpan = TimeSpan.FromHours(12);
-
-            options.Events.OnValidatePrincipal = async ctx =>
+        services
+            .AddAuthentication(options =>
             {
-                var userIdRaw = ctx.Principal?.FindFirst(MeetMeshUserIdClaim)?.Value;
-                var stampClaim = ctx.Principal?.FindFirst(SecurityStampClaim)?.Value;
+                options.DefaultScheme = CookieAuthenticationDefaults.AuthenticationScheme;
+                options.DefaultChallengeScheme = CookieAuthenticationDefaults.AuthenticationScheme;
+            })
+            .AddCookie(CookieAuthenticationDefaults.AuthenticationScheme, options =>
+            {
+                options.Cookie.Name = SessionCookieName;
+                options.Cookie.HttpOnly = true;
+                options.Cookie.SameSite = SameSiteMode.Lax;
+                options.Cookie.SecurePolicy = requireSecureCookies
+                    ? CookieSecurePolicy.Always
+                    : CookieSecurePolicy.SameAsRequest;
+                options.SlidingExpiration = true;
+                options.ExpireTimeSpan = TimeSpan.FromHours(12);
 
-                if (!Guid.TryParse(userIdRaw, out var userId) || string.IsNullOrWhiteSpace(stampClaim))
+                options.Events.OnValidatePrincipal = async ctx =>
                 {
-                    ctx.RejectPrincipal();
-                    await ctx.HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
-                    return;
-                }
+                    var userIdRaw = ctx.Principal?.FindFirst(MeetMeshUserIdClaim)?.Value;
+                    var stampClaim = ctx.Principal?.FindFirst(SecurityStampClaim)?.Value;
 
-                var db = ctx.HttpContext.RequestServices.GetRequiredService<MeetMeshDbContext>();
-                var record = await db.Users
-                    .AsNoTracking()
-                    .Where(u => u.Id == userId)
-                    .Select(u => new
+                    if (
+                        !Guid.TryParse(userIdRaw, out var userId)
+                        || string.IsNullOrWhiteSpace(stampClaim)
+                    )
                     {
-                        u.Id,
-                        u.Email,
-                        u.DisplayName,
-                        u.IsActive,
-                        u.IsAdmin,
-                        u.SecurityStamp
-                    })
-                    .FirstOrDefaultAsync(ctx.HttpContext.RequestAborted);
+                        ctx.RejectPrincipal();
+                        await ctx.HttpContext.SignOutAsync(
+                            CookieAuthenticationDefaults.AuthenticationScheme
+                        );
+                        return;
+                    }
 
-                if (record is null ||
-                    !record.IsActive ||
-                    !FixedTimeEqualsUtf8(stampClaim, record.SecurityStamp))
-                {
-                    ctx.RejectPrincipal();
-                    await ctx.HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
-                    return;
-                }
+                    var db =
+                        ctx.HttpContext.RequestServices.GetRequiredService<MeetMeshDbContext>();
+                    var record = await db
+                        .Users.AsNoTracking()
+                        .Where(u => u.Id == userId)
+                        .Select(u => new
+                        {
+                            u.Id,
+                            u.Email,
+                            u.DisplayName,
+                            u.IsActive,
+                            u.IsAdmin,
+                            u.SecurityStamp,
+                        })
+                        .FirstOrDefaultAsync(ctx.HttpContext.RequestAborted);
 
-                // Keep role/profile claims synchronized if updated without rotating stamp
-                var claimIsAdmin = ctx.Principal!.IsInRole(AdminRoleName);
-                var claimName = ctx.Principal.FindFirst(ClaimTypes.Name)?.Value;
-                if (claimIsAdmin != record.IsAdmin ||
-                    !string.Equals(claimName, record.DisplayName, StringComparison.Ordinal))
-                {
-                    ctx.ReplacePrincipal(CreatePrincipal(
-                        record.Id,
-                        record.Email,
-                        record.DisplayName,
-                        record.IsAdmin,
-                        record.SecurityStamp));
-                    ctx.ShouldRenew = true;
-                }
-            };
+                    if (
+                        record is null
+                        || !record.IsActive
+                        || !FixedTimeEqualsUtf8(stampClaim, record.SecurityStamp)
+                    )
+                    {
+                        ctx.RejectPrincipal();
+                        await ctx.HttpContext.SignOutAsync(
+                            CookieAuthenticationDefaults.AuthenticationScheme
+                        );
+                        return;
+                    }
 
-            options.Events.OnRedirectToLogin = ctx =>
-            {
-                if (ctx.Request.Path.StartsWithSegments("/api", StringComparison.OrdinalIgnoreCase) ||
-                    ctx.Request.Path.StartsWithSegments("/hangfire", StringComparison.OrdinalIgnoreCase))
+                    // Keep role/profile claims synchronized if updated without rotating stamp
+                    var claimIsAdmin = ctx.Principal!.IsInRole(AdminRoleName);
+                    var claimName = ctx.Principal.FindFirst(ClaimTypes.Name)?.Value;
+                    if (
+                        claimIsAdmin != record.IsAdmin
+                        || !string.Equals(claimName, record.DisplayName, StringComparison.Ordinal)
+                    )
+                    {
+                        ctx.ReplacePrincipal(
+                            CreatePrincipal(
+                                record.Id,
+                                record.Email,
+                                record.DisplayName,
+                                record.IsAdmin,
+                                record.SecurityStamp
+                            )
+                        );
+                        ctx.ShouldRenew = true;
+                    }
+                };
+
+                options.Events.OnRedirectToLogin = ctx =>
                 {
-                    ctx.Response.StatusCode = StatusCodes.Status401Unauthorized;
+                    if (
+                        ctx.Request.Path.StartsWithSegments(
+                            "/api",
+                            StringComparison.OrdinalIgnoreCase
+                        )
+                        || ctx.Request.Path.StartsWithSegments(
+                            "/hangfire",
+                            StringComparison.OrdinalIgnoreCase
+                        )
+                    )
+                    {
+                        ctx.Response.StatusCode = StatusCodes.Status401Unauthorized;
+                        return Task.CompletedTask;
+                    }
+
+                    ctx.Response.Redirect("/login");
                     return Task.CompletedTask;
-                }
+                };
 
-                ctx.Response.Redirect("/login");
-                return Task.CompletedTask;
-            };
-
-            options.Events.OnRedirectToAccessDenied = ctx =>
-            {
-                if (ctx.Request.Path.StartsWithSegments("/api", StringComparison.OrdinalIgnoreCase) ||
-                    ctx.Request.Path.StartsWithSegments("/hangfire", StringComparison.OrdinalIgnoreCase))
+                options.Events.OnRedirectToAccessDenied = ctx =>
                 {
-                    ctx.Response.StatusCode = StatusCodes.Status403Forbidden;
+                    if (
+                        ctx.Request.Path.StartsWithSegments(
+                            "/api",
+                            StringComparison.OrdinalIgnoreCase
+                        )
+                        || ctx.Request.Path.StartsWithSegments(
+                            "/hangfire",
+                            StringComparison.OrdinalIgnoreCase
+                        )
+                    )
+                    {
+                        ctx.Response.StatusCode = StatusCodes.Status403Forbidden;
+                        return Task.CompletedTask;
+                    }
+
+                    ctx.Response.Redirect("/");
                     return Task.CompletedTask;
-                }
+                };
+            });
 
-                ctx.Response.Redirect("/");
-                return Task.CompletedTask;
-            };
-        });
-
-        services.AddAuthorizationBuilder()
+        services
+            .AddAuthorizationBuilder()
             .AddPolicy(AdminPolicy, policy =>
             {
                 policy.RequireAuthenticatedUser();
@@ -148,7 +183,8 @@ public static class LocalAuthExtensions
         string email,
         string displayName,
         bool isAdmin,
-        string securityStamp)
+        string securityStamp
+    )
     {
         var claims = new List<Claim>
         {
@@ -156,7 +192,7 @@ public static class LocalAuthExtensions
             new(ClaimTypes.NameIdentifier, userId.ToString()),
             new(ClaimTypes.Email, email),
             new(ClaimTypes.Name, displayName),
-            new(SecurityStampClaim, securityStamp)
+            new(SecurityStampClaim, securityStamp),
         };
 
         if (isAdmin)
@@ -164,7 +200,10 @@ public static class LocalAuthExtensions
             claims.Add(new Claim(ClaimTypes.Role, AdminRoleName));
         }
 
-        var identity = new ClaimsIdentity(claims, CookieAuthenticationDefaults.AuthenticationScheme);
+        var identity = new ClaimsIdentity(
+            claims,
+            CookieAuthenticationDefaults.AuthenticationScheme
+        );
         return new ClaimsPrincipal(identity);
     }
 
@@ -176,7 +215,7 @@ public static class LocalAuthExtensions
             BufferBeforeMinutes = 15,
             BufferAfterMinutes = 15,
             WeeklyWindows = UserSettings.CreateDefaultWindows(),
-            UpdatedAt = now
+            UpdatedAt = now,
         };
 
     /// <summary>
@@ -187,7 +226,8 @@ public static class LocalAuthExtensions
     public static async Task SeedInitialUsersAsync(
         this IServiceProvider services,
         IHostEnvironment environment,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default
+    )
     {
         if (environment.IsEnvironment("Testing"))
         {
@@ -199,14 +239,18 @@ public static class LocalAuthExtensions
         var hasher = scope.ServiceProvider.GetRequiredService<IPasswordHashingService>();
         var clock = scope.ServiceProvider.GetRequiredService<IClock>();
         var options = scope.ServiceProvider.GetRequiredService<IOptions<MeetMeshOptions>>().Value;
-        var logger = scope.ServiceProvider.GetRequiredService<ILoggerFactory>()
+        var logger = scope
+            .ServiceProvider.GetRequiredService<ILoggerFactory>()
             .CreateLogger("MeetMesh.UserBootstrap");
 
         await db.Database.OpenConnectionAsync(cancellationToken);
         var lockAcquired = false;
         try
         {
-            await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_lock({SeedAdvisoryLockKey})", cancellationToken);
+            await db.Database.ExecuteSqlAsync(
+                $"SELECT pg_advisory_lock({SeedAdvisoryLockKey})",
+                cancellationToken
+            );
             lockAcquired = true;
 
             if (await db.Users.AnyAsync(cancellationToken))
@@ -225,21 +269,24 @@ public static class LocalAuthExtensions
                 if (!hasBootstrapEmail || !hasBootstrapPassword)
                 {
                     throw new InvalidOperationException(
-                        "Both MeetMesh:BootstrapAdminEmail and MeetMesh:BootstrapAdminPassword must be set together when bootstrapping the initial admin.");
+                        "Both MeetMesh:BootstrapAdminEmail and MeetMesh:BootstrapAdminPassword must be set together when bootstrapping the initial admin."
+                    );
                 }
 
                 var normalizedEmail = bootstrapEmail!.ToLowerInvariant();
                 if (!EndpointHelpers.IsValidEmail(normalizedEmail))
                 {
                     throw new InvalidOperationException(
-                        $"MeetMesh:BootstrapAdminEmail ('{normalizedEmail}') is not a valid email address.");
+                        $"MeetMesh:BootstrapAdminEmail ('{normalizedEmail}') is not a valid email address."
+                    );
                 }
 
                 var policyError = hasher.ValidatePasswordPolicy(bootstrapPassword);
                 if (policyError is not null)
                 {
                     throw new InvalidOperationException(
-                        $"MeetMesh:BootstrapAdminPassword does not meet password policy: {policyError}");
+                        $"MeetMesh:BootstrapAdminPassword does not meet password policy: {policyError}"
+                    );
                 }
 
                 var displayName = string.IsNullOrWhiteSpace(options.BootstrapAdminName)
@@ -259,7 +306,7 @@ public static class LocalAuthExtensions
                     IsActive = true,
                     SecurityStamp = hasher.GenerateSecurityStamp(),
                     CreatedAt = now,
-                    Settings = CreateDefaultSettings(now)
+                    Settings = CreateDefaultSettings(now),
                 };
 
                 db.Users.Add(admin);
@@ -267,7 +314,8 @@ public static class LocalAuthExtensions
 
                 logger.LogInformation(
                     "Seeded initial admin account '{Email}'. You may now remove MeetMesh__BootstrapAdminPassword from your environment.",
-                    normalizedEmail);
+                    normalizedEmail
+                );
                 return;
             }
 
@@ -282,7 +330,7 @@ public static class LocalAuthExtensions
                     IsActive = true,
                     SecurityStamp = hasher.GenerateSecurityStamp(),
                     CreatedAt = now,
-                    Settings = CreateDefaultSettings(now)
+                    Settings = CreateDefaultSettings(now),
                 };
 
                 var bob = new User
@@ -294,7 +342,7 @@ public static class LocalAuthExtensions
                     IsActive = true,
                     SecurityStamp = hasher.GenerateSecurityStamp(),
                     CreatedAt = now,
-                    Settings = CreateDefaultSettings(now)
+                    Settings = CreateDefaultSettings(now),
                 };
 
                 db.Users.AddRange(alice, bob);
@@ -303,13 +351,15 @@ public static class LocalAuthExtensions
                 logger.LogInformation(
                     "Seeded Development accounts: {AdminEmail} (admin) and {UserEmail} (user).",
                     DevAdminEmail,
-                    DevUserEmail);
+                    DevUserEmail
+                );
                 return;
             }
 
             logger.LogWarning(
-                "No users exist in the database and MeetMesh__BootstrapAdminEmail / MeetMesh__BootstrapAdminPassword are not set. " +
-                "Configure those variables and restart once to create the initial admin account.");
+                "No users exist in the database and MeetMesh__BootstrapAdminEmail / MeetMesh__BootstrapAdminPassword are not set. "
+                    + "Configure those variables and restart once to create the initial admin account."
+            );
         }
         finally
         {
@@ -317,11 +367,17 @@ public static class LocalAuthExtensions
             {
                 try
                 {
-                    await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_unlock({SeedAdvisoryLockKey})", CancellationToken.None);
+                    await db.Database.ExecuteSqlAsync(
+                        $"SELECT pg_advisory_unlock({SeedAdvisoryLockKey})",
+                        CancellationToken.None
+                    );
                 }
                 catch (Exception ex)
                 {
-                    logger.LogWarning(ex, "Failed to explicitly release user bootstrap advisory lock.");
+                    logger.LogWarning(
+                        ex,
+                        "Failed to explicitly release user bootstrap advisory lock."
+                    );
                 }
             }
 
@@ -333,6 +389,7 @@ public static class LocalAuthExtensions
     {
         var bytesA = Encoding.UTF8.GetBytes(a);
         var bytesB = Encoding.UTF8.GetBytes(b);
-        return bytesA.Length == bytesB.Length && CryptographicOperations.FixedTimeEquals(bytesA, bytesB);
+        return bytesA.Length == bytesB.Length
+            && CryptographicOperations.FixedTimeEquals(bytesA, bytesB);
     }
 }

@@ -110,7 +110,10 @@ export function SettingsPanel({
   const tzListId = useId();
   const webhookUrlId = useId();
 
-  const tzOptions = useMemo(() => getSupportedTimeZones(settings.timeZoneId), [settings.timeZoneId]);
+  const tzOptions = useMemo(
+    () => getSupportedTimeZones(settings.timeZoneId),
+    [settings.timeZoneId],
+  );
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();

@@ -155,7 +155,12 @@ export function CalendarFilterEditorBox({ value, saving, onChange, onCancel, onS
           <button type="button" onClick={onCancel} className="btn btn-sm">
             Cancel
           </button>
-          <button type="button" disabled={saving} onClick={onSave} className="btn btn-primary btn-sm">
+          <button
+            type="button"
+            disabled={saving}
+            onClick={onSave}
+            className="btn btn-primary btn-sm"
+          >
             {saving ? 'Saving…' : 'Save filter'}
           </button>
         </div>

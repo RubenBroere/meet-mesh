@@ -17,10 +17,10 @@ Each user connects their own Google account under **Settings → Calendars**.
 
 Because `calendar.readonly` is a sensitive scope, Google expires refresh tokens after **7 days** while Audience is in **Testing** mode.
 
-- Publish your OAuth Audience to **In Production** (works immediately for self-hosted/invite-only instances; users simply click *Advanced → Go to MeetMesh* once if unverified).
+- Publish your OAuth Audience to **In Production** (works immediately for self-hosted/invite-only instances; users simply click _Advanced → Go to MeetMesh_ once if unverified).
 - Any user who connected while in **Testing** mode (or before rotating to a new Production Client ID) must click **Reconnect** under **Settings → Calendars** to issue a long-lived refresh token. Reconnecting preserves calendars and filters and resumes paused polls.
 
-### Google OAuth App Verification Checklist *(Optional)*
+### Google OAuth App Verification Checklist _(Optional)_
 
 To remove the "Unverified App" consent screen:
 
@@ -44,11 +44,11 @@ Subscribe to external iCalendar feeds under **Settings → Calendars** alongside
 
 ## 3. Supported Poll Providers & Sync Behavior
 
-| Provider | Supported URLs | Optional Auth | "If needed" Buffers | Notes |
-| --- | --- | --- | --- | --- |
-| **LettuceMeet** | `lettucemeet.com/l/<id>`, `/event/<id>` | Bearer session token | No | Reuses saved response ID to update in place. |
-| **Datumprikker** | `datumprikker.nl/...`, `datumprikker.com/...` | — | Yes *(Maybe)* | Runs in isolated headless Chromium; pauses as `ActionRequired` on CAPTCHA/anti-bot challenges (never bypassed). |
-| **Timeful** | `timeful.app/e/<id>`, `schej.it/e/<id>` | `session` cookie | Yes *(`ifNeeded`)* | Guest mode by default (auto-renames if participant name changes); groups (`/g/`) and sign-ups (`/s/`) are unsupported. |
+| Provider         | Supported URLs                                | Optional Auth        | "If needed" Buffers | Notes                                                                                                                  |
+| ---------------- | --------------------------------------------- | -------------------- | ------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| **LettuceMeet**  | `lettucemeet.com/l/<id>`, `/event/<id>`       | Bearer session token | No                  | Reuses saved response ID to update in place.                                                                           |
+| **Datumprikker** | `datumprikker.nl/...`, `datumprikker.com/...` | —                    | Yes _(Maybe)_       | Runs in isolated headless Chromium; pauses as `ActionRequired` on CAPTCHA/anti-bot challenges (never bypassed).        |
+| **Timeful**      | `timeful.app/e/<id>`, `schej.it/e/<id>`       | `session` cookie     | Yes _(`ifNeeded`)_  | Guest mode by default (auto-renames if participant name changes); groups (`/g/`) and sign-ups (`/s/`) are unsupported. |
 
 - **Full-Mirror Sync:** Every sync re-evaluates all candidate slots against current busy intervals, buffers, and working hours, automatically freeing slots when calendar events are cancelled.
 - **Poll Groups:** Define reusable working hours, buffers, participant details, and calendar/filter rules; member polls without overrides inherit live and re-sync automatically when the group changes.

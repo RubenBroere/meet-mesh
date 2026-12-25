@@ -19,18 +19,31 @@ public sealed class PasswordHashingServiceTests
         Assert.StartsWith("v1$", hash1, StringComparison.Ordinal);
         Assert.Equal(PasswordVerificationResult.Success, _sut.VerifyPassword(password, hash1));
         Assert.Equal(PasswordVerificationResult.Success, _sut.VerifyPassword(password, hash2));
-        Assert.Equal(PasswordVerificationResult.Failed, _sut.VerifyPassword("wrong-password-1234", hash1));
+        Assert.Equal(
+            PasswordVerificationResult.Failed,
+            _sut.VerifyPassword("wrong-password-1234", hash1)
+        );
     }
 
     [Fact]
     public void VerifyPassword_RejectsMalformedOrTamperedHashes()
     {
         var validHash = _sut.HashPassword("super-secure-password-123");
-        var tamperedHash = validHash[..^2] + (validHash.EndsWith("AA", StringComparison.Ordinal) ? "BB" : "AA");
+        var tamperedHash =
+            validHash[..^2] + (validHash.EndsWith("AA", StringComparison.Ordinal) ? "BB" : "AA");
 
-        Assert.Equal(PasswordVerificationResult.Failed, _sut.VerifyPassword("super-secure-password-123", tamperedHash));
-        Assert.Equal(PasswordVerificationResult.Failed, _sut.VerifyPassword("super-secure-password-123", "not-a-hash"));
-        Assert.Equal(PasswordVerificationResult.Failed, _sut.VerifyPassword("super-secure-password-123", "v2$210000$abc$def"));
+        Assert.Equal(
+            PasswordVerificationResult.Failed,
+            _sut.VerifyPassword("super-secure-password-123", tamperedHash)
+        );
+        Assert.Equal(
+            PasswordVerificationResult.Failed,
+            _sut.VerifyPassword("super-secure-password-123", "not-a-hash")
+        );
+        Assert.Equal(
+            PasswordVerificationResult.Failed,
+            _sut.VerifyPassword("super-secure-password-123", "v2$210000$abc$def")
+        );
         Assert.Equal(PasswordVerificationResult.Failed, _sut.VerifyPassword("", validHash));
     }
 

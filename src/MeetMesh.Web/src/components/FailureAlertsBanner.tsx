@@ -30,7 +30,7 @@ export function FailureAlertsBanner({
       role="alert"
       aria-live="polite"
       aria-label="Sync Failure Alerts"
-      className="divide-y divide-hairline border-b border-border-strong border-l-[3px] border-l-conflict-bar bg-surface"
+      className="divide-y divide-hairline border-b border-l-[3px] border-border-strong border-l-conflict-bar bg-surface"
     >
       {failingPolls.map((poll) => {
         const isActionRequired = poll.syncStatus === 'ActionRequired';
@@ -82,22 +82,14 @@ export function FailureAlertsBanner({
 
             <div className="flex shrink-0 flex-wrap items-center gap-1.5">
               {isCalendarIssue && onOpenSources && (
-                <button
-                  type="button"
-                  onClick={onOpenSources}
-                  className="btn btn-primary btn-sm"
-                >
+                <button type="button" onClick={onOpenSources} className="btn btn-primary btn-sm">
                   {poll.lastErrorCode === 'CalendarAuthFailed'
                     ? 'Reconnect Calendar'
                     : 'Manage Calendars'}
                 </button>
               )}
               {onInspectPoll && (
-                <button
-                  type="button"
-                  onClick={() => onInspectPoll(poll)}
-                  className="btn btn-sm"
-                >
+                <button type="button" onClick={() => onInspectPoll(poll)} className="btn btn-sm">
                   Inspect
                 </button>
               )}

@@ -27,10 +27,7 @@ import {
   useDeletePollGroup,
   useReorderPollGroups,
 } from '../generated/endpoints/poll-groups/poll-groups';
-import {
-  getGetPollsQueryKey,
-  useReorderPolls,
-} from '../generated/endpoints/polls/polls';
+import { getGetPollsQueryKey, useReorderPolls } from '../generated/endpoints/polls/polls';
 import type {
   CalendarConnectionSummary,
   PollGroupDto,
@@ -90,10 +87,7 @@ interface Props {
   onToggleInspector?: () => void;
 }
 
-type ActiveDrag =
-  | { type: 'group'; groupId: string }
-  | { type: 'poll'; pollId: string }
-  | null;
+type ActiveDrag = { type: 'group'; groupId: string } | { type: 'poll'; pollId: string } | null;
 
 interface PendingOverrideMove {
   poll: SyncedPollDto;
@@ -115,9 +109,7 @@ const treeCollisionDetection: CollisionDetection = (args) => {
   }
 
   if (activeType === 'poll') {
-    const pollDroppables = args.droppableContainers.filter(
-      (c) => c.data.current?.type === 'poll',
-    );
+    const pollDroppables = args.droppableContainers.filter((c) => c.data.current?.type === 'poll');
     const containerDroppables = args.droppableContainers.filter(
       (c) => c.data.current?.type === 'container',
     );
@@ -683,10 +675,7 @@ export function PollsPanel({
         pollGroups.length === 0));
 
   const allCollapsibleKeys = useMemo(
-    () => [
-      ...visibleGroups.map((g) => g.id),
-      ...(showUngroupedBranch ? [UNGROUPED_KEY] : []),
-    ],
+    () => [...visibleGroups.map((g) => g.id), ...(showUngroupedBranch ? [UNGROUPED_KEY] : [])],
     [visibleGroups, showUngroupedBranch],
   );
   const allCollapsed =
@@ -770,9 +759,7 @@ export function PollsPanel({
       {/* Tree Content */}
       {filter !== 'active' && visiblePolls.length === 0 ? (
         <div className="px-4 py-12 text-center text-[13px] text-ink-muted">
-          {filter === 'errors'
-            ? 'No polls with sync alerts right now.'
-            : 'No archived polls yet.'}
+          {filter === 'errors' ? 'No polls with sync alerts right now.' : 'No archived polls yet.'}
         </div>
       ) : (
         <DndContext
@@ -859,7 +846,7 @@ export function PollsPanel({
                   aria-hidden="true"
                 />
                 <span className="font-bold text-ink-primary">{activeDraggedGroup.name}</span>
-                <span className="font-mono text-[11px] text-ink-muted num">
+                <span className="num font-mono text-[11px] text-ink-muted">
                   {activeDraggedGroup.pollCount}
                 </span>
               </div>

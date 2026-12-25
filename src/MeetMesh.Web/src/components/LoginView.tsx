@@ -150,7 +150,7 @@ export function LoginView({
         </form>
       </SectionCard>
 
-      <div className="mt-4 flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 text-[11px] text-ink-muted num">
+      <div className="num mt-4 flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 text-[11px] text-ink-muted">
         <span title={appVersion.title} data-testid="app-version" className="font-mono">
           MeetMesh {appVersion.label}
           {appVersion.commit ? ` · ${appVersion.commit}` : ''}

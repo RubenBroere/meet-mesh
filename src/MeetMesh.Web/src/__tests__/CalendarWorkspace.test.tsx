@@ -232,7 +232,8 @@ describe('CalendarWorkspace', () => {
   it('prefetches adjacent weeks and reuses cached data when navigating back and forth', async () => {
     const requestedUrls: string[] = [];
     vi.spyOn(globalThis, 'fetch').mockImplementation((input) => {
-      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      const url =
+        typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
       requestedUrls.push(url);
       const parsed = new URL(url, 'http://localhost');
       const start = parsed.searchParams.get('start') ?? '';
@@ -302,21 +303,22 @@ describe('CalendarWorkspace', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Next week' }));
     await waitFor(() => expect(screen.getByText('Next Week Sync')).toBeInTheDocument());
-    expect(
-      requestedUrls.filter((u) => u.includes('start=2026-12-20T00%3A00%3A00Z')).length,
-    ).toBe(nextWeekFetchesBefore);
+    expect(requestedUrls.filter((u) => u.includes('start=2026-12-20T00%3A00%3A00Z')).length).toBe(
+      nextWeekFetchesBefore,
+    );
 
     fireEvent.click(screen.getByRole('button', { name: 'Previous week' }));
     await waitFor(() => expect(screen.getByText('Team Standup')).toBeInTheDocument());
-    expect(
-      requestedUrls.filter((u) => u.includes('start=2026-12-13T00%3A00%3A00Z')).length,
-    ).toBe(currentWeekFetchesBefore);
+    expect(requestedUrls.filter((u) => u.includes('start=2026-12-13T00%3A00%3A00Z')).length).toBe(
+      currentWeekFetchesBefore,
+    );
   });
 
   it('manual refresh sends refresh=true once, updates normal cache, and does not stick across lens or view changes', async () => {
     const requestedUrls: string[] = [];
     vi.spyOn(globalThis, 'fetch').mockImplementation((input) => {
-      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      const url =
+        typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
       requestedUrls.push(url);
       const isRefresh = url.includes('refresh=true');
       const events = isRefresh
@@ -379,7 +381,8 @@ describe('CalendarWorkspace', () => {
   it('keeps the week grid mounted with keepPreviousData while loading an uncached future week', async () => {
     let resolveFutureFetch!: (resp: Response) => void;
     vi.spyOn(globalThis, 'fetch').mockImplementation((input) => {
-      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      const url =
+        typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
       if (url.includes('start=2027-01-10')) {
         return new Promise<Response>((resolve) => {
           resolveFutureFetch = resolve;

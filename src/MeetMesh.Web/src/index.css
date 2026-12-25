@@ -1,51 +1,52 @@
-@import "tailwindcss";
+@import 'tailwindcss';
 
 @theme {
-  --font-sans: "IBM Plex Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --font-sans:
+    'IBM Plex Sans', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 
   /* Surface & Border Ladder */
-  --color-well: #0C0D0F;          /* Recessed inputs, segmented tracks, clock pill */
-  --color-canvas: #111214;        /* Calendar grid, poll rows, document canvas */
-  --color-surface: #17181B;       /* Header, sidebar, cards, inspector, sheets */
-  --color-elevated: #1F2024;      /* Buttons, hovered/selected rows */
-  --color-active: #27292E;        /* Button hover/active fill */
-  --color-today: #1E1715;         /* Today column header tint under 2px accent rule */
+  --color-well: #0c0d0f; /* Recessed inputs, segmented tracks, clock pill */
+  --color-canvas: #111214; /* Calendar grid, poll rows, document canvas */
+  --color-surface: #17181b; /* Header, sidebar, cards, inspector, sheets */
+  --color-elevated: #1f2024; /* Buttons, hovered/selected rows */
+  --color-active: #27292e; /* Button hover/active fill */
+  --color-today: #1e1715; /* Today column header tint under 2px accent rule */
 
-  --color-hairline: #23252A;      /* 1px structural dividers & gridlines */
-  --color-border-strong: #32353C; /* Inputs, buttons, cards, chips, overlays */
-  --color-border-hover: #464A54;  /* Hovered control & grid-item border */
+  --color-hairline: #23252a; /* 1px structural dividers & gridlines */
+  --color-border-strong: #32353c; /* Inputs, buttons, cards, chips, overlays */
+  --color-border-hover: #464a54; /* Hovered control & grid-item border */
 
   /* Warm Alabaster Ink & Soft Clay Default Accent */
-  --color-ink-primary: #DEDCD7;   /* 12.95:1 AAA on #17181B */
-  --color-ink-secondary: #9C9A95; /* 6.31:1 AA+ on #17181B */
-  --color-ink-muted: #898782;     /* 4.53:1 AA on #1F2024 | 4.95:1 on #17181B | 5.22:1 on #111214 */
+  --color-ink-primary: #dedcd7; /* 12.95:1 AAA on #17181B */
+  --color-ink-secondary: #9c9a95; /* 6.31:1 AA+ on #17181B */
+  --color-ink-muted: #898782; /* 4.53:1 AA on #1F2024 | 4.95:1 on #17181B | 5.22:1 on #111214 */
   --color-ink-on-accent: #111214; /* 7.31:1 AAA on #D4927A */
 
-  --color-accent: #D4927A;        /* Primary CTAs, active rail bar, now needle, focus ring */
-  --color-accent-hover: #DFA38D;  /* Primary button hover */
-  --color-accent-text: #E8B6A3;   /* 9.85:1 AAA on #17181B (links, today numeral, +1d chip) */
+  --color-accent: #d4927a; /* Primary CTAs, active rail bar, now needle, focus ring */
+  --color-accent-hover: #dfa38d; /* Primary button hover */
+  --color-accent-text: #e8b6a3; /* 9.85:1 AAA on #17181B (links, today numeral, +1d chip) */
 
   /* Neutral Left-Bar Chips & Calendar Poll-Slot Wells */
-  --color-chip-base: #1D1F23;
+  --color-chip-base: #1d1f23;
 
-  --color-available-bar: #4EA874;
-  --color-available-ink: #6EE7A8;
-  --color-available-slot-bg: #151F1A;
+  --color-available-bar: #4ea874;
+  --color-available-ink: #6ee7a8;
+  --color-available-slot-bg: #151f1a;
   --color-available-slot-border: #284535;
 
-  --color-maybe-bar: #D99B38;
-  --color-maybe-ink: #F3BD64;
-  --color-maybe-slot-bg: #211C13;
-  --color-maybe-slot-border: #52401E;
+  --color-maybe-bar: #d99b38;
+  --color-maybe-ink: #f3bd64;
+  --color-maybe-slot-bg: #211c13;
+  --color-maybe-slot-border: #52401e;
 
-  --color-conflict-bar: #D45B5B;
-  --color-conflict-ink: #F08A8A;
+  --color-conflict-bar: #d45b5b;
+  --color-conflict-ink: #f08a8a;
   --color-conflict-slot-bg: #231516;
-  --color-conflict-slot-border: #592A2D;
+  --color-conflict-slot-border: #592a2d;
 
-  --color-syncing-bar: #D4927A;
-  --color-syncing-ink: #E8B6A3;
+  --color-syncing-bar: #d4927a;
+  --color-syncing-ink: #e8b6a3;
 
   /* Hybrid Radii */
   --radius-grid: 0px;
@@ -59,85 +60,85 @@
 }
 
 /* Per-account accent theme overrides (default SoftClay comes from @theme above) */
-:root[data-accent="OliveSage"] {
-  --color-accent: #98B56A;
-  --color-accent-hover: #A9C57E;
-  --color-accent-text: #BCD496;
-  --color-today: #181C14;
-  --color-syncing-bar: #98B56A;
-  --color-syncing-ink: #BCD496;
+:root[data-accent='OliveSage'] {
+  --color-accent: #98b56a;
+  --color-accent-hover: #a9c57e;
+  --color-accent-text: #bcd496;
+  --color-today: #181c14;
+  --color-syncing-bar: #98b56a;
+  --color-syncing-ink: #bcd496;
 }
 
-:root[data-accent="WarmSand"] {
-  --color-accent: #C7B38B;
-  --color-accent-hover: #D5C39E;
-  --color-accent-text: #DFD0B2;
-  --color-today: #1C1A16;
-  --color-syncing-bar: #C7B38B;
-  --color-syncing-ink: #DFD0B2;
+:root[data-accent='WarmSand'] {
+  --color-accent: #c7b38b;
+  --color-accent-hover: #d5c39e;
+  --color-accent-text: #dfd0b2;
+  --color-today: #1c1a16;
+  --color-syncing-bar: #c7b38b;
+  --color-syncing-ink: #dfd0b2;
 }
 
-:root[data-accent="MutedCitrine"] {
-  --color-accent: #B8BC66;
-  --color-accent-hover: #C6CA7A;
-  --color-accent-text: #D4D790;
-  --color-today: #1B1C14;
-  --color-syncing-bar: #B8BC66;
-  --color-syncing-ink: #D4D790;
+:root[data-accent='MutedCitrine'] {
+  --color-accent: #b8bc66;
+  --color-accent-hover: #c6ca7a;
+  --color-accent-text: #d4d790;
+  --color-today: #1b1c14;
+  --color-syncing-bar: #b8bc66;
+  --color-syncing-ink: #d4d790;
 }
 
-:root[data-accent="DustyRose"] {
-  --color-accent: #D48A9A;
-  --color-accent-hover: #DF9DAA;
-  --color-accent-text: #E8B1BD;
-  --color-today: #1E1618;
-  --color-syncing-bar: #D48A9A;
-  --color-syncing-ink: #E8B1BD;
+:root[data-accent='DustyRose'] {
+  --color-accent: #d48a9a;
+  --color-accent-hover: #df9daa;
+  --color-accent-text: #e8b1bd;
+  --color-today: #1e1618;
+  --color-syncing-bar: #d48a9a;
+  --color-syncing-ink: #e8b1bd;
 }
 
-:root[data-accent="Alabaster"] {
-  --color-accent: #D4D2CC;
-  --color-accent-hover: #E2E0DA;
-  --color-accent-text: #E6E4DF;
-  --color-today: #1B1C20;
-  --color-syncing-bar: #D4D2CC;
-  --color-syncing-ink: #E6E4DF;
+:root[data-accent='Alabaster'] {
+  --color-accent: #d4d2cc;
+  --color-accent-hover: #e2e0da;
+  --color-accent-text: #e6e4df;
+  --color-today: #1b1c20;
+  --color-syncing-bar: #d4d2cc;
+  --color-syncing-ink: #e6e4df;
 }
 
-:root[data-accent="SteelBlue"] {
-  --color-accent: #5BA8E0;
-  --color-accent-hover: #70B7EA;
-  --color-accent-text: #82C3F0;
-  --color-today: #141B22;
-  --color-syncing-bar: #5BA8E0;
-  --color-syncing-ink: #82C3F0;
+:root[data-accent='SteelBlue'] {
+  --color-accent: #5ba8e0;
+  --color-accent-hover: #70b7ea;
+  --color-accent-text: #82c3f0;
+  --color-today: #141b22;
+  --color-syncing-bar: #5ba8e0;
+  --color-syncing-ink: #82c3f0;
 }
 
-:root[data-accent="SlateCyan"] {
-  --color-accent: #4EB0C4;
-  --color-accent-hover: #63BFD1;
-  --color-accent-text: #7ACEE0;
-  --color-today: #141C1F;
-  --color-syncing-bar: #4EB0C4;
-  --color-syncing-ink: #7ACEE0;
+:root[data-accent='SlateCyan'] {
+  --color-accent: #4eb0c4;
+  --color-accent-hover: #63bfd1;
+  --color-accent-text: #7acee0;
+  --color-today: #141c1f;
+  --color-syncing-bar: #4eb0c4;
+  --color-syncing-ink: #7acee0;
 }
 
-:root[data-accent="SeafoamTeal"] {
-  --color-accent: #46B39E;
-  --color-accent-hover: #5AC2AE;
-  --color-accent-text: #72D4C1;
-  --color-today: #131D1B;
-  --color-syncing-bar: #46B39E;
-  --color-syncing-ink: #72D4C1;
+:root[data-accent='SeafoamTeal'] {
+  --color-accent: #46b39e;
+  --color-accent-hover: #5ac2ae;
+  --color-accent-text: #72d4c1;
+  --color-today: #131d1b;
+  --color-syncing-bar: #46b39e;
+  --color-syncing-ink: #72d4c1;
 }
 
-:root[data-accent="WarmAmber"] {
-  --color-accent: #E09132;
-  --color-accent-hover: #EBA248;
-  --color-accent-text: #EBB060;
-  --color-today: #1C1A17;
-  --color-syncing-bar: #E09132;
-  --color-syncing-ink: #EBB060;
+:root[data-accent='WarmAmber'] {
+  --color-accent: #e09132;
+  --color-accent-hover: #eba248;
+  --color-accent-text: #ebb060;
+  --color-today: #1c1a17;
+  --color-syncing-bar: #e09132;
+  --color-syncing-ink: #ebb060;
 }
 
 @layer base {
@@ -161,7 +162,7 @@
     outline-offset: 2px;
   }
 
-  input[type="checkbox"] {
+  input[type='checkbox'] {
     accent-color: var(--color-accent);
   }
 }
@@ -198,7 +199,10 @@
     line-height: 1;
     white-space: nowrap;
     cursor: pointer;
-    transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+    transition:
+      background-color 120ms ease,
+      border-color 120ms ease,
+      color 120ms ease;
   }
 
   .btn:hover:not(:disabled) {
@@ -346,7 +350,9 @@
     color: var(--color-ink-secondary);
     cursor: pointer;
     white-space: nowrap;
-    transition: background-color 120ms ease, color 120ms ease;
+    transition:
+      background-color 120ms ease,
+      color 120ms ease;
   }
 
   .segmented-btn:last-child {
@@ -386,7 +392,9 @@
     font-weight: 500;
     text-align: left;
     cursor: pointer;
-    transition: background-color 120ms ease, color 120ms ease;
+    transition:
+      background-color 120ms ease,
+      color 120ms ease;
   }
 
   .rail-item:hover {
@@ -438,7 +446,9 @@
     background: transparent;
     border: 0;
     cursor: pointer;
-    transition: color 120ms ease, background-color 120ms ease;
+    transition:
+      color 120ms ease,
+      background-color 120ms ease;
   }
 
   .glyph-btn:hover,
@@ -453,8 +463,8 @@
       -45deg,
       #111214,
       #111214 5px,
-      #17181B 5px,
-      #17181B 6px
+      #17181b 5px,
+      #17181b 6px
     );
   }
 
@@ -463,10 +473,10 @@
     background-color: var(--color-maybe-slot-bg);
     background-image: repeating-linear-gradient(
       -45deg,
-      #211C13,
-      #211C13 5px,
-      #3A2D15 5px,
-      #3A2D15 6px
+      #211c13,
+      #211c13 5px,
+      #3a2d15 5px,
+      #3a2d15 6px
     );
   }
 
@@ -477,8 +487,8 @@
       -45deg,
       #171511,
       #171511 5px,
-      #2A2213 5px,
-      #2A2213 6px
+      #2a2213 5px,
+      #2a2213 6px
     );
   }
 
@@ -489,8 +499,8 @@
       -45deg,
       #151619,
       #151619 4px,
-      #2B2E35 4px,
-      #2B2E35 5px
+      #2b2e35 4px,
+      #2b2e35 5px
     );
   }
 
@@ -570,7 +580,7 @@
 }
 
 .sync-sweep::after {
-  content: "";
+  content: '';
   position: absolute;
   left: 0;
   right: 0;

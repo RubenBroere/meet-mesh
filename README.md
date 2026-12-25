@@ -13,7 +13,7 @@ Connect your calendars once, paste your **LettuceMeet**, **Datumprikker**, or **
 
 - **Invite-Only Auth:** Built-in email/password sign-in, admin-generated one-time invite and password-reset links, and admin-only `/hangfire` monitoring — no external identity server required.
 - **Google Calendar & `.ics` Feeds:** Combine selectable Google Calendars (with real-time push webhooks) and `.ics` / `webcal://` URL feeds, with per-calendar regex and all-day filters.
-- **Poll Groups & Live Inheritance:** Group polls (*Work*, *Social*, etc.) with reusable working hours, buffers, participant identity, and calendar rules that propagate automatically.
+- **Poll Groups & Live Inheritance:** Group polls (_Work_, _Social_, etc.) with reusable working hours, buffers, participant identity, and calendar rules that propagate automatically.
 - **Automated Poll Syncing:** Full-mirror availability syncing for **LettuceMeet**, **Datumprikker**, and **Timeful** (including "If needed" buffer mapping and auto-archiving).
 - **Timezone-Accurate Availability:** IANA timezones, DST transitions, multiple daily working windows, and overnight ranges.
 - **Failure Alerts & One-Click Retry:** Dashboard alert banners with manual retry and optional Discord/Slack/ntfy failure webhooks.
@@ -45,9 +45,9 @@ cd src/MeetMesh.Web && npm run lint && npm run typecheck && npm test && npm run 
 
 ## Documentation
 
-| Guide | Covers |
-| --- | --- |
-| [Development & Codegen](docs/development.md) | Repo layout, local hot-reload, dev-only `/api-docs` & Orval codegen, API conventions, and tests. |
-| [Calendars & Poll Setup](docs/calendars-and-polls.md) | Google Calendar OAuth & app verification, `.ics` feeds, supported poll providers, and sync behavior. |
-| [Deployment & Releases](docs/deployment.md) | Production Docker Compose, `.env` essentials, Cloudflare Tunnel, `/health`, CI/CD releases, rollbacks, and DB restores. |
-| [Design System](DESIGN.md) | Visual principles, hard UI constraints, overlay tiers, and pointers to CSS/TS token sources of truth. |
+| Guide                                                 | Covers                                                                                                                  |
+| ----------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| [Development & Codegen](docs/development.md)          | Repo layout, local hot-reload, dev-only `/api-docs` & Orval codegen, API conventions, and tests.                        |
+| [Calendars & Poll Setup](docs/calendars-and-polls.md) | Google Calendar OAuth & app verification, `.ics` feeds, supported poll providers, and sync behavior.                    |
+| [Deployment & Releases](docs/deployment.md)           | Production Docker Compose, `.env` essentials, Cloudflare Tunnel, `/health`, CI/CD releases, rollbacks, and DB restores. |
+| [Design System](DESIGN.md)                            | Visual principles, hard UI constraints, overlay tiers, and pointers to CSS/TS token sources of truth.                   |

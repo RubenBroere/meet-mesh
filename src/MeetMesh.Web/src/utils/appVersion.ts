@@ -32,8 +32,5 @@ export function formatAppVersionDisplay(
 }
 
 export function getAppVersionDisplay(): AppVersionDisplay {
-  return formatAppVersionDisplay(
-    import.meta.env.VITE_APP_VERSION,
-    import.meta.env.VITE_APP_COMMIT,
-  );
+  return formatAppVersionDisplay(import.meta.env.VITE_APP_VERSION, import.meta.env.VITE_APP_COMMIT);
 }

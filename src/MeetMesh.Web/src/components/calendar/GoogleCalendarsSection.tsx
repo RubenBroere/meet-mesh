@@ -31,11 +31,7 @@ interface Props {
   onDismissOAuthError: () => void;
 }
 
-export function GoogleCalendarsSection({
-  summary,
-  oauthError,
-  onDismissOAuthError,
-}: Props) {
+export function GoogleCalendarsSection({ summary, oauthError, onDismissOAuthError }: Props) {
   const queryClient = useQueryClient();
   const refreshCalendarsMutation = useRefreshCalendars();
   const updateSelectionMutation = useUpdateCalendarSelection();
@@ -248,9 +244,7 @@ export function GoogleCalendarsSection({
     <SectionCard
       title="Google Calendar"
       subtitle={
-        !summary?.isConnected
-          ? 'Read-only OAuth sync for your Google calendars.'
-          : undefined
+        !summary?.isConnected ? 'Read-only OAuth sync for your Google calendars.' : undefined
       }
       actions={headerActions}
       bodyClassName="space-y-4 p-4"
@@ -289,7 +283,8 @@ export function GoogleCalendarsSection({
             {summary.calendars.map((cal) => {
               const checked = effectiveSelected.includes(cal.googleCalendarId);
               const filterBadges = summarizeCalendarFilter(cal);
-              const isEditingFilter = editingGoogleFilterId === cal.id && googleFilterDraft !== null;
+              const isEditingFilter =
+                editingGoogleFilterId === cal.id && googleFilterDraft !== null;
 
               return (
                 <div key={cal.id} className="px-3.5 py-3">
@@ -325,7 +320,7 @@ export function GoogleCalendarsSection({
                     </label>
 
                     <div className="flex shrink-0 flex-wrap items-center gap-2">
-                      <span className="font-mono text-[11px] num">
+                      <span className="num font-mono text-[11px]">
                         {cal.hasActiveWebhook ? (
                           <span className="text-available-ink">
                             Watch active

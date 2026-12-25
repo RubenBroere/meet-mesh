@@ -37,7 +37,9 @@ export function ruleMapKey(sourceKind: CalendarSourceKind, calendarKey: string):
   return `${sourceKind}:${calendarKey.toLowerCase()}`;
 }
 
-export function buildCalendarItems(summary: CalendarConnectionSummary | null): UnifiedCalendarItem[] {
+export function buildCalendarItems(
+  summary: CalendarConnectionSummary | null,
+): UnifiedCalendarItem[] {
   if (!summary) return [];
   const items: UnifiedCalendarItem[] = [];
 

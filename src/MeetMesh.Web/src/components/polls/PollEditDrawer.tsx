@@ -1,11 +1,6 @@
 import { useId, useState } from 'react';
 import { useUpdatePoll } from '../../generated/endpoints/polls/polls';
-import type {
-  PollGroupDto,
-  SyncedPollDto,
-  UpdatePollRequest,
-  UserSettingsDto,
-} from '../../types';
+import type { PollGroupDto, SyncedPollDto, UpdatePollRequest, UserSettingsDto } from '../../types';
 import { supportsBufferOverlapAsMaybe } from '../../utils/pollUrl';
 import { EventBufferFields, parseOptionalBufferText } from '../EventBufferFields';
 import { AlertNotice } from '../ui/AlertNotice';
@@ -396,9 +391,7 @@ export function PollEditDrawer({
               <label className="flex cursor-pointer items-center gap-2 text-ink-primary">
                 <input
                   type="checkbox"
-                  disabled={
-                    Boolean(draft.pollGroupId) && !draft.useCustomMarkBufferOverlapAsMaybe
-                  }
+                  disabled={Boolean(draft.pollGroupId) && !draft.useCustomMarkBufferOverlapAsMaybe}
                   checked={draft.markBufferOverlapAsMaybe}
                   onChange={(e) =>
                     setDraft({

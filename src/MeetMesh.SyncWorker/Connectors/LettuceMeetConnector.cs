@@ -15,7 +15,8 @@ public sealed class LettuceMeetConnector(
     HttpClient httpClient,
     IAvailabilityEngine availabilityEngine,
     IClock clock,
-    ILogger<LettuceMeetConnector> logger) : IPollConnector
+    ILogger<LettuceMeetConnector> logger
+) : IPollConnector
 {
     public const string GraphQlEndpoint = "https://api.lettucemeet.com/graphql";
     private const int MaxPollDates = 366;
@@ -72,7 +73,7 @@ public sealed class LettuceMeetConnector(
 
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
-        PropertyNameCaseInsensitive = true
+        PropertyNameCaseInsensitive = true,
     };
 
     private static readonly LocalDatePattern IsoDatePattern = LocalDatePattern.Iso;
@@ -80,23 +81,32 @@ public sealed class LettuceMeetConnector(
 
     public PollProvider Provider => PollProvider.LettuceMeet;
 
-    public async Task<PollSyncResult> SyncAsync(PollSyncContext context, CancellationToken ct = default)
+    public async Task<PollSyncResult> SyncAsync(
+        PollSyncContext context,
+        CancellationToken ct = default
+    )
     {
         try
         {
-            var eventData = await FetchEventAsync(context.Poll.ExternalPollId, context.DecryptedProviderToken, ct);
+            var eventData = await FetchEventAsync(
+                context.Poll.ExternalPollId,
+                context.DecryptedProviderToken,
+                ct
+            );
             if (eventData is null)
             {
                 return PollSyncResult.Failure(
                     PollSyncErrorCode.PollNotFound,
-                    $"LettuceMeet poll '{context.Poll.ExternalPollId}' was not found or returned empty data.");
+                    $"LettuceMeet poll '{context.Poll.ExternalPollId}' was not found or returned empty data."
+                );
             }
 
             if (eventData.IsScheduled == true)
             {
                 return PollSyncResult.Archived(
                     eventData.Title,
-                    reason: "LettuceMeet poll has already been scheduled/closed.");
+                    reason: "LettuceMeet poll has already been scheduled/closed."
+                );
             }
 
             var candidates = BuildCandidateSlots(eventData, context.Settings.TimeZoneId);
@@ -104,7 +114,8 @@ public sealed class LettuceMeetConnector(
             {
                 return PollSyncResult.Failure(
                     PollSyncErrorCode.SchemaChanged,
-                    "LettuceMeet poll returned no parseable candidate dates or times.");
+                    "LettuceMeet poll returned no parseable candidate dates or times."
+                );
             }
 
             var latestEnd = candidates.Max(c => c.EvaluationSlot.End);
@@ -114,32 +125,43 @@ public sealed class LettuceMeetConnector(
                 return PollSyncResult.Archived(
                     eventData.Title,
                     latestEnd,
-                    "All candidate dates in this LettuceMeet poll are in the past.");
+                    "All candidate dates in this LettuceMeet poll are in the past."
+                );
             }
 
             var window = new Interval(
                 candidates.Min(c => c.EvaluationSlot.Start) - Duration.FromHours(1),
-                latestEnd + Duration.FromHours(1));
+                latestEnd + Duration.FromHours(1)
+            );
             var busyIntervals = await context.FetchBusyIntervalsAsync(window, ct);
 
             var evaluations = availabilityEngine.EvaluateCandidateSlots(
                 candidates.Select(c => c.EvaluationSlot).ToList(),
                 busyIntervals,
                 context.Settings,
-                context.RespectWorkingHours);
+                context.RespectWorkingHours
+            );
 
-            var availableSlotCount = evaluations.Count(e => e.Status == SlotEvaluationStatus.Available);
+            var availableSlotCount = evaluations.Count(e =>
+                e.Status == SlotEvaluationStatus.Available
+            );
             var mergedAvailableBlocks = BuildAvailabilityBlocks(candidates, evaluations);
 
             var storedResponseId = string.IsNullOrWhiteSpace(context.Poll.ExternalResponseId)
                 ? null
                 : context.Poll.ExternalResponseId.Trim();
-            var matchingResponseId = FindMatchingResponseId(eventData, context.ParticipantName, context.ParticipantEmail);
+            var matchingResponseId = FindMatchingResponseId(
+                eventData,
+                context.ParticipantName,
+                context.ParticipantEmail
+            );
             var existingResponseId = storedResponseId ?? matchingResponseId;
-            var storedResponseMissingFromEvent = storedResponseId is not null
+            var storedResponseMissingFromEvent =
+                storedResponseId is not null
                 && eventData.PollResponses is not null
                 && !eventData.PollResponses.Any(r =>
-                    string.Equals(r.Id?.Trim(), storedResponseId, StringComparison.Ordinal));
+                    string.Equals(r.Id?.Trim(), storedResponseId, StringComparison.Ordinal)
+                );
 
             var responseId = await SubmitAvailabilityWithFallbackAsync(
                 context.Poll.ExternalPollId,
@@ -150,7 +172,8 @@ public sealed class LettuceMeetConnector(
                 context.ParticipantEmail,
                 mergedAvailableBlocks,
                 context.DecryptedProviderToken,
-                ct);
+                ct
+            );
 
             var evaluatedSlots = PollSlotSnapshotBuilder.BuildMergedSlots(
                 evaluations.Select(e => new SyncedPollSlot(
@@ -160,7 +183,9 @@ public sealed class LettuceMeetConnector(
                     e.Status,
                     e.Status == SlotEvaluationStatus.Available
                         ? PollSlotVote.Available
-                        : PollSlotVote.Unavailable)));
+                        : PollSlotVote.Unavailable
+                ))
+            );
 
             return PollSyncResult.Success(
                 evaluated: evaluations.Count,
@@ -169,22 +194,33 @@ public sealed class LettuceMeetConnector(
                 title: eventData.Title,
                 responseId: responseId,
                 latestEnd: latestEnd,
-                evaluatedSlots: evaluatedSlots);
+                evaluatedSlots: evaluatedSlots
+            );
         }
         catch (LettuceMeetApiException ex)
         {
-            logger.LogWarning(ex, "LettuceMeet sync error ({Code}) for poll {PollId}", ex.ErrorCode, context.Poll.Id);
+            logger.LogWarning(
+                ex,
+                "LettuceMeet sync error ({Code}) for poll {PollId}",
+                ex.ErrorCode,
+                context.Poll.Id
+            );
             return ex.ErrorCode == PollSyncErrorCode.AuthRequired
                 ? PollSyncResult.ActionRequired(ex.ErrorCode, ex.Message)
                 : PollSyncResult.Failure(ex.ErrorCode, ex.Message, ex.IsTransient);
         }
         catch (HttpRequestException ex)
         {
-            logger.LogWarning(ex, "Network error syncing LettuceMeet poll {PollId}", context.Poll.Id);
+            logger.LogWarning(
+                ex,
+                "Network error syncing LettuceMeet poll {PollId}",
+                context.Poll.Id
+            );
             return PollSyncResult.Failure(
                 PollSyncErrorCode.NetworkError,
                 $"Network error communicating with LettuceMeet: {ex.Message}",
-                transient: true);
+                transient: true
+            );
         }
         catch (TaskCanceledException ex) when (!ct.IsCancellationRequested)
         {
@@ -192,19 +228,28 @@ public sealed class LettuceMeetConnector(
             return PollSyncResult.Failure(
                 PollSyncErrorCode.NetworkError,
                 "Request to LettuceMeet timed out.",
-                transient: true);
+                transient: true
+            );
         }
         catch (JsonException ex)
         {
-            logger.LogWarning(ex, "Failed to deserialize LettuceMeet GraphQL payload for poll {PollId}", context.Poll.Id);
+            logger.LogWarning(
+                ex,
+                "Failed to deserialize LettuceMeet GraphQL payload for poll {PollId}",
+                context.Poll.Id
+            );
             return PollSyncResult.Failure(
                 PollSyncErrorCode.SchemaChanged,
                 $"Unexpected LettuceMeet response format: {ex.Message}",
-                transient: false);
+                transient: false
+            );
         }
     }
 
-    internal static DateTimeZone ResolveEventTimeZone(string? eventTimeZoneId, string? fallbackTimeZoneId)
+    internal static DateTimeZone ResolveEventTimeZone(
+        string? eventTimeZoneId,
+        string? fallbackTimeZoneId
+    )
     {
         if (!string.IsNullOrWhiteSpace(eventTimeZoneId))
         {
@@ -229,7 +274,8 @@ public sealed class LettuceMeetConnector(
 
     internal static IReadOnlyList<LettuceMeetCandidateSlot> BuildCandidateSlots(
         LettuceMeetEvent ev,
-        string? fallbackTimeZoneId = null)
+        string? fallbackTimeZoneId = null
+    )
     {
         if (ev.PollDates is null || ev.PollDates.Count == 0)
         {
@@ -299,12 +345,15 @@ public sealed class LettuceMeetConnector(
                 // Match LettuceMeet's moment.tz(wallCursor, event.timeZone) resolution on DST transitions.
                 var evalStart = zone.AtLeniently(wallCursor).ToInstant();
                 var evalEnd = evalStart + slotDuration;
-                slots.Add(new LettuceMeetCandidateSlot(
-                    dayIndex,
-                    slotIndexInDay++,
-                    wallCursor,
-                    wallNext,
-                    new Interval(evalStart, evalEnd)));
+                slots.Add(
+                    new LettuceMeetCandidateSlot(
+                        dayIndex,
+                        slotIndexInDay++,
+                        wallCursor,
+                        wallNext,
+                        new Interval(evalStart, evalEnd)
+                    )
+                );
                 wallCursor = wallNext;
             }
 
@@ -316,7 +365,8 @@ public sealed class LettuceMeetConnector(
 
     internal static IReadOnlyList<LettuceMeetAvailabilityBlock> BuildAvailabilityBlocks(
         IReadOnlyList<LettuceMeetCandidateSlot> candidates,
-        IReadOnlyList<CandidateSlotEvaluation> evaluations)
+        IReadOnlyList<CandidateSlotEvaluation> evaluations
+    )
     {
         var blocks = new List<LettuceMeetAvailabilityBlock>();
         int? activeDay = null;
@@ -382,8 +432,10 @@ public sealed class LettuceMeetConnector(
         }
 
         var clean = trimmed.Split('.', 'Z', '+', '-')[0];
-        if (string.Equals(clean, "24:00", StringComparison.Ordinal) ||
-            string.Equals(clean, "24:00:00", StringComparison.Ordinal))
+        if (
+            string.Equals(clean, "24:00", StringComparison.Ordinal)
+            || string.Equals(clean, "24:00:00", StringComparison.Ordinal)
+        )
         {
             return LocalTime.Midnight;
         }
@@ -399,7 +451,11 @@ public sealed class LettuceMeetConnector(
         return shortParsed.Success ? shortParsed.Value : fallback;
     }
 
-    private static string? FindMatchingResponseId(LettuceMeetEvent ev, string participantName, string? participantEmail)
+    private static string? FindMatchingResponseId(
+        LettuceMeetEvent ev,
+        string participantName,
+        string? participantEmail
+    )
     {
         if (ev.PollResponses is null)
         {
@@ -411,45 +467,65 @@ public sealed class LettuceMeetConnector(
         {
             foreach (var resp in ev.PollResponses)
             {
-                if (resp.User is not null &&
-                    string.Equals(resp.User.Email, participantEmail, StringComparison.OrdinalIgnoreCase))
+                if (
+                    resp.User is not null
+                    && string.Equals(
+                        resp.User.Email,
+                        participantEmail,
+                        StringComparison.OrdinalIgnoreCase
+                    )
+                )
                 {
                     return resp.Id;
                 }
             }
 
             // If email is configured, only fall back to name match when the existing response has no conflicting email
-            var nameMatches = ev.PollResponses
-                .Where(r => r.User is not null &&
-                            string.IsNullOrWhiteSpace(r.User.Email) &&
-                            string.Equals(r.User.Name, participantName, StringComparison.OrdinalIgnoreCase))
+            var nameMatches = ev
+                .PollResponses.Where(r =>
+                    r.User is not null
+                    && string.IsNullOrWhiteSpace(r.User.Email)
+                    && string.Equals(
+                        r.User.Name,
+                        participantName,
+                        StringComparison.OrdinalIgnoreCase
+                    )
+                )
                 .ToList();
 
             return nameMatches.Count == 1 ? nameMatches[0].Id : null;
         }
 
-        var unnamedEmailMatches = ev.PollResponses
-            .Where(r => r.User is not null &&
-                        string.Equals(r.User.Name, participantName, StringComparison.OrdinalIgnoreCase))
+        var unnamedEmailMatches = ev
+            .PollResponses.Where(r =>
+                r.User is not null
+                && string.Equals(r.User.Name, participantName, StringComparison.OrdinalIgnoreCase)
+            )
             .ToList();
 
         return unnamedEmailMatches.Count == 1 ? unnamedEmailMatches[0].Id : null;
     }
 
-    private async Task<LettuceMeetEvent?> FetchEventAsync(string pollId, string? bearerToken, CancellationToken ct)
+    private async Task<LettuceMeetEvent?> FetchEventAsync(
+        string pollId,
+        string? bearerToken,
+        CancellationToken ct
+    )
     {
         var payload = new
         {
             operationName = "EventQuery",
             query = EventQuery,
-            variables = new { id = pollId }
+            variables = new { id = pollId },
         };
 
         using var doc = await SendGraphQlAsync(payload, bearerToken, ct);
-        if (!doc.RootElement.TryGetProperty("data", out var data) ||
-            data.ValueKind != JsonValueKind.Object ||
-            !data.TryGetProperty("event", out var eventEl) ||
-            eventEl.ValueKind == JsonValueKind.Null)
+        if (
+            !doc.RootElement.TryGetProperty("data", out var data)
+            || data.ValueKind != JsonValueKind.Object
+            || !data.TryGetProperty("event", out var eventEl)
+            || eventEl.ValueKind == JsonValueKind.Null
+        )
         {
             return null;
         }
@@ -466,30 +542,53 @@ public sealed class LettuceMeetConnector(
         string? participantEmail,
         IReadOnlyList<LettuceMeetAvailabilityBlock> availabilities,
         string? bearerToken,
-        CancellationToken ct)
+        CancellationToken ct
+    )
     {
         if (string.IsNullOrWhiteSpace(existingResponseId))
         {
             return await SubmitAvailabilityAsync(
-                eventId, null, participantName, participantEmail, availabilities, bearerToken, ct);
+                eventId,
+                null,
+                participantName,
+                participantEmail,
+                availabilities,
+                bearerToken,
+                ct
+            );
         }
 
         try
         {
             return await SubmitAvailabilityAsync(
-                eventId, existingResponseId, participantName, participantEmail, availabilities, bearerToken, ct);
+                eventId,
+                existingResponseId,
+                participantName,
+                participantEmail,
+                availabilities,
+                bearerToken,
+                ct
+            );
         }
-        catch (LettuceMeetApiException ex) when (
-            ex.ErrorCode == PollSyncErrorCode.UnexpectedError &&
-            (allowFallbackOnAnyUnexpectedError || IsMissingResponseError(ex.Message)))
+        catch (LettuceMeetApiException ex)
+            when (ex.ErrorCode == PollSyncErrorCode.UnexpectedError
+                && (allowFallbackOnAnyUnexpectedError || IsMissingResponseError(ex.Message))
+            )
         {
-            if (!string.IsNullOrWhiteSpace(fallbackMatchingResponseId) &&
-                !string.Equals(fallbackMatchingResponseId, existingResponseId, StringComparison.Ordinal))
+            if (
+                !string.IsNullOrWhiteSpace(fallbackMatchingResponseId)
+                && !string.Equals(
+                    fallbackMatchingResponseId,
+                    existingResponseId,
+                    StringComparison.Ordinal
+                )
+            )
             {
                 logger.LogInformation(
                     "Stored LettuceMeet response {ResponseId} is no longer valid upstream; retrying with matching response {FallbackResponseId}.",
                     existingResponseId,
-                    fallbackMatchingResponseId);
+                    fallbackMatchingResponseId
+                );
                 try
                 {
                     return await SubmitAvailabilityAsync(
@@ -499,26 +598,37 @@ public sealed class LettuceMeetConnector(
                         participantEmail,
                         availabilities,
                         bearerToken,
-                        ct);
+                        ct
+                    );
                 }
-                catch (LettuceMeetApiException fallbackEx) when (
-                    fallbackEx.ErrorCode == PollSyncErrorCode.UnexpectedError &&
-                    IsMissingResponseError(fallbackEx.Message))
+                catch (LettuceMeetApiException fallbackEx)
+                    when (fallbackEx.ErrorCode == PollSyncErrorCode.UnexpectedError
+                        && IsMissingResponseError(fallbackEx.Message)
+                    )
                 {
                     logger.LogInformation(
                         "Matching LettuceMeet response {FallbackResponseId} was also deleted upstream; recreating response.",
-                        fallbackMatchingResponseId);
+                        fallbackMatchingResponseId
+                    );
                 }
             }
             else
             {
                 logger.LogInformation(
                     "Stored LettuceMeet response {ResponseId} was deleted upstream; recreating response.",
-                    existingResponseId);
+                    existingResponseId
+                );
             }
 
             return await SubmitAvailabilityAsync(
-                eventId, null, participantName, participantEmail, availabilities, bearerToken, ct);
+                eventId,
+                null,
+                participantName,
+                participantEmail,
+                availabilities,
+                bearerToken,
+                ct
+            );
         }
     }
 
@@ -529,27 +639,29 @@ public sealed class LettuceMeetConnector(
             return false;
         }
 
-        if (message.Contains("not found", StringComparison.OrdinalIgnoreCase) ||
-            message.Contains("does not exist", StringComparison.OrdinalIgnoreCase) ||
-            message.Contains("no longer exists", StringComparison.OrdinalIgnoreCase))
+        if (
+            message.Contains("not found", StringComparison.OrdinalIgnoreCase)
+            || message.Contains("does not exist", StringComparison.OrdinalIgnoreCase)
+            || message.Contains("no longer exists", StringComparison.OrdinalIgnoreCase)
+        )
         {
             return true;
         }
 
         var referencesNullishTarget =
-            message.Contains("of null", StringComparison.OrdinalIgnoreCase) ||
-            message.Contains("of undefined", StringComparison.OrdinalIgnoreCase) ||
-            message.Contains("null is not an object", StringComparison.OrdinalIgnoreCase) ||
-            message.Contains("undefined is not an object", StringComparison.OrdinalIgnoreCase);
+            message.Contains("of null", StringComparison.OrdinalIgnoreCase)
+            || message.Contains("of undefined", StringComparison.OrdinalIgnoreCase)
+            || message.Contains("null is not an object", StringComparison.OrdinalIgnoreCase)
+            || message.Contains("undefined is not an object", StringComparison.OrdinalIgnoreCase);
 
         if (!referencesNullishTarget)
         {
             return false;
         }
 
-        return message.Contains("availabilities", StringComparison.OrdinalIgnoreCase) ||
-               message.Contains("Cannot set propert", StringComparison.OrdinalIgnoreCase) ||
-               message.Contains("Cannot read propert", StringComparison.OrdinalIgnoreCase);
+        return message.Contains("availabilities", StringComparison.OrdinalIgnoreCase)
+            || message.Contains("Cannot set propert", StringComparison.OrdinalIgnoreCase)
+            || message.Contains("Cannot read propert", StringComparison.OrdinalIgnoreCase);
     }
 
     private async Task<string?> SubmitAvailabilityAsync(
@@ -559,13 +671,16 @@ public sealed class LettuceMeetConnector(
         string? participantEmail,
         IReadOnlyList<LettuceMeetAvailabilityBlock> availabilities,
         string? bearerToken,
-        CancellationToken ct)
+        CancellationToken ct
+    )
     {
-        var formattedBlocks = availabilities.Select(a => new
-        {
-            start = FormatEventWallTimeAsUtc(a.WallStart),
-            end = FormatEventWallTimeAsUtc(a.WallEnd)
-        }).ToList();
+        var formattedBlocks = availabilities
+            .Select(a => new
+            {
+                start = FormatEventWallTimeAsUtc(a.WallStart),
+                end = FormatEventWallTimeAsUtc(a.WallEnd),
+            })
+            .ToList();
 
         object payload = !string.IsNullOrWhiteSpace(existingResponseId)
             ? new
@@ -574,12 +689,8 @@ public sealed class LettuceMeetConnector(
                 query = UpdateResponseMutation,
                 variables = new
                 {
-                    input = new
-                    {
-                        id = existingResponseId,
-                        availabilities = formattedBlocks
-                    }
-                }
+                    input = new { id = existingResponseId, availabilities = formattedBlocks },
+                },
             }
             : new
             {
@@ -592,13 +703,16 @@ public sealed class LettuceMeetConnector(
                         eventId,
                         name = participantName,
                         email = participantEmail,
-                        availabilities = formattedBlocks
-                    }
-                }
+                        availabilities = formattedBlocks,
+                    },
+                },
             };
 
         using var doc = await SendGraphQlAsync(payload, bearerToken, ct);
-        if (doc.RootElement.TryGetProperty("data", out var data) && data.ValueKind == JsonValueKind.Object)
+        if (
+            doc.RootElement.TryGetProperty("data", out var data)
+            && data.ValueKind == JsonValueKind.Object
+        )
         {
             if (TryReadPollResponseId(data, "createPollResponse", out var createdId))
             {
@@ -610,13 +724,16 @@ public sealed class LettuceMeetConnector(
                 return updatedId;
             }
 
-            if (!string.IsNullOrWhiteSpace(existingResponseId) &&
-                IsNullMutationPollResponse(data, "updatePollResponse"))
+            if (
+                !string.IsNullOrWhiteSpace(existingResponseId)
+                && IsNullMutationPollResponse(data, "updatePollResponse")
+            )
             {
                 throw new LettuceMeetApiException(
                     PollSyncErrorCode.UnexpectedError,
                     "LettuceMeet GraphQL error: updatePollResponse returned null (poll response not found).",
-                    isTransient: false);
+                    isTransient: false
+                );
             }
         }
 
@@ -635,22 +752,31 @@ public sealed class LettuceMeetConnector(
             return true;
         }
 
-        return payload.ValueKind == JsonValueKind.Object &&
-               payload.TryGetProperty("pollResponse", out var pollResponse) &&
-               pollResponse.ValueKind == JsonValueKind.Null;
+        return payload.ValueKind == JsonValueKind.Object
+            && payload.TryGetProperty("pollResponse", out var pollResponse)
+            && pollResponse.ValueKind == JsonValueKind.Null;
     }
 
-    private static bool TryReadPollResponseId(JsonElement data, string mutationField, out string? responseId)
+    private static bool TryReadPollResponseId(
+        JsonElement data,
+        string mutationField,
+        out string? responseId
+    )
     {
         responseId = null;
-        if (!data.TryGetProperty(mutationField, out var payload) || payload.ValueKind != JsonValueKind.Object)
+        if (
+            !data.TryGetProperty(mutationField, out var payload)
+            || payload.ValueKind != JsonValueKind.Object
+        )
         {
             return false;
         }
 
-        if (payload.TryGetProperty("pollResponse", out var pollResponse) &&
-            pollResponse.ValueKind == JsonValueKind.Object &&
-            pollResponse.TryGetProperty("id", out var nestedId))
+        if (
+            payload.TryGetProperty("pollResponse", out var pollResponse)
+            && pollResponse.ValueKind == JsonValueKind.Object
+            && pollResponse.TryGetProperty("id", out var nestedId)
+        )
         {
             responseId = ReadScalarAsString(nestedId);
             return !string.IsNullOrWhiteSpace(responseId);
@@ -665,11 +791,15 @@ public sealed class LettuceMeetConnector(
         return false;
     }
 
-    private async Task<JsonDocument> SendGraphQlAsync(object payload, string? bearerToken, CancellationToken ct)
+    private async Task<JsonDocument> SendGraphQlAsync(
+        object payload,
+        string? bearerToken,
+        CancellationToken ct
+    )
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, GraphQlEndpoint)
         {
-            Content = JsonContent.Create(payload)
+            Content = JsonContent.Create(payload),
         };
         request.Headers.TryAddWithoutValidation("Origin", "https://lettucemeet.com");
         request.Headers.TryAddWithoutValidation("Referer", "https://lettucemeet.com/");
@@ -685,7 +815,8 @@ public sealed class LettuceMeetConnector(
             throw new LettuceMeetApiException(
                 PollSyncErrorCode.RateLimited,
                 "LettuceMeet rate-limited the sync request (HTTP 429).",
-                isTransient: true);
+                isTransient: true
+            );
         }
 
         if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
@@ -693,7 +824,8 @@ public sealed class LettuceMeetConnector(
             throw new LettuceMeetApiException(
                 PollSyncErrorCode.AuthRequired,
                 "LettuceMeet rejected the request (401/403). Provide or refresh your LettuceMeet session token for this poll.",
-                isTransient: false);
+                isTransient: false
+            );
         }
 
         if (!response.IsSuccessStatusCode)
@@ -707,15 +839,18 @@ public sealed class LettuceMeetConnector(
             throw new LettuceMeetApiException(
                 PollSyncErrorCode.NetworkError,
                 $"LettuceMeet returned HTTP {(int)response.StatusCode}: {Truncate(body, 250)}",
-                isTransient: (int)response.StatusCode >= 500);
+                isTransient: (int)response.StatusCode >= 500
+            );
         }
 
         var stream = await response.Content.ReadAsStreamAsync(ct);
         var doc = await JsonDocument.ParseAsync(stream, cancellationToken: ct);
 
-        if (doc.RootElement.TryGetProperty("errors", out var errors) &&
-            errors.ValueKind == JsonValueKind.Array &&
-            errors.GetArrayLength() > 0)
+        if (
+            doc.RootElement.TryGetProperty("errors", out var errors)
+            && errors.ValueKind == JsonValueKind.Array
+            && errors.GetArrayLength() > 0
+        )
         {
             var ex = BuildGraphQlException(errors);
             doc.Dispose();
@@ -735,9 +870,11 @@ public sealed class LettuceMeetConnector(
         try
         {
             using var errorDoc = JsonDocument.Parse(body);
-            if (errorDoc.RootElement.TryGetProperty("errors", out var errors) &&
-                errors.ValueKind == JsonValueKind.Array &&
-                errors.GetArrayLength() > 0)
+            if (
+                errorDoc.RootElement.TryGetProperty("errors", out var errors)
+                && errors.ValueKind == JsonValueKind.Array
+                && errors.GetArrayLength() > 0
+            )
             {
                 throw BuildGraphQlException(errors);
             }
@@ -751,26 +888,31 @@ public sealed class LettuceMeetConnector(
     private static LettuceMeetApiException BuildGraphQlException(JsonElement errors)
     {
         var first = errors[0];
-        var firstMsg = first.ValueKind == JsonValueKind.Object &&
-                       first.TryGetProperty("message", out var msgEl) &&
-                       msgEl.ValueKind == JsonValueKind.String
-            ? msgEl.GetString() ?? "Unknown GraphQL error"
-            : first.ValueKind == JsonValueKind.String
-                ? first.GetString() ?? "Unknown GraphQL error"
-                : "Unknown GraphQL error";
+        var firstMsg =
+            first.ValueKind == JsonValueKind.Object
+            && first.TryGetProperty("message", out var msgEl)
+            && msgEl.ValueKind == JsonValueKind.String
+                ? msgEl.GetString() ?? "Unknown GraphQL error"
+            : first.ValueKind == JsonValueKind.String ? first.GetString() ?? "Unknown GraphQL error"
+            : "Unknown GraphQL error";
 
-        var code = firstMsg.Contains("Unauthorized", StringComparison.OrdinalIgnoreCase) ||
-                   firstMsg.Contains("Forbidden", StringComparison.OrdinalIgnoreCase) ||
-                   firstMsg.Contains("authenticated", StringComparison.OrdinalIgnoreCase)
-            ? PollSyncErrorCode.AuthRequired
-            : firstMsg.Contains("Cannot query field", StringComparison.OrdinalIgnoreCase) ||
-              firstMsg.Contains("Unknown argument", StringComparison.OrdinalIgnoreCase) ||
-              firstMsg.Contains("Unknown type", StringComparison.OrdinalIgnoreCase) ||
-              firstMsg.Contains("is not defined by type", StringComparison.OrdinalIgnoreCase)
+        var code =
+            firstMsg.Contains("Unauthorized", StringComparison.OrdinalIgnoreCase)
+            || firstMsg.Contains("Forbidden", StringComparison.OrdinalIgnoreCase)
+            || firstMsg.Contains("authenticated", StringComparison.OrdinalIgnoreCase)
+                ? PollSyncErrorCode.AuthRequired
+            : firstMsg.Contains("Cannot query field", StringComparison.OrdinalIgnoreCase)
+            || firstMsg.Contains("Unknown argument", StringComparison.OrdinalIgnoreCase)
+            || firstMsg.Contains("Unknown type", StringComparison.OrdinalIgnoreCase)
+            || firstMsg.Contains("is not defined by type", StringComparison.OrdinalIgnoreCase)
                 ? PollSyncErrorCode.SchemaChanged
-                : PollSyncErrorCode.UnexpectedError;
+            : PollSyncErrorCode.UnexpectedError;
 
-        return new LettuceMeetApiException(code, $"LettuceMeet GraphQL error: {firstMsg}", isTransient: false);
+        return new LettuceMeetApiException(
+            code,
+            $"LettuceMeet GraphQL error: {firstMsg}",
+            isTransient: false
+        );
     }
 
     private static string? ReadScalarAsString(JsonElement element) =>
@@ -780,7 +922,7 @@ public sealed class LettuceMeetConnector(
             JsonValueKind.Number => element.GetRawText(),
             JsonValueKind.True => "true",
             JsonValueKind.False => "false",
-            _ => null
+            _ => null,
         };
 
     private static string Truncate(string s, int max) =>
@@ -791,11 +933,13 @@ public sealed class LettuceMeetConnector(
         int SlotIndexInDay,
         LocalDateTime WallStart,
         LocalDateTime WallEnd,
-        Interval EvaluationSlot);
+        Interval EvaluationSlot
+    );
 
     internal readonly record struct LettuceMeetAvailabilityBlock(
         LocalDateTime WallStart,
-        LocalDateTime WallEnd);
+        LocalDateTime WallEnd
+    );
 
     internal sealed class LettuceMeetEvent
     {
@@ -844,13 +988,20 @@ public sealed class LettuceMeetConnector(
 
     internal sealed class LettuceMeetUser
     {
-        [JsonPropertyName("name")] public string? Name { get; set; }
-        [JsonPropertyName("email")] public string? Email { get; set; }
+        [JsonPropertyName("name")]
+        public string? Name { get; set; }
+
+        [JsonPropertyName("email")]
+        public string? Email { get; set; }
     }
 
     internal sealed class FlexibleStringJsonConverter : JsonConverter<string?>
     {
-        public override string? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        public override string? Read(
+            ref Utf8JsonReader reader,
+            Type typeToConvert,
+            JsonSerializerOptions options
+        )
         {
             return reader.TokenType switch
             {
@@ -859,7 +1010,9 @@ public sealed class LettuceMeetConnector(
                 JsonTokenType.Number => ReadNumberAsString(ref reader),
                 JsonTokenType.True => "true",
                 JsonTokenType.False => "false",
-                _ => throw new JsonException($"Unexpected token {reader.TokenType} when parsing string value.")
+                _ => throw new JsonException(
+                    $"Unexpected token {reader.TokenType} when parsing string value."
+                ),
             };
         }
 
@@ -869,7 +1022,11 @@ public sealed class LettuceMeetConnector(
             return doc.RootElement.GetRawText();
         }
 
-        public override void Write(Utf8JsonWriter writer, string? value, JsonSerializerOptions options)
+        public override void Write(
+            Utf8JsonWriter writer,
+            string? value,
+            JsonSerializerOptions options
+        )
         {
             if (value is null)
             {
@@ -884,7 +1041,11 @@ public sealed class LettuceMeetConnector(
 
     internal sealed class FlexibleStringListJsonConverter : JsonConverter<List<string>?>
     {
-        public override List<string>? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        public override List<string>? Read(
+            ref Utf8JsonReader reader,
+            Type typeToConvert,
+            JsonSerializerOptions options
+        )
         {
             if (reader.TokenType == JsonTokenType.Null)
             {
@@ -893,7 +1054,9 @@ public sealed class LettuceMeetConnector(
 
             if (reader.TokenType != JsonTokenType.StartArray)
             {
-                throw new JsonException($"Expected array when parsing string list, got {reader.TokenType}.");
+                throw new JsonException(
+                    $"Expected array when parsing string list, got {reader.TokenType}."
+                );
             }
 
             var list = new List<string>();
@@ -926,7 +1089,11 @@ public sealed class LettuceMeetConnector(
             return list;
         }
 
-        public override void Write(Utf8JsonWriter writer, List<string>? value, JsonSerializerOptions options)
+        public override void Write(
+            Utf8JsonWriter writer,
+            List<string>? value,
+            JsonSerializerOptions options
+        )
         {
             if (value is null)
             {
@@ -943,8 +1110,11 @@ public sealed class LettuceMeetConnector(
         }
     }
 
-    private sealed class LettuceMeetApiException(PollSyncErrorCode errorCode, string message, bool isTransient)
-        : Exception(message)
+    private sealed class LettuceMeetApiException(
+        PollSyncErrorCode errorCode,
+        string message,
+        bool isTransient
+    ) : Exception(message)
     {
         public PollSyncErrorCode ErrorCode { get; } = errorCode;
         public bool IsTransient { get; } = isTransient;

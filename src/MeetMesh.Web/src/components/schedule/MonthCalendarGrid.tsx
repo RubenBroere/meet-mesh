@@ -211,225 +211,227 @@ export function MonthCalendarGrid({
       </div>
 
       <div>
-        {weekRows.map(({ weekKey, weekDays, dayMeta, visibleBars, overflowByCol, hasAnyOverflow }) => (
-          <div
-            key={weekKey}
-            data-testid="month-week-row"
-            className="relative min-h-[116px] border-b border-hairline last:border-b-0"
-          >
-            {/* Background 7-column hairline cells */}
+        {weekRows.map(
+          ({ weekKey, weekDays, dayMeta, visibleBars, overflowByCol, hasAnyOverflow }) => (
             <div
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-0 grid grid-cols-7 divide-x divide-hairline"
+              key={weekKey}
+              data-testid="month-week-row"
+              className="relative min-h-[116px] border-b border-hairline last:border-b-0"
             >
-              {dayMeta.map(({ day, workingState }) => (
-                <div
-                  key={day.dateKey}
-                  className={
-                    day.isToday
-                      ? 'border-t-2 border-t-accent bg-today'
-                      : !day.inCurrentMonth
-                        ? 'bg-well'
-                        : workingState === 'Available'
-                          ? 'bg-canvas'
-                          : workingState === 'Maybe'
-                            ? 'maybe-hours-hatch-subtle'
-                            : 'off-hours-hatch'
-                  }
-                />
-              ))}
-            </div>
-
-            {/* Foreground: day numerals, spanning bars, overflow footer */}
-            <div className="relative z-10 flex flex-col pb-1.5">
-              <div className="grid grid-cols-7">
+              {/* Background 7-column hairline cells */}
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 grid grid-cols-7 divide-x divide-hairline"
+              >
                 {dayMeta.map(({ day, workingState }) => (
                   <div
                     key={day.dateKey}
-                    className={`flex items-center justify-between px-1.5 pt-1.5 pb-1 ${
-                      !day.inCurrentMonth ? 'opacity-50' : ''
-                    }`}
-                  >
-                    <button
-                      type="button"
-                      onClick={() => onFocusDayWeek(day.dateKey)}
-                      title={`Open week of ${day.dateKey}`}
-                      className={`inline-flex h-6 min-w-6 items-center justify-center rounded-[var(--radius-chip)] px-1 font-mono text-[12px] font-bold num transition ${
-                        day.isToday
-                          ? 'text-accent-text hover:bg-elevated'
-                          : day.inCurrentMonth
-                            ? 'text-ink-primary hover:bg-elevated'
-                            : 'text-ink-muted hover:bg-elevated'
-                      }`}
-                    >
-                      {day.day}
-                    </button>
-                    {workingState === 'Maybe' && day.inCurrentMonth && (
-                      <span
-                        className="h-[6px] w-[6px] rounded-[var(--radius-chip)] bg-maybe-bar"
-                        title="If needed working hours"
-                        aria-hidden="true"
-                      />
-                    )}
-                  </div>
+                    className={
+                      day.isToday
+                        ? 'border-t-2 border-t-accent bg-today'
+                        : !day.inCurrentMonth
+                          ? 'bg-well'
+                          : workingState === 'Available'
+                            ? 'bg-canvas'
+                            : workingState === 'Maybe'
+                              ? 'maybe-hours-hatch-subtle'
+                              : 'off-hours-hatch'
+                    }
+                  />
                 ))}
               </div>
 
-              {visibleBars.length > 0 && (
-                <div className="grid grid-cols-7 gap-y-1">
-                  {visibleBars.map((bar) => {
-                    const gridStyle = {
-                      gridColumn: `${bar.startCol + 1} / span ${bar.spanCols}`,
-                      gridRow: bar.lane + 1,
-                    };
-                    const singleOutOfMonth =
-                      bar.spanCols === 1 &&
-                      !bar.continuesFromPrev &&
-                      !bar.continuesToNext &&
-                      !weekDays[bar.startCol]?.inCurrentMonth;
+              {/* Foreground: day numerals, spanning bars, overflow footer */}
+              <div className="relative z-10 flex flex-col pb-1.5">
+                <div className="grid grid-cols-7">
+                  {dayMeta.map(({ day, workingState }) => (
+                    <div
+                      key={day.dateKey}
+                      className={`flex items-center justify-between px-1.5 pt-1.5 pb-1 ${
+                        !day.inCurrentMonth ? 'opacity-50' : ''
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => onFocusDayWeek(day.dateKey)}
+                        title={`Open week of ${day.dateKey}`}
+                        className={`num inline-flex h-6 min-w-6 items-center justify-center rounded-[var(--radius-chip)] px-1 font-mono text-[12px] font-bold transition ${
+                          day.isToday
+                            ? 'text-accent-text hover:bg-elevated'
+                            : day.inCurrentMonth
+                              ? 'text-ink-primary hover:bg-elevated'
+                              : 'text-ink-muted hover:bg-elevated'
+                        }`}
+                      >
+                        {day.day}
+                      </button>
+                      {workingState === 'Maybe' && day.inCurrentMonth && (
+                        <span
+                          className="h-[6px] w-[6px] rounded-[var(--radius-chip)] bg-maybe-bar"
+                          title="If needed working hours"
+                          aria-hidden="true"
+                        />
+                      )}
+                    </div>
+                  ))}
+                </div>
 
-                    if (bar.item.kind === 'poll') {
-                      const { poll, representativeSlot, bestVote } = bar.item.chip;
-                      const isHighlighted =
-                        highlightedPollId === poll.pollId ||
-                        (selectedItem?.kind === 'pollSlot' &&
-                          selectedItem.poll.pollId === poll.pollId &&
-                          selectedItem.slot.start === representativeSlot.start);
+                {visibleBars.length > 0 && (
+                  <div className="grid grid-cols-7 gap-y-1">
+                    {visibleBars.map((bar) => {
+                      const gridStyle = {
+                        gridColumn: `${bar.startCol + 1} / span ${bar.spanCols}`,
+                        gridRow: bar.lane + 1,
+                      };
+                      const singleOutOfMonth =
+                        bar.spanCols === 1 &&
+                        !bar.continuesFromPrev &&
+                        !bar.continuesToNext &&
+                        !weekDays[bar.startCol]?.inCurrentMonth;
+
+                      if (bar.item.kind === 'poll') {
+                        const { poll, representativeSlot, bestVote } = bar.item.chip;
+                        const isHighlighted =
+                          highlightedPollId === poll.pollId ||
+                          (selectedItem?.kind === 'pollSlot' &&
+                            selectedItem.poll.pollId === poll.pollId &&
+                            selectedItem.slot.start === representativeSlot.start);
+
+                        return (
+                          <button
+                            key={`p-${poll.pollId}-${bar.item.dateKey}`}
+                            type="button"
+                            style={gridStyle}
+                            onClick={() =>
+                              onSelectItem({ kind: 'pollSlot', poll, slot: representativeSlot })
+                            }
+                            className={`mx-1 flex min-w-0 items-center gap-1 truncate rounded-[var(--radius-control)] border border-l-[3px] px-1.5 py-0.5 text-left text-[11px] font-medium transition ${getPollChipStyle(bestVote)} ${
+                              isHighlighted ? 'outline-2 -outline-offset-1 outline-accent' : ''
+                            } ${singleOutOfMonth ? 'opacity-55' : ''}`}
+                            title={`${poll.title} · ${bestVote}`}
+                          >
+                            <span
+                              className="h-[6px] w-[6px] shrink-0 rounded-[var(--radius-chip)]"
+                              style={{ backgroundColor: getGroupDotColor(poll.pollGroupId) }}
+                              aria-hidden="true"
+                            />
+                            <span className="truncate">{poll.title}</span>
+                          </button>
+                        );
+                      }
+
+                      const { event: ev, span } = bar.item;
+                      const accent = getCalendarAccent(ev.calendarKey);
+                      const ignored = !ev.countsAsBusy;
+                      const isHovered = hoveredEventId === ev.id;
+                      const isSelected =
+                        selectedItem?.kind === 'event' && selectedItem.event.id === ev.id;
+                      const leftEdgeClasses = bar.continuesFromPrev
+                        ? 'ml-0 rounded-l-none border-l-0'
+                        : 'ml-1 rounded-l-[var(--radius-control)] border-l-[3px]';
+                      const rightEdgeClasses = bar.continuesToNext
+                        ? 'mr-0 rounded-r-none border-r-0'
+                        : 'mr-1 rounded-r-[var(--radius-control)]';
+                      const showStartTime =
+                        !ev.isAllDay && !bar.continuesFromPrev && span.startMinutes > 0;
+                      const showEndTime =
+                        !ev.isAllDay &&
+                        span.spansMultipleDays &&
+                        !bar.continuesToNext &&
+                        span.endMinutes < 1440 &&
+                        (bar.spanCols >= 2 || bar.continuesFromPrev);
 
                       return (
                         <button
-                          key={`p-${poll.pollId}-${bar.item.dateKey}`}
+                          key={`e-${ev.id}-${weekKey}`}
                           type="button"
-                          style={gridStyle}
-                          onClick={() =>
-                            onSelectItem({ kind: 'pollSlot', poll, slot: representativeSlot })
+                          style={{
+                            ...gridStyle,
+                            backgroundColor: ignored ? '#17181B' : accent.surface,
+                            borderLeftColor: bar.continuesFromPrev
+                              ? undefined
+                              : ignored
+                                ? '#898782'
+                                : accent.bar,
+                          }}
+                          data-span-cols={bar.spanCols}
+                          onClick={() => onSelectItem({ kind: 'event', event: ev })}
+                          onMouseEnter={() => setHoveredEventId(ev.id)}
+                          onMouseLeave={() =>
+                            setHoveredEventId((cur) => (cur === ev.id ? null : cur))
                           }
-                          className={`mx-1 flex min-w-0 items-center gap-1 truncate rounded-[var(--radius-control)] border border-l-[3px] px-1.5 py-0.5 text-left text-[11px] font-medium transition ${getPollChipStyle(bestVote)} ${
-                            isHighlighted ? 'outline-2 -outline-offset-1 outline-accent' : ''
-                          } ${singleOutOfMonth ? 'opacity-55' : ''}`}
-                          title={`${poll.title} · ${bestVote}`}
+                          className={`flex min-w-0 items-center justify-between gap-1 border px-1.5 py-0.5 text-left text-[11px] transition ${leftEdgeClasses} ${rightEdgeClasses} ${
+                            ignored
+                              ? 'border-dashed border-border-strong text-ink-muted line-through'
+                              : isHovered
+                                ? 'border-border-hover text-ink-primary'
+                                : 'border-hairline text-ink-primary hover:border-border-hover'
+                          } ${isSelected ? 'outline-2 -outline-offset-1 outline-accent' : ''} ${
+                            singleOutOfMonth ? 'opacity-55' : ''
+                          }`}
+                          title={`${ev.title} · ${ev.calendarName} · ${formatDateTimeRange(ev.start, ev.end, ev.isAllDay, timeZone)}`}
                         >
-                          <span
-                            className="h-[6px] w-[6px] shrink-0 rounded-[var(--radius-chip)]"
-                            style={{ backgroundColor: getGroupDotColor(poll.pollGroupId) }}
-                            aria-hidden="true"
-                          />
-                          <span className="truncate">{poll.title}</span>
-                        </button>
-                      );
-                    }
-
-                    const { event: ev, span } = bar.item;
-                    const accent = getCalendarAccent(ev.calendarKey);
-                    const ignored = !ev.countsAsBusy;
-                    const isHovered = hoveredEventId === ev.id;
-                    const isSelected =
-                      selectedItem?.kind === 'event' && selectedItem.event.id === ev.id;
-                    const leftEdgeClasses = bar.continuesFromPrev
-                      ? 'ml-0 rounded-l-none border-l-0'
-                      : 'ml-1 rounded-l-[var(--radius-control)] border-l-[3px]';
-                    const rightEdgeClasses = bar.continuesToNext
-                      ? 'mr-0 rounded-r-none border-r-0'
-                      : 'mr-1 rounded-r-[var(--radius-control)]';
-                    const showStartTime =
-                      !ev.isAllDay && !bar.continuesFromPrev && span.startMinutes > 0;
-                    const showEndTime =
-                      !ev.isAllDay &&
-                      span.spansMultipleDays &&
-                      !bar.continuesToNext &&
-                      span.endMinutes < 1440 &&
-                      (bar.spanCols >= 2 || bar.continuesFromPrev);
-
-                    return (
-                      <button
-                        key={`e-${ev.id}-${weekKey}`}
-                        type="button"
-                        style={{
-                          ...gridStyle,
-                          backgroundColor: ignored ? '#17181B' : accent.surface,
-                          borderLeftColor: bar.continuesFromPrev
-                            ? undefined
-                            : ignored
-                              ? '#898782'
-                              : accent.bar,
-                        }}
-                        data-span-cols={bar.spanCols}
-                        onClick={() => onSelectItem({ kind: 'event', event: ev })}
-                        onMouseEnter={() => setHoveredEventId(ev.id)}
-                        onMouseLeave={() =>
-                          setHoveredEventId((cur) => (cur === ev.id ? null : cur))
-                        }
-                        className={`flex min-w-0 items-center justify-between gap-1 border px-1.5 py-0.5 text-left text-[11px] transition ${leftEdgeClasses} ${rightEdgeClasses} ${
-                          ignored
-                            ? 'border-dashed border-border-strong text-ink-muted line-through'
-                            : isHovered
-                              ? 'border-border-hover text-ink-primary'
-                              : 'border-hairline text-ink-primary hover:border-border-hover'
-                        } ${isSelected ? 'outline-2 -outline-offset-1 outline-accent' : ''} ${
-                          singleOutOfMonth ? 'opacity-55' : ''
-                        }`}
-                        title={`${ev.title} · ${ev.calendarName} · ${formatDateTimeRange(ev.start, ev.end, ev.isAllDay, timeZone)}`}
-                      >
-                        <span className="flex min-w-0 flex-1 items-center gap-1">
-                          {bar.continuesFromPrev && (
+                          <span className="flex min-w-0 flex-1 items-center gap-1">
+                            {bar.continuesFromPrev && (
+                              <span
+                                aria-hidden="true"
+                                className="shrink-0 text-[12px] leading-none text-ink-muted"
+                              >
+                                ‹
+                              </span>
+                            )}
+                            {showStartTime && (
+                              <span className="num shrink-0 font-mono text-[10px] text-ink-secondary">
+                                {formatTimeOnly(ev.start, timeZone)}
+                              </span>
+                            )}
+                            <span className="truncate">{ev.title}</span>
+                          </span>
+                          {showEndTime && (
+                            <span className="num shrink-0 font-mono text-[10px] text-ink-secondary">
+                              {bar.spanCols >= 2
+                                ? `Ends ${formatTimeOnly(ev.end, timeZone)}`
+                                : `→ ${formatTimeOnly(ev.end, timeZone)}`}
+                            </span>
+                          )}
+                          {bar.continuesToNext && (
                             <span
                               aria-hidden="true"
                               className="shrink-0 text-[12px] leading-none text-ink-muted"
                             >
-                              ‹
+                              ›
                             </span>
                           )}
-                          {showStartTime && (
-                            <span className="shrink-0 font-mono text-[10px] text-ink-secondary num">
-                              {formatTimeOnly(ev.start, timeZone)}
-                            </span>
-                          )}
-                          <span className="truncate">{ev.title}</span>
-                        </span>
-                        {showEndTime && (
-                          <span className="shrink-0 font-mono text-[10px] text-ink-secondary num">
-                            {bar.spanCols >= 2
-                              ? `Ends ${formatTimeOnly(ev.end, timeZone)}`
-                              : `→ ${formatTimeOnly(ev.end, timeZone)}`}
-                          </span>
-                        )}
-                        {bar.continuesToNext && (
-                          <span
-                            aria-hidden="true"
-                            className="shrink-0 text-[12px] leading-none text-ink-muted"
-                          >
-                            ›
-                          </span>
-                        )}
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
 
-              {hasAnyOverflow && (
-                <div className="mt-1 grid grid-cols-7">
-                  {weekDays.map((day, colIdx) => {
-                    const overflowCount = overflowByCol[colIdx] ?? 0;
-                    return (
-                      <div key={day.dateKey} className="px-1.5">
-                        {overflowCount > 0 && (
-                          <button
-                            type="button"
-                            onClick={() => onFocusDayWeek(day.dateKey)}
-                            className="block w-full px-1 text-left font-mono text-[10px] font-medium text-accent-text hover:underline"
-                          >
-                            +{overflowCount} more
-                          </button>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
+                {hasAnyOverflow && (
+                  <div className="mt-1 grid grid-cols-7">
+                    {weekDays.map((day, colIdx) => {
+                      const overflowCount = overflowByCol[colIdx] ?? 0;
+                      return (
+                        <div key={day.dateKey} className="px-1.5">
+                          {overflowCount > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => onFocusDayWeek(day.dateKey)}
+                              className="block w-full px-1 text-left font-mono text-[10px] font-medium text-accent-text hover:underline"
+                            >
+                              +{overflowCount} more
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
             </div>
-          </div>
-        ))}
+          ),
+        )}
       </div>
     </div>
   );

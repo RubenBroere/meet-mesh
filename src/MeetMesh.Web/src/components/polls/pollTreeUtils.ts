@@ -46,7 +46,9 @@ export function describePollOverrides(poll: SyncedPollDto): string[] {
     labels.push(`Working hours (${poll.respectWorkingHours ? 'enforced' : 'calendar only'})`);
   }
   if (poll.hasMarkBufferOverlapAsMaybeOverride) {
-    labels.push(`Buffer overlap (${poll.markBufferOverlapAsMaybe ? 'mark as Maybe' : 'mark unavailable'})`);
+    labels.push(
+      `Buffer overlap (${poll.markBufferOverlapAsMaybe ? 'mark as Maybe' : 'mark unavailable'})`,
+    );
   }
   if (poll.hasBufferBeforeOverride || poll.hasBufferAfterOverride) {
     const beforeStr = poll.hasBufferBeforeOverride ? `${poll.bufferBeforeMinutes}m` : 'inherited';

@@ -11,11 +11,13 @@ public static class DatabaseMigrationExtensions
 
     public static async Task ApplyMigrationsWithAdvisoryLockAsync(
         this IServiceProvider services,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default
+    )
     {
         await using var scope = services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<MeetMeshDbContext>();
-        var logger = scope.ServiceProvider.GetRequiredService<ILoggerFactory>()
+        var logger = scope
+            .ServiceProvider.GetRequiredService<ILoggerFactory>()
             .CreateLogger("MeetMesh.DatabaseMigration");
 
         await db.Database.OpenConnectionAsync(cancellationToken);
@@ -25,15 +27,18 @@ public static class DatabaseMigrationExtensions
             logger.LogInformation(
                 "Acquiring PostgreSQL advisory lock ({LockKey}) for EF Core migrations (timeout {TimeoutSeconds}s)...",
                 MigrationAdvisoryLockKey,
-                LockTimeoutSeconds);
+                LockTimeoutSeconds
+            );
 
             await db.Database.ExecuteSqlRawAsync(
                 $"SET lock_timeout = '{LockTimeoutSeconds}s'",
-                cancellationToken);
+                cancellationToken
+            );
 
             await db.Database.ExecuteSqlAsync(
                 $"SELECT pg_advisory_lock({MigrationAdvisoryLockKey})",
-                cancellationToken);
+                cancellationToken
+            );
             lockAcquired = true;
 
             await db.Database.ExecuteSqlRawAsync("RESET lock_timeout", cancellationToken);
@@ -41,7 +46,11 @@ public static class DatabaseMigrationExtensions
             var pending = (await db.Database.GetPendingMigrationsAsync(cancellationToken)).ToList();
             if (pending.Count > 0)
             {
-                logger.LogInformation("Applying {Count} pending EF Core migration(s): {Migrations}", pending.Count, string.Join(", ", pending));
+                logger.LogInformation(
+                    "Applying {Count} pending EF Core migration(s): {Migrations}",
+                    pending.Count,
+                    string.Join(", ", pending)
+                );
                 await db.Database.MigrateAsync(cancellationToken);
                 logger.LogInformation("EF Core migrations applied successfully.");
             }
@@ -58,11 +67,15 @@ public static class DatabaseMigrationExtensions
                 {
                     await db.Database.ExecuteSqlAsync(
                         $"SELECT pg_advisory_unlock({MigrationAdvisoryLockKey})",
-                        CancellationToken.None);
+                        CancellationToken.None
+                    );
                 }
                 catch (Exception ex)
                 {
-                    logger.LogWarning(ex, "Failed to explicitly release advisory lock; it will release when the session terminates.");
+                    logger.LogWarning(
+                        ex,
+                        "Failed to explicitly release advisory lock; it will release when the session terminates."
+                    );
                 }
             }
 

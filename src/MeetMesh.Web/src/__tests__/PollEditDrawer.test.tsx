@@ -93,7 +93,9 @@ describe('PollEditDrawer', () => {
     fireEvent.change(groupSelect, { target: { value: 'group-1' } });
 
     // Check "Keep existing per-poll overrides when moving"
-    const keepCheckbox = screen.getByRole('checkbox', { name: /keep existing per-poll overrides/i });
+    const keepCheckbox = screen.getByRole('checkbox', {
+      name: /keep existing per-poll overrides/i,
+    });
     fireEvent.click(keepCheckbox);
 
     // Check "Clear saved token"

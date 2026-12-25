@@ -47,8 +47,7 @@ export function SortablePollTreeItem({
   });
 
   const visualIsFirst = items.length > 0 && newIndex >= 0 ? newIndex === 0 : isFirst;
-  const visualIsLast =
-    items.length > 0 && newIndex >= 0 ? newIndex === items.length - 1 : isLast;
+  const visualIsLast = items.length > 0 && newIndex >= 0 ? newIndex === items.length - 1 : isLast;
 
   const style = {
     transform: CSS.Transform.toString(transform),

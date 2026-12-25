@@ -15,7 +15,8 @@ public sealed class TimefulConnector(
     HttpClient httpClient,
     IAvailabilityEngine availabilityEngine,
     IClock clock,
-    ILogger<TimefulConnector> logger) : IPollConnector
+    ILogger<TimefulConnector> logger
+) : IPollConnector
 {
     public const string ApiBaseUrl = "https://timeful.app/api";
 
@@ -28,12 +29,15 @@ public sealed class TimefulConnector(
 
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
-        PropertyNameCaseInsensitive = true
+        PropertyNameCaseInsensitive = true,
     };
 
     public PollProvider Provider => PollProvider.Timeful;
 
-    public async Task<PollSyncResult> SyncAsync(PollSyncContext context, CancellationToken ct = default)
+    public async Task<PollSyncResult> SyncAsync(
+        PollSyncContext context,
+        CancellationToken ct = default
+    )
     {
         try
         {
@@ -45,28 +49,35 @@ public sealed class TimefulConnector(
             {
                 return PollSyncResult.Failure(
                     PollSyncErrorCode.PollNotFound,
-                    $"Timeful poll '{context.Poll.ExternalPollId}' was not found or returned empty data.");
+                    $"Timeful poll '{context.Poll.ExternalPollId}' was not found or returned empty data."
+                );
             }
 
             if (eventData.IsArchived == true)
             {
                 return PollSyncResult.Archived(
                     eventData.Name,
-                    reason: "Timeful poll has been archived.");
+                    reason: "Timeful poll has been archived."
+                );
             }
 
             if (eventData.IsDeleted == true)
             {
                 return PollSyncResult.Archived(
                     eventData.Name,
-                    reason: "Timeful poll has been deleted.");
+                    reason: "Timeful poll has been deleted."
+                );
             }
 
-            if (eventData.ScheduledEvent is { ValueKind: not JsonValueKind.Null and not JsonValueKind.Undefined })
+            if (
+                eventData.ScheduledEvent is
+                { ValueKind: not JsonValueKind.Null and not JsonValueKind.Undefined }
+            )
             {
                 return PollSyncResult.Archived(
                     eventData.Name,
-                    reason: "Timeful poll has already been scheduled.");
+                    reason: "Timeful poll has already been scheduled."
+                );
             }
 
             if (eventData.IsSignUpForm == true)
@@ -74,7 +85,8 @@ public sealed class TimefulConnector(
                 return PollSyncResult.Failure(
                     PollSyncErrorCode.SchemaChanged,
                     "Timeful sign-up forms are not supported for availability syncing.",
-                    transient: false);
+                    transient: false
+                );
             }
 
             if (string.Equals(eventData.Type, "group", StringComparison.OrdinalIgnoreCase))
@@ -82,7 +94,8 @@ public sealed class TimefulConnector(
                 return PollSyncResult.Failure(
                     PollSyncErrorCode.SchemaChanged,
                     "Timeful availability groups (/g/) are not supported; paste an event poll (/e/) URL.",
-                    transient: false);
+                    transient: false
+                );
             }
 
             if (string.Equals(eventData.Type, "dow", StringComparison.OrdinalIgnoreCase))
@@ -90,15 +103,22 @@ public sealed class TimefulConnector(
                 return PollSyncResult.Failure(
                     PollSyncErrorCode.SchemaChanged,
                     "Timeful \"Days of the week\" polls are not tied to specific calendar dates and cannot be mirrored from your calendar.",
-                    transient: false);
+                    transient: false
+                );
             }
 
-            var candidates = BuildCandidates(eventData, context.Settings, context.RespectWorkingHours, availabilityEngine);
+            var candidates = BuildCandidates(
+                eventData,
+                context.Settings,
+                context.RespectWorkingHours,
+                availabilityEngine
+            );
             if (candidates.Count == 0)
             {
                 return PollSyncResult.Failure(
                     PollSyncErrorCode.SchemaChanged,
-                    "Timeful poll returned no parseable candidate dates or times.");
+                    "Timeful poll returned no parseable candidate dates or times."
+                );
             }
 
             var latestEnd = candidates.Max(c => c.EvaluationSlot.End);
@@ -108,12 +128,14 @@ public sealed class TimefulConnector(
                 return PollSyncResult.Archived(
                     eventData.Name,
                     latestEnd,
-                    "All candidate dates in this Timeful poll are in the past.");
+                    "All candidate dates in this Timeful poll are in the past."
+                );
             }
 
             var window = new Interval(
                 candidates.Min(c => c.EvaluationSlot.Start) - Duration.FromHours(1),
-                latestEnd + Duration.FromHours(1));
+                latestEnd + Duration.FromHours(1)
+            );
             var busyIntervals = await context.FetchBusyIntervalsAsync(window, ct);
 
             var availableTimestamps = new List<Instant>();
@@ -129,7 +151,8 @@ public sealed class TimefulConnector(
                             candidate.WholeDayDate.Value,
                             busyIntervals,
                             context.Settings,
-                            context.RespectWorkingHours)
+                            context.RespectWorkingHours
+                        )
                         : SlotEvaluationStatus.OutsideWorkingHours;
 
                     PollSlotVote vote;
@@ -141,7 +164,8 @@ public sealed class TimefulConnector(
                             break;
 
                         case SlotEvaluationStatus.WorkingHoursMaybe:
-                        case SlotEvaluationStatus.BufferConflict when context.MarkBufferOverlapAsMaybe:
+                        case SlotEvaluationStatus.BufferConflict
+                            when context.MarkBufferOverlapAsMaybe:
                             ifNeededTimestamps.Add(candidate.SubmitTimestamp);
                             vote = PollSlotVote.Maybe;
                             break;
@@ -151,12 +175,15 @@ public sealed class TimefulConnector(
                             break;
                     }
 
-                    rawEvaluatedSlots.Add(new SyncedPollSlot(
-                        candidate.EvaluationSlot.Start,
-                        candidate.EvaluationSlot.End,
-                        IsAllDay: true,
-                        status,
-                        vote));
+                    rawEvaluatedSlots.Add(
+                        new SyncedPollSlot(
+                            candidate.EvaluationSlot.Start,
+                            candidate.EvaluationSlot.End,
+                            IsAllDay: true,
+                            status,
+                            vote
+                        )
+                    );
                 }
             }
             else
@@ -165,7 +192,8 @@ public sealed class TimefulConnector(
                     candidates.Select(c => c.EvaluationSlot).ToList(),
                     busyIntervals,
                     context.Settings,
-                    context.RespectWorkingHours);
+                    context.RespectWorkingHours
+                );
 
                 for (var i = 0; i < evaluations.Count; i++)
                 {
@@ -179,7 +207,8 @@ public sealed class TimefulConnector(
                             break;
 
                         case SlotEvaluationStatus.WorkingHoursMaybe:
-                        case SlotEvaluationStatus.BufferConflict when context.MarkBufferOverlapAsMaybe:
+                        case SlotEvaluationStatus.BufferConflict
+                            when context.MarkBufferOverlapAsMaybe:
                             ifNeededTimestamps.Add(candidates[i].SubmitTimestamp);
                             vote = PollSlotVote.Maybe;
                             break;
@@ -189,12 +218,15 @@ public sealed class TimefulConnector(
                             break;
                     }
 
-                    rawEvaluatedSlots.Add(new SyncedPollSlot(
-                        candidates[i].EvaluationSlot.Start,
-                        candidates[i].EvaluationSlot.End,
-                        IsAllDay: false,
-                        status,
-                        vote));
+                    rawEvaluatedSlots.Add(
+                        new SyncedPollSlot(
+                            candidates[i].EvaluationSlot.Start,
+                            candidates[i].EvaluationSlot.End,
+                            IsAllDay: false,
+                            status,
+                            vote
+                        )
+                    );
                 }
             }
 
@@ -206,11 +238,25 @@ public sealed class TimefulConnector(
                 ? SessionResponseId
                 : $"{GuestResponseIdPrefix}{context.ParticipantName}";
 
-            if (!isSessionMode &&
-                TryExtractPreviousGuestName(context.Poll.ExternalResponseId, out var previousGuestName) &&
-                !string.Equals(previousGuestName, context.ParticipantName, StringComparison.Ordinal))
+            if (
+                !isSessionMode
+                && TryExtractPreviousGuestName(
+                    context.Poll.ExternalResponseId,
+                    out var previousGuestName
+                )
+                && !string.Equals(
+                    previousGuestName,
+                    context.ParticipantName,
+                    StringComparison.Ordinal
+                )
+            )
             {
-                await RenameGuestAsync(targetEventId, previousGuestName, context.ParticipantName, ct);
+                await RenameGuestAsync(
+                    targetEventId,
+                    previousGuestName,
+                    context.ParticipantName,
+                    ct
+                );
 
                 // Persist the updated guest ID immediately so a transient failure during SubmitResponseAsync
                 // does not retry RenameGuestAsync with the stale oldName and permanently fail with HTTP 400.
@@ -228,7 +274,8 @@ public sealed class TimefulConnector(
                 availableTimestamps,
                 ifNeededTimestamps,
                 sessionCookie,
-                ct);
+                ct
+            );
 
             var mergedSlots = PollSlotSnapshotBuilder.BuildMergedSlots(rawEvaluatedSlots);
 
@@ -239,11 +286,17 @@ public sealed class TimefulConnector(
                 title: eventData.Name,
                 responseId: responseId,
                 latestEnd: latestEnd,
-                evaluatedSlots: mergedSlots);
+                evaluatedSlots: mergedSlots
+            );
         }
         catch (TimefulApiException ex)
         {
-            logger.LogWarning(ex, "Timeful sync error ({Code}) for poll {PollId}", ex.ErrorCode, context.Poll.Id);
+            logger.LogWarning(
+                ex,
+                "Timeful sync error ({Code}) for poll {PollId}",
+                ex.ErrorCode,
+                context.Poll.Id
+            );
             return ex.RequiresAction
                 ? PollSyncResult.ActionRequired(ex.ErrorCode, ex.Message)
                 : PollSyncResult.Failure(ex.ErrorCode, ex.Message, ex.IsTransient);
@@ -254,7 +307,8 @@ public sealed class TimefulConnector(
             return PollSyncResult.Failure(
                 PollSyncErrorCode.NetworkError,
                 $"Network error communicating with Timeful: {ex.Message}",
-                transient: true);
+                transient: true
+            );
         }
         catch (TaskCanceledException ex) when (!ct.IsCancellationRequested)
         {
@@ -262,15 +316,21 @@ public sealed class TimefulConnector(
             return PollSyncResult.Failure(
                 PollSyncErrorCode.NetworkError,
                 "Request to Timeful timed out.",
-                transient: true);
+                transient: true
+            );
         }
         catch (JsonException ex)
         {
-            logger.LogWarning(ex, "Failed to deserialize Timeful response payload for poll {PollId}", context.Poll.Id);
+            logger.LogWarning(
+                ex,
+                "Failed to deserialize Timeful response payload for poll {PollId}",
+                context.Poll.Id
+            );
             return PollSyncResult.Failure(
                 PollSyncErrorCode.SchemaChanged,
                 $"Unexpected Timeful response format: {ex.Message}",
-                transient: false);
+                transient: false
+            );
         }
     }
 
@@ -278,7 +338,8 @@ public sealed class TimefulConnector(
         TimefulEvent ev,
         UserSettings settings,
         bool respectWorkingHours,
-        IAvailabilityEngine? availabilityEngine = null)
+        IAvailabilityEngine? availabilityEngine = null
+    )
     {
         var incrementMinutes = ev.TimeIncrement is > 0 and <= 240 ? ev.TimeIncrement.Value : 15;
         var slotDuration = Duration.FromMinutes(incrementMinutes);
@@ -293,12 +354,16 @@ public sealed class TimefulConnector(
             }
 
             var engine = availabilityEngine ?? new AvailabilityEngine();
-            var hostZone = DateTimeZoneProviders.Tzdb.GetZoneOrNull(settings.TimeZoneId) ?? DateTimeZone.Utc;
+            var hostZone = DateTimeZoneProviders.Tzdb.GetZoneOrNull(settings.TimeZoneId)
+                ?? DateTimeZone.Utc;
             var dateCount = 0;
 
             foreach (var rawDate in ev.Dates)
             {
-                if (++dateCount > MaxEventDates || candidatesBySubmitTimestamp.Count >= MaxCandidateSlots)
+                if (
+                    ++dateCount > MaxEventDates
+                    || candidatesBySubmitTimestamp.Count >= MaxCandidateSlots
+                )
                 {
                     break;
                 }
@@ -313,23 +378,32 @@ public sealed class TimefulConnector(
                 Interval span;
                 if (respectWorkingHours)
                 {
-                    var dayWindows = engine.GetWorkingIntervalsForLocalDate(localDate, hostZone, settings.WeeklyWindows);
+                    var dayWindows = engine.GetWorkingIntervalsForLocalDate(
+                        localDate,
+                        hostZone,
+                        settings.WeeklyWindows
+                    );
                     if (dayWindows.Count > 0)
                     {
-                        span = new Interval(dayWindows.Min(w => w.Start), dayWindows.Max(w => w.End));
+                        span = new Interval(
+                            dayWindows.Min(w => w.Start),
+                            dayWindows.Max(w => w.End)
+                        );
                     }
                     else
                     {
                         span = new Interval(
                             hostZone.AtStartOfDay(localDate).ToInstant(),
-                            hostZone.AtStartOfDay(localDate.PlusDays(1)).ToInstant());
+                            hostZone.AtStartOfDay(localDate.PlusDays(1)).ToInstant()
+                        );
                     }
                 }
                 else
                 {
                     span = new Interval(
                         hostZone.AtStartOfDay(localDate).ToInstant(),
-                        hostZone.AtStartOfDay(localDate.PlusDays(1)).ToInstant());
+                        hostZone.AtStartOfDay(localDate.PlusDays(1)).ToInstant()
+                    );
                 }
 
                 if (span.Duration <= Duration.Zero)
@@ -339,7 +413,8 @@ public sealed class TimefulConnector(
 
                 candidatesBySubmitTimestamp.TryAdd(
                     submitInstant,
-                    new TimefulCandidate(span, submitInstant, localDate));
+                    new TimefulCandidate(span, submitInstant, localDate)
+                );
             }
         }
         else if (ev.HasSpecificTimes == true && ev.Times is { Count: > 0 })
@@ -358,12 +433,22 @@ public sealed class TimefulConnector(
 
                 candidatesBySubmitTimestamp.TryAdd(
                     startInstant,
-                    new TimefulCandidate(new Interval(startInstant, startInstant + slotDuration), startInstant));
+                    new TimefulCandidate(
+                        new Interval(startInstant, startInstant + slotDuration),
+                        startInstant
+                    )
+                );
             }
         }
         else
         {
-            if (ev.Dates is null || ev.Dates.Count == 0 || ev.Duration is null or <= 0 || float.IsNaN(ev.Duration.Value) || float.IsInfinity(ev.Duration.Value))
+            if (
+                ev.Dates is null
+                || ev.Dates.Count == 0
+                || ev.Duration is null or <= 0
+                || float.IsNaN(ev.Duration.Value)
+                || float.IsInfinity(ev.Duration.Value)
+            )
             {
                 return [];
             }
@@ -380,7 +465,10 @@ public sealed class TimefulConnector(
 
             foreach (var rawDate in ev.Dates)
             {
-                if (++dateCount > MaxEventDates || candidatesBySubmitTimestamp.Count >= MaxCandidateSlots)
+                if (
+                    ++dateCount > MaxEventDates
+                    || candidatesBySubmitTimestamp.Count >= MaxCandidateSlots
+                )
                 {
                     break;
                 }
@@ -392,23 +480,31 @@ public sealed class TimefulConnector(
 
                 var dayEnd = dayStart + windowDuration;
                 var cursor = dayStart;
-                while (cursor + slotDuration <= dayEnd && candidatesBySubmitTimestamp.Count < MaxCandidateSlots)
+                while (
+                    cursor + slotDuration <= dayEnd
+                    && candidatesBySubmitTimestamp.Count < MaxCandidateSlots
+                )
                 {
                     candidatesBySubmitTimestamp.TryAdd(
                         cursor,
-                        new TimefulCandidate(new Interval(cursor, cursor + slotDuration), cursor));
+                        new TimefulCandidate(new Interval(cursor, cursor + slotDuration), cursor)
+                    );
                     cursor += slotDuration;
                 }
             }
         }
 
-        return candidatesBySubmitTimestamp.Values
-            .OrderBy(c => c.EvaluationSlot.Start)
+        return candidatesBySubmitTimestamp
+            .Values.OrderBy(c => c.EvaluationSlot.Start)
             .ThenBy(c => c.SubmitTimestamp)
             .ToList();
     }
 
-    private async Task<TimefulEvent?> FetchEventAsync(string pollId, string? sessionCookie, CancellationToken ct)
+    private async Task<TimefulEvent?> FetchEventAsync(
+        string pollId,
+        string? sessionCookie,
+        CancellationToken ct
+    )
     {
         var url = $"{ApiBaseUrl}/events/{Uri.EscapeDataString(pollId)}";
         using var request = CreateRequest(HttpMethod.Get, url, sessionCookie);
@@ -430,14 +526,16 @@ public sealed class TimefulConnector(
                     PollSyncErrorCode.AntiBotChallenge,
                     "Timeful presented a Cloudflare or anti-bot verification challenge. Please update this poll manually or retry later.",
                     isTransient: false,
-                    requiresAction: true);
+                    requiresAction: true
+                );
             }
 
             throw new TimefulApiException(
                 PollSyncErrorCode.SchemaChanged,
                 "Timeful returned HTML instead of JSON event data.",
                 isTransient: false,
-                requiresAction: false);
+                requiresAction: false
+            );
         }
 
         return JsonSerializer.Deserialize<TimefulEvent>(body, JsonOptions);
@@ -447,15 +545,12 @@ public sealed class TimefulConnector(
         string eventId,
         string oldName,
         string newName,
-        CancellationToken ct)
+        CancellationToken ct
+    )
     {
         var url = $"{ApiBaseUrl}/events/{Uri.EscapeDataString(eventId)}/rename-user";
         using var request = CreateRequest(HttpMethod.Post, url, sessionCookie: null);
-        request.Content = JsonContent.Create(new
-        {
-            oldName,
-            newName
-        });
+        request.Content = JsonContent.Create(new { oldName, newName });
 
         using var response = await httpClient.SendAsync(request, ct);
         var body = await response.Content.ReadAsStringAsync(ct);
@@ -470,7 +565,8 @@ public sealed class TimefulConnector(
         IReadOnlyList<Instant> availableTimestamps,
         IReadOnlyList<Instant> ifNeededTimestamps,
         string? sessionCookie,
-        CancellationToken ct)
+        CancellationToken ct
+    )
     {
         var url = $"{ApiBaseUrl}/events/{Uri.EscapeDataString(eventId)}/response";
         using var request = CreateRequest(HttpMethod.Post, url, sessionCookie);
@@ -483,7 +579,7 @@ public sealed class TimefulConnector(
             {
                 guest = false,
                 availability = formattedAvailable,
-                ifNeeded = formattedIfNeeded
+                ifNeeded = formattedIfNeeded,
             }
             : new
             {
@@ -491,7 +587,7 @@ public sealed class TimefulConnector(
                 name = participantName,
                 email = participantEmail ?? string.Empty,
                 availability = formattedAvailable,
-                ifNeeded = formattedIfNeeded
+                ifNeeded = formattedIfNeeded,
             };
 
         request.Content = JsonContent.Create(payload);
@@ -501,7 +597,11 @@ public sealed class TimefulConnector(
         EnsureSuccessOrThrow(response, body, isRenameRequest: false);
     }
 
-    private static HttpRequestMessage CreateRequest(HttpMethod method, string url, string? sessionCookie)
+    private static HttpRequestMessage CreateRequest(
+        HttpMethod method,
+        string url,
+        string? sessionCookie
+    )
     {
         var request = new HttpRequestMessage(method, url);
         request.Headers.TryAddWithoutValidation("Origin", "https://timeful.app");
@@ -516,7 +616,11 @@ public sealed class TimefulConnector(
         return request;
     }
 
-    private static void EnsureSuccessOrThrow(HttpResponseMessage response, string body, bool isRenameRequest)
+    private static void EnsureSuccessOrThrow(
+        HttpResponseMessage response,
+        string body,
+        bool isRenameRequest
+    )
     {
         if (response.IsSuccessStatusCode)
         {
@@ -529,7 +633,8 @@ public sealed class TimefulConnector(
                 PollSyncErrorCode.AntiBotChallenge,
                 "Timeful presented a Cloudflare or anti-bot verification challenge. Please update this poll manually or retry later.",
                 isTransient: false,
-                requiresAction: true);
+                requiresAction: true
+            );
         }
 
         if (response.StatusCode == HttpStatusCode.NotFound)
@@ -538,7 +643,8 @@ public sealed class TimefulConnector(
                 PollSyncErrorCode.PollNotFound,
                 "Timeful poll was not found (HTTP 404).",
                 isTransient: false,
-                requiresAction: false);
+                requiresAction: false
+            );
         }
 
         if (response.StatusCode == HttpStatusCode.TooManyRequests)
@@ -547,7 +653,8 @@ public sealed class TimefulConnector(
                 PollSyncErrorCode.RateLimited,
                 "Timeful rate-limited the sync request (HTTP 429).",
                 isTransient: true,
-                requiresAction: false);
+                requiresAction: false
+            );
         }
 
         if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
@@ -557,7 +664,8 @@ public sealed class TimefulConnector(
                 PollSyncErrorCode.AuthRequired,
                 $"Timeful rejected the request ({(int)response.StatusCode}{(errMsg is not null ? $": {errMsg}" : "")}). Refresh or clear your Timeful session cookie for this poll.",
                 isTransient: false,
-                requiresAction: true);
+                requiresAction: true
+            );
         }
 
         if (isRenameRequest && response.StatusCode == HttpStatusCode.BadRequest)
@@ -567,7 +675,8 @@ public sealed class TimefulConnector(
                 PollSyncErrorCode.UnexpectedError,
                 $"Could not rename Timeful guest response: {errMsg}. Choose a distinct participant name to avoid overwriting another guest.",
                 isTransient: false,
-                requiresAction: true);
+                requiresAction: true
+            );
         }
 
         var apiError = TryReadApiError(body);
@@ -576,7 +685,8 @@ public sealed class TimefulConnector(
             PollSyncErrorCode.NetworkError,
             $"Timeful returned HTTP {(int)response.StatusCode}{(string.IsNullOrWhiteSpace(detail) ? "" : $": {detail}")}",
             isTransient: (int)response.StatusCode >= 500,
-            requiresAction: false);
+            requiresAction: false
+        );
     }
 
     internal static string? NormalizeSessionCookie(string? rawToken)
@@ -595,20 +705,24 @@ public sealed class TimefulConnector(
                     PollSyncErrorCode.AuthRequired,
                     "Timeful session cookie contains invalid control characters. Please re-enter a clean cookie value.",
                     isTransient: false,
-                    requiresAction: true);
+                    requiresAction: true
+                );
             }
         }
 
-        return trimmed.Contains('=', StringComparison.Ordinal)
-            ? trimmed
-            : $"session={trimmed}";
+        return trimmed.Contains('=', StringComparison.Ordinal) ? trimmed : $"session={trimmed}";
     }
 
-    private static bool TryExtractPreviousGuestName(string? externalResponseId, out string previousName)
+    private static bool TryExtractPreviousGuestName(
+        string? externalResponseId,
+        out string previousName
+    )
     {
         previousName = string.Empty;
-        if (string.IsNullOrWhiteSpace(externalResponseId) ||
-            !externalResponseId.StartsWith(GuestResponseIdPrefix, StringComparison.Ordinal))
+        if (
+            string.IsNullOrWhiteSpace(externalResponseId)
+            || !externalResponseId.StartsWith(GuestResponseIdPrefix, StringComparison.Ordinal)
+        )
         {
             return false;
         }
@@ -646,11 +760,14 @@ public sealed class TimefulConnector(
             return true;
         }
 
-        if (DateTimeOffset.TryParse(
-            trimmed,
-            CultureInfo.InvariantCulture,
-            DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal,
-            out var dto))
+        if (
+            DateTimeOffset.TryParse(
+                trimmed,
+                CultureInfo.InvariantCulture,
+                DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal,
+                out var dto
+            )
+        )
         {
             instant = Instant.FromDateTimeOffset(dto);
             return true;
@@ -668,8 +785,8 @@ public sealed class TimefulConnector(
         }
 
         var trimmed = body.TrimStart();
-        return trimmed.StartsWith("<!DOCTYPE", StringComparison.OrdinalIgnoreCase) ||
-               trimmed.StartsWith("<html", StringComparison.OrdinalIgnoreCase);
+        return trimmed.StartsWith("<!DOCTYPE", StringComparison.OrdinalIgnoreCase)
+            || trimmed.StartsWith("<html", StringComparison.OrdinalIgnoreCase);
     }
 
     private static bool LooksLikeAntiBotChallenge(string body)
@@ -679,10 +796,10 @@ public sealed class TimefulConnector(
             return false;
         }
 
-        return body.Contains("cf-browser-verification", StringComparison.OrdinalIgnoreCase) ||
-               body.Contains("challenges.cloudflare.com", StringComparison.OrdinalIgnoreCase) ||
-               body.Contains("Just a moment...", StringComparison.OrdinalIgnoreCase) ||
-               body.Contains("cf-turnstile", StringComparison.OrdinalIgnoreCase);
+        return body.Contains("cf-browser-verification", StringComparison.OrdinalIgnoreCase)
+            || body.Contains("challenges.cloudflare.com", StringComparison.OrdinalIgnoreCase)
+            || body.Contains("Just a moment...", StringComparison.OrdinalIgnoreCase)
+            || body.Contains("cf-turnstile", StringComparison.OrdinalIgnoreCase);
     }
 
     private static string? TryReadApiError(string body)
@@ -695,9 +812,11 @@ public sealed class TimefulConnector(
         try
         {
             using var doc = JsonDocument.Parse(body);
-            if (doc.RootElement.ValueKind == JsonValueKind.Object &&
-                doc.RootElement.TryGetProperty("error", out var errEl) &&
-                errEl.ValueKind == JsonValueKind.String)
+            if (
+                doc.RootElement.ValueKind == JsonValueKind.Object
+                && doc.RootElement.TryGetProperty("error", out var errEl)
+                && errEl.ValueKind == JsonValueKind.String
+            )
             {
                 return errEl.GetString();
             }
@@ -716,7 +835,8 @@ public sealed class TimefulConnector(
     internal readonly record struct TimefulCandidate(
         Interval EvaluationSlot,
         Instant SubmitTimestamp,
-        LocalDate? WholeDayDate = null);
+        LocalDate? WholeDayDate = null
+    );
 
     internal sealed class TimefulEvent
     {
@@ -773,7 +893,8 @@ public sealed class TimefulConnector(
         PollSyncErrorCode errorCode,
         string message,
         bool isTransient,
-        bool requiresAction) : Exception(message)
+        bool requiresAction
+    ) : Exception(message)
     {
         public PollSyncErrorCode ErrorCode { get; } = errorCode;
         public bool IsTransient { get; } = isTransient;

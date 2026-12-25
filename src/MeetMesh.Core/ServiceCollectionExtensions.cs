@@ -17,10 +17,13 @@ public static class ServiceCollectionExtensions
     public static IServiceCollection AddMeetMeshCore(
         this IServiceCollection services,
         IConfiguration configuration,
-        bool persistDataProtectionKeysToDb = true)
+        bool persistDataProtectionKeysToDb = true
+    )
     {
         services.Configure<MeetMeshOptions>(configuration.GetSection(MeetMeshOptions.SectionName));
-        services.Configure<GoogleOAuthOptions>(configuration.GetSection(GoogleOAuthOptions.SectionName));
+        services.Configure<GoogleOAuthOptions>(
+            configuration.GetSection(GoogleOAuthOptions.SectionName)
+        );
 
         var connectionString = configuration.GetConnectionString("DefaultConnection");
         if (string.IsNullOrWhiteSpace(connectionString))
@@ -33,16 +36,17 @@ public static class ServiceCollectionExtensions
             {
                 npgsql.UseNodaTime();
                 npgsql.MigrationsAssembly(typeof(MeetMeshDbContext).Assembly.FullName);
-            }));
+            })
+        );
 
-        var dpBuilder = services.AddDataProtection()
-            .SetApplicationName("meet-mesh");
+        var dpBuilder = services.AddDataProtection().SetApplicationName("meet-mesh");
 
         if (persistDataProtectionKeysToDb)
         {
             dpBuilder.PersistKeysToDbContext<MeetMeshDbContext>();
 
-            var masterKey = configuration.GetSection(MeetMeshOptions.SectionName)
+            var masterKey = configuration
+                .GetSection(MeetMeshOptions.SectionName)
                 .GetValue<string>(nameof(MeetMeshOptions.DataProtectionMasterKey));
             if (!string.IsNullOrWhiteSpace(masterKey))
             {
@@ -61,15 +65,17 @@ public static class ServiceCollectionExtensions
 
         services.AddScoped<ICalendarProvider, GoogleCalendarProvider>();
 
-        services.AddHttpClient<ISubscribedCalendarService, SubscribedCalendarService>(client =>
-        {
-            client.Timeout = TimeSpan.FromSeconds(15);
-            client.MaxResponseContentBufferSize = 5 * 1024 * 1024;
-        }).ConfigurePrimaryHttpMessageHandler(sp =>
-        {
-            var opts = sp.GetRequiredService<IOptions<MeetMeshOptions>>().Value;
-            return OutboundHttpClientHandlerFactory.Create(opts.AllowPrivateCalendarFeeds);
-        });
+        services
+            .AddHttpClient<ISubscribedCalendarService, SubscribedCalendarService>(client =>
+            {
+                client.Timeout = TimeSpan.FromSeconds(15);
+                client.MaxResponseContentBufferSize = 5 * 1024 * 1024;
+            })
+            .ConfigurePrimaryHttpMessageHandler(sp =>
+            {
+                var opts = sp.GetRequiredService<IOptions<MeetMeshOptions>>().Value;
+                return OutboundHttpClientHandlerFactory.Create(opts.AllowPrivateCalendarFeeds);
+            });
 
         services.AddScoped<IBusyIntervalService, BusyIntervalService>();
         services.AddSingleton<ISubscribedFeedCache, SubscribedFeedCache>();

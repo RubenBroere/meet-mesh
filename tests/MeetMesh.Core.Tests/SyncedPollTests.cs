@@ -11,7 +11,7 @@ public sealed class SyncedPollTests
         var poll = new SyncedPoll
         {
             PollUrl = "https://lettucemeet.com/l/abc123",
-            ExternalPollId = "abc123"
+            ExternalPollId = "abc123",
         };
 
         Assert.Null(poll.ParticipantName);
@@ -28,7 +28,7 @@ public sealed class SyncedPollTests
             DisplayName = "User Default",
             Email = "user@meet-mesh.local",
             PasswordHash = "test-hash",
-            SecurityStamp = "test-stamp"
+            SecurityStamp = "test-stamp",
         };
         var group = new PollGroup
         {
@@ -36,14 +36,14 @@ public sealed class SyncedPollTests
             ParticipantNameOverride = "Group Name",
             ParticipantEmailOverride = "group@meet-mesh.local",
             DefaultRespectWorkingHours = false,
-            DefaultMarkBufferOverlapAsMaybe = true
+            DefaultMarkBufferOverlapAsMaybe = true,
         };
         var poll = new SyncedPoll
         {
             PollUrl = "https://timeful.app/e/abc123",
             ExternalPollId = "abc123",
             Provider = PollProvider.Timeful,
-            PollGroup = group
+            PollGroup = group,
         };
 
         // Inherits from group when poll properties are null
@@ -68,7 +68,7 @@ public sealed class SyncedPollTests
         {
             PollUrl = "https://lettucemeet.com/l/def456",
             ExternalPollId = "def456",
-            Provider = PollProvider.LettuceMeet
+            Provider = PollProvider.LettuceMeet,
         };
         Assert.Equal("User Default", ungrouped.ResolveEffectiveParticipantName(user));
         Assert.Equal("user@meet-mesh.local", ungrouped.ResolveEffectiveParticipantEmail(user));

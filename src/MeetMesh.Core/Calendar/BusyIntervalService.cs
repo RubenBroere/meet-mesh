@@ -10,28 +10,36 @@ public interface IBusyIntervalService
     Task<bool> HasAnyCalendarSourceAsync(
         Guid userId,
         CalendarQueryPlan? queryPlan = null,
-        CancellationToken ct = default);
+        CancellationToken ct = default
+    );
 
     Task<IReadOnlyList<Interval>> GetBusyIntervalsAsync(
         Guid userId,
         Interval window,
         string fallbackTimeZoneId,
         CalendarQueryPlan? queryPlan = null,
-        CancellationToken ct = default);
+        CancellationToken ct = default
+    );
 }
 
 public sealed class BusyIntervalService(
     MeetMeshDbContext db,
     ICalendarProvider googleCalendarProvider,
-    ISubscribedCalendarService subscribedCalendarService) : IBusyIntervalService
+    ISubscribedCalendarService subscribedCalendarService
+) : IBusyIntervalService
 {
     public async Task<bool> HasAnyCalendarSourceAsync(
         Guid userId,
         CalendarQueryPlan? queryPlan = null,
-        CancellationToken ct = default)
+        CancellationToken ct = default
+    )
     {
         var effectivePlan = queryPlan ?? CalendarQueryPlan.GlobalDefault;
-        var (googleQueries, subscribedQueries) = await ResolveCalendarQueriesAsync(userId, effectivePlan, ct);
+        var (googleQueries, subscribedQueries) = await ResolveCalendarQueriesAsync(
+            userId,
+            effectivePlan,
+            ct
+        );
         return googleQueries.Count > 0 || subscribedQueries.Count > 0;
     }
 
@@ -40,10 +48,15 @@ public sealed class BusyIntervalService(
         Interval window,
         string fallbackTimeZoneId,
         CalendarQueryPlan? queryPlan = null,
-        CancellationToken ct = default)
+        CancellationToken ct = default
+    )
     {
         var effectivePlan = queryPlan ?? CalendarQueryPlan.GlobalDefault;
-        var (googleQueries, subscribedQueries) = await ResolveCalendarQueriesAsync(userId, effectivePlan, ct);
+        var (googleQueries, subscribedQueries) = await ResolveCalendarQueriesAsync(
+            userId,
+            effectivePlan,
+            ct
+        );
 
         var results = new List<Interval>();
 
@@ -55,7 +68,8 @@ public sealed class BusyIntervalService(
                 window,
                 fallbackTimeZoneId,
                 googleQueries,
-                ct);
+                ct
+            );
             results.AddRange(googleBusy);
         }
 
@@ -67,40 +81,47 @@ public sealed class BusyIntervalService(
                 window,
                 fallbackTimeZoneId,
                 subscribedQueries,
-                ct);
+                ct
+            );
             results.AddRange(icsBusy);
         }
 
         return results;
     }
 
-    private async Task<(List<GoogleCalendarQuery> Google, List<SubscribedCalendarQuery> Subscribed)> ResolveCalendarQueriesAsync(
-        Guid userId,
-        CalendarQueryPlan plan,
-        CancellationToken ct)
+    private async Task<(
+        List<GoogleCalendarQuery> Google,
+        List<SubscribedCalendarQuery> Subscribed
+    )> ResolveCalendarQueriesAsync(Guid userId, CalendarQueryPlan plan, CancellationToken ct)
     {
-        var googleRulesByKey = plan.Rules
-            .Where(r => r.SourceKind == CalendarSourceKind.Google && !string.IsNullOrWhiteSpace(r.CalendarKey))
+        var googleRulesByKey = plan
+            .Rules.Where(r =>
+                r.SourceKind == CalendarSourceKind.Google
+                && !string.IsNullOrWhiteSpace(r.CalendarKey)
+            )
             .GroupBy(r => r.CalendarKey, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
 
         var subscribedRulesById = new Dictionary<Guid, PollGroupCalendarRule>();
         foreach (var rule in plan.Rules.Where(r => r.SourceKind == CalendarSourceKind.Subscribed))
         {
-            if (Guid.TryParse(rule.CalendarKey, out var subId) && !subscribedRulesById.ContainsKey(subId))
+            if (
+                Guid.TryParse(rule.CalendarKey, out var subId)
+                && !subscribedRulesById.ContainsKey(subId)
+            )
             {
                 subscribedRulesById[subId] = rule;
             }
         }
 
-        var monitoredCalendars = await db.UserConnections
-            .AsNoTracking()
+        var monitoredCalendars = await db
+            .UserConnections.AsNoTracking()
             .Where(c => c.UserId == userId)
             .SelectMany(c => c.MonitoredCalendars)
             .ToListAsync(ct);
 
-        var subscribedCalendars = await db.SubscribedCalendars
-            .AsNoTracking()
+        var subscribedCalendars = await db
+            .SubscribedCalendars.AsNoTracking()
             .Where(s => s.UserId == userId)
             .ToListAsync(ct);
 

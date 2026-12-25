@@ -18,7 +18,9 @@ public sealed class MasterKeyXmlEncryptor(string masterKey) : IXmlEncryptor
 {
     private const int NonceSize = 12;
     private const int TagSize = 16;
-    private static readonly byte[] HkdfSalt = Encoding.UTF8.GetBytes("meet-mesh.data-protection.master-key.v1");
+    private static readonly byte[] HkdfSalt = Encoding.UTF8.GetBytes(
+        "meet-mesh.data-protection.master-key.v1"
+    );
     private static readonly byte[] HkdfInfo = Encoding.UTF8.GetBytes("aes-256-gcm-key-encryption");
 
     private readonly byte[] _derivedKey = DeriveKey(masterKey);
@@ -27,7 +29,9 @@ public sealed class MasterKeyXmlEncryptor(string masterKey) : IXmlEncryptor
     {
         ArgumentNullException.ThrowIfNull(plaintextElement);
 
-        var plaintextBytes = Encoding.UTF8.GetBytes(plaintextElement.ToString(SaveOptions.DisableFormatting));
+        var plaintextBytes = Encoding.UTF8.GetBytes(
+            plaintextElement.ToString(SaveOptions.DisableFormatting)
+        );
         var nonce = RandomNumberGenerator.GetBytes(NonceSize);
         var ciphertext = new byte[plaintextBytes.Length];
         var tag = new byte[TagSize];
@@ -44,7 +48,8 @@ public sealed class MasterKeyXmlEncryptor(string masterKey) : IXmlEncryptor
 
         var element = new XElement(
             "meet-mesh-encrypted-key",
-            new XElement("value", Convert.ToBase64String(payload)));
+            new XElement("value", Convert.ToBase64String(payload))
+        );
 
         return new EncryptedXmlInfo(element, typeof(MasterKeyXmlDecryptor));
     }
@@ -53,7 +58,9 @@ public sealed class MasterKeyXmlEncryptor(string masterKey) : IXmlEncryptor
     {
         if (string.IsNullOrWhiteSpace(masterKey))
         {
-            throw new InvalidOperationException("MeetMesh:DataProtectionMasterKey must not be empty.");
+            throw new InvalidOperationException(
+                "MeetMesh:DataProtectionMasterKey must not be empty."
+            );
         }
 
         var ikm = Encoding.UTF8.GetBytes(masterKey);
@@ -65,7 +72,9 @@ public sealed class MasterKeyXmlEncryptor(string masterKey) : IXmlEncryptor
         ArgumentNullException.ThrowIfNull(encryptedElement);
 
         var valueBase64 = encryptedElement.Element("value")?.Value
-            ?? throw new CryptographicException("Encrypted Data Protection key element is missing <value>.");
+            ?? throw new CryptographicException(
+                "Encrypted Data Protection key element is missing <value>."
+            );
 
         var payload = Convert.FromBase64String(valueBase64);
         if (payload.Length < NonceSize + TagSize)
@@ -93,11 +102,14 @@ public sealed class MasterKeyXmlDecryptor(IServiceProvider services) : IXmlDecry
 {
     public XElement Decrypt(XElement encryptedElement)
     {
-        var masterKey = services.GetRequiredService<IOptions<MeetMeshOptions>>().Value.DataProtectionMasterKey;
+        var masterKey = services
+            .GetRequiredService<IOptions<MeetMeshOptions>>()
+            .Value.DataProtectionMasterKey;
         if (string.IsNullOrWhiteSpace(masterKey))
         {
             throw new InvalidOperationException(
-                "MeetMesh:DataProtectionMasterKey is required to decrypt stored Data Protection keys.");
+                "MeetMesh:DataProtectionMasterKey is required to decrypt stored Data Protection keys."
+            );
         }
 
         return MasterKeyXmlEncryptor.DecryptElement(encryptedElement, masterKey);
@@ -108,7 +120,8 @@ public static class DataProtectionMasterKeyExtensions
 {
     public static IDataProtectionBuilder ProtectKeysWithMeetMeshMasterKey(
         this IDataProtectionBuilder builder,
-        string masterKey)
+        string masterKey
+    )
     {
         var encryptor = new MasterKeyXmlEncryptor(masterKey);
         builder.Services.Configure<KeyManagementOptions>(options =>

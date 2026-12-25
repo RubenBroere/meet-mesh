@@ -25,18 +25,28 @@ var builder = WebApplication.CreateBuilder(args);
 var isOpenApiBuildGen = string.Equals(
     Assembly.GetEntryAssembly()?.GetName().Name,
     "GetDocument.Insider",
-    StringComparison.Ordinal);
+    StringComparison.Ordinal
+);
 
-if (isOpenApiBuildGen && string.IsNullOrWhiteSpace(builder.Configuration.GetConnectionString("DefaultConnection")))
+if (
+    isOpenApiBuildGen
+    && string.IsNullOrWhiteSpace(builder.Configuration.GetConnectionString("DefaultConnection"))
+)
 {
-    builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
-    {
-        ["ConnectionStrings:DefaultConnection"] = "Host=localhost;Port=5432;Database=meet_mesh_openapi;Username=meet_mesh;Password=meet_mesh",
-        ["MeetMesh:PublicBaseUrl"] = "http://localhost:5000"
-    });
+    builder.Configuration.AddInMemoryCollection(
+        new Dictionary<string, string?>
+        {
+            ["ConnectionStrings:DefaultConnection"] =
+                "Host=localhost;Port=5432;Database=meet_mesh_openapi;Username=meet_mesh;Password=meet_mesh",
+            ["MeetMesh:PublicBaseUrl"] = "http://localhost:5000",
+        }
+    );
 }
 
-var isDevOrTest = builder.Environment.IsDevelopment() || builder.Environment.IsEnvironment("Testing") || isOpenApiBuildGen;
+var isDevOrTest =
+    builder.Environment.IsDevelopment()
+    || builder.Environment.IsEnvironment("Testing")
+    || isOpenApiBuildGen;
 
 builder.Services.ConfigureHttpJsonOptions(options =>
 {
@@ -51,30 +61,37 @@ if (builder.Environment.IsDevelopment() || isOpenApiBuildGen)
     builder.Services.AddMeetMeshOpenApi();
 }
 
-var meetMeshConfig = builder.Configuration.GetSection(MeetMeshOptions.SectionName).Get<MeetMeshOptions>()
+var meetMeshConfig = builder
+    .Configuration.GetSection(MeetMeshOptions.SectionName)
+    .Get<MeetMeshOptions>()
     ?? new MeetMeshOptions();
 
 // Production startup security checks: fail fast on non-HTTPS origin
 if (!isDevOrTest)
 {
-    if (string.IsNullOrWhiteSpace(meetMeshConfig.PublicBaseUrl) ||
-        !Uri.TryCreate(meetMeshConfig.PublicBaseUrl, UriKind.Absolute, out var publicUri) ||
-        publicUri.Scheme != Uri.UriSchemeHttps)
+    if (
+        string.IsNullOrWhiteSpace(meetMeshConfig.PublicBaseUrl)
+        || !Uri.TryCreate(meetMeshConfig.PublicBaseUrl, UriKind.Absolute, out var publicUri)
+        || publicUri.Scheme != Uri.UriSchemeHttps
+    )
     {
         throw new InvalidOperationException(
-            "MeetMesh:PublicBaseUrl must be set to a valid HTTPS origin in Production.");
+            "MeetMesh:PublicBaseUrl must be set to a valid HTTPS origin in Production."
+        );
     }
 }
 
 builder.Services.Configure<ForwardedHeadersOptions>(options =>
 {
-    options.ForwardedHeaders = ForwardedHeaders.XForwardedFor
+    options.ForwardedHeaders =
+        ForwardedHeaders.XForwardedFor
         | ForwardedHeaders.XForwardedProto
         | ForwardedHeaders.XForwardedHost;
     options.ForwardLimit = 1;
 
-    var hasExplicitTrusted = (meetMeshConfig.TrustedProxies?.Length ?? 0) > 0 ||
-                             (meetMeshConfig.TrustedNetworks?.Length ?? 0) > 0;
+    var hasExplicitTrusted =
+        (meetMeshConfig.TrustedProxies?.Length ?? 0) > 0
+        || (meetMeshConfig.TrustedNetworks?.Length ?? 0) > 0;
 
     if (hasExplicitTrusted)
     {
@@ -110,23 +127,29 @@ builder.Services.AddAntiforgery(options =>
     options.Cookie.Name = "meet-mesh.antiforgery";
     options.Cookie.HttpOnly = true;
     options.Cookie.SameSite = SameSiteMode.Lax;
-    options.Cookie.SecurePolicy = isDevOrTest ? CookieSecurePolicy.SameAsRequest : CookieSecurePolicy.Always;
+    options.Cookie.SecurePolicy = isDevOrTest
+        ? CookieSecurePolicy.SameAsRequest
+        : CookieSecurePolicy.Always;
     options.HeaderName = "X-CSRF-TOKEN";
 });
 
-var disableRateLimiting = builder.Configuration.GetValue<bool?>("MeetMesh:DisableRateLimiting") ?? false;
+var disableRateLimiting = builder.Configuration.GetValue<bool?>("MeetMesh:DisableRateLimiting")
+    ?? false;
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
     options.OnRejected = async (ctx, ct) =>
     {
         ctx.HttpContext.Response.ContentType = "application/problem+json";
-        await ctx.HttpContext.Response.WriteAsJsonAsync(new
-        {
-            title = "Too Many Requests",
-            status = StatusCodes.Status429TooManyRequests,
-            detail = "Rate limit exceeded. Please wait a moment before trying again."
-        }, ct);
+        await ctx.HttpContext.Response.WriteAsJsonAsync(
+            new
+            {
+                title = "Too Many Requests",
+                status = StatusCodes.Status429TooManyRequests,
+                detail = "Rate limit exceeded. Please wait a moment before trying again.",
+            },
+            ct
+        );
     };
 
     options.AddPolicy("webhook", httpContext =>
@@ -138,8 +161,10 @@ builder.Services.AddRateLimiter(options =>
                 {
                     PermitLimit = 120,
                     Window = TimeSpan.FromMinutes(1),
-                    QueueLimit = 0
-                }));
+                    QueueLimit = 0,
+                }
+            )
+    );
 
     options.AddPolicy("auth", httpContext =>
         disableRateLimiting
@@ -150,8 +175,10 @@ builder.Services.AddRateLimiter(options =>
                 {
                     PermitLimit = 30,
                     Window = TimeSpan.FromMinutes(1),
-                    QueueLimit = 0
-                }));
+                    QueueLimit = 0,
+                }
+            )
+    );
 
     options.AddPolicy("expensive", httpContext =>
         disableRateLimiting
@@ -164,14 +191,20 @@ builder.Services.AddRateLimiter(options =>
                 {
                     PermitLimit = 30,
                     Window = TimeSpan.FromMinutes(1),
-                    QueueLimit = 0
-                }));
+                    QueueLimit = 0,
+                }
+            )
+    );
 });
 
-builder.Services.AddMeetMeshCore(builder.Configuration, persistDataProtectionKeysToDb: !isOpenApiBuildGen);
+builder.Services.AddMeetMeshCore(
+    builder.Configuration,
+    persistDataProtectionKeysToDb: !isOpenApiBuildGen
+);
 
-var enableHangfireServer = !isOpenApiBuildGen &&
-                           (builder.Configuration.GetValue<bool?>("MeetMesh:EnableHangfireServer") ?? true);
+var enableHangfireServer =
+    !isOpenApiBuildGen
+    && (builder.Configuration.GetValue<bool?>("MeetMesh:EnableHangfireServer") ?? true);
 builder.Services.AddMeetMeshSyncWorker(builder.Configuration, enableHangfireServer);
 
 builder.Services.AddMeetMeshAuth(builder.Environment);
@@ -187,7 +220,8 @@ builder.Services.AddSingleton(buildInfo);
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<HealthStartupTimestamp>();
 
-builder.Services.AddHealthChecks()
+builder
+    .Services.AddHealthChecks()
     .AddCheck("self", () => HealthCheckResult.Healthy(), tags: ["live"])
     .AddNpgSql(connectionString, name: "postgresql", tags: ["ready"])
     .AddCheck<HangfireHealthCheck>("hangfire", tags: ["ready"])
@@ -201,30 +235,40 @@ if (!isOpenApiBuildGen)
         "Starting MeetMesh {Version} (commit {Commit}, built {BuildDate})",
         buildInfo.Version,
         buildInfo.Commit,
-        buildInfo.BuildDate);
+        buildInfo.BuildDate
+    );
 }
 
 if (!isDevOrTest && string.IsNullOrWhiteSpace(meetMeshConfig.DataProtectionMasterKey))
 {
     app.Logger.LogWarning(
-        "MeetMesh:DataProtectionMasterKey is not set. Data Protection keys in PostgreSQL are stored unencrypted at rest. " +
-        "Set MeetMesh__DataProtectionMasterKey in Production to encrypt keys with AES-256-GCM.");
+        "MeetMesh:DataProtectionMasterKey is not set. Data Protection keys in PostgreSQL are stored unencrypted at rest. "
+            + "Set MeetMesh__DataProtectionMasterKey in Production to encrypt keys with AES-256-GCM."
+    );
 }
 
-var googleConfig = builder.Configuration.GetSection(GoogleOAuthOptions.SectionName).Get<GoogleOAuthOptions>()
+var googleConfig = builder
+    .Configuration.GetSection(GoogleOAuthOptions.SectionName)
+    .Get<GoogleOAuthOptions>()
     ?? new GoogleOAuthOptions();
 
 if (googleConfig.IsPartiallyConfigured)
 {
     app.Logger.LogWarning(
-        "Google OAuth is partially configured: both Google__ClientId and Google__ClientSecret must be set to enable Google Calendar connections.");
+        "Google OAuth is partially configured: both Google__ClientId and Google__ClientSecret must be set to enable Google Calendar connections."
+    );
 }
-else if (!isDevOrTest &&
-         googleConfig.IsConfigured &&
-         !googleConfig.ClientId.Trim().EndsWith(".apps.googleusercontent.com", StringComparison.OrdinalIgnoreCase))
+else if (
+    !isDevOrTest
+    && googleConfig.IsConfigured
+    && !googleConfig
+        .ClientId.Trim()
+        .EndsWith(".apps.googleusercontent.com", StringComparison.OrdinalIgnoreCase)
+)
 {
     app.Logger.LogWarning(
-        "Google__ClientId does not end with '.apps.googleusercontent.com'. Verify your Production Google OAuth Web Client ID.");
+        "Google__ClientId does not end with '.apps.googleusercontent.com'. Verify your Production Google OAuth Web Client ID."
+    );
 }
 
 app.UseForwardedHeaders();
@@ -234,30 +278,53 @@ app.UseExceptionHandler(exceptionApp =>
     exceptionApp.Run(async context =>
     {
         var exception = context.Features.Get<IExceptionHandlerFeature>()?.Error;
-        var problemDetailsService = context.RequestServices.GetRequiredService<IProblemDetailsService>();
+        var problemDetailsService =
+            context.RequestServices.GetRequiredService<IProblemDetailsService>();
 
         var (status, title, detail) = exception switch
         {
-            UnauthorizedAccessException => (StatusCodes.Status401Unauthorized, "Unauthorized", "Authentication is required."),
-            BadHttpRequestException badReq => (StatusCodes.Status400BadRequest, "Bad Request", badReq.Message),
-            DbUpdateException dbEx when dbEx.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation } =>
-                (StatusCodes.Status409Conflict, "Conflict", "A conflicting record already exists."),
-            DbUpdateConcurrencyException =>
-                (StatusCodes.Status409Conflict, "Conflict", "The resource was modified concurrently. Please retry."),
-            _ => (StatusCodes.Status500InternalServerError, "Internal Server Error", "An unexpected error occurred.")
+            UnauthorizedAccessException => (
+                StatusCodes.Status401Unauthorized,
+                "Unauthorized",
+                "Authentication is required."
+            ),
+            BadHttpRequestException badReq => (
+                StatusCodes.Status400BadRequest,
+                "Bad Request",
+                badReq.Message
+            ),
+            DbUpdateException dbEx
+                when dbEx.InnerException
+                    is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation } => (
+                StatusCodes.Status409Conflict,
+                "Conflict",
+                "A conflicting record already exists."
+            ),
+            DbUpdateConcurrencyException => (
+                StatusCodes.Status409Conflict,
+                "Conflict",
+                "The resource was modified concurrently. Please retry."
+            ),
+            _ => (
+                StatusCodes.Status500InternalServerError,
+                "Internal Server Error",
+                "An unexpected error occurred."
+            ),
         };
 
         context.Response.StatusCode = status;
-        await problemDetailsService.WriteAsync(new ProblemDetailsContext
-        {
-            HttpContext = context,
-            ProblemDetails =
+        await problemDetailsService.WriteAsync(
+            new ProblemDetailsContext
             {
-                Status = status,
-                Title = title,
-                Detail = detail
+                HttpContext = context,
+                ProblemDetails =
+                {
+                    Status = status,
+                    Title = title,
+                    Detail = detail,
+                },
             }
-        });
+        );
     });
 });
 
@@ -292,12 +359,15 @@ app.UseAntiforgery();
 
 if (!isOpenApiBuildGen)
 {
-    app.UseHangfireDashboard("/hangfire", new DashboardOptions
-    {
-        Authorization = [new HangfireAdminAuthorizationFilter()],
-        DashboardTitle = "MeetMesh Sync Queue",
-        IgnoreAntiforgeryToken = false
-    });
+    app.UseHangfireDashboard(
+        "/hangfire",
+        new DashboardOptions
+        {
+            Authorization = [new HangfireAdminAuthorizationFilter()],
+            DashboardTitle = "MeetMesh Sync Queue",
+            IgnoreAntiforgeryToken = false,
+        }
+    );
 }
 
 if (app.Environment.IsDevelopment() || isOpenApiBuildGen)
@@ -307,17 +377,26 @@ if (app.Environment.IsDevelopment() || isOpenApiBuildGen)
 
 static HealthCheckOptions CreateHealthOptions(
     AppBuildInfo info,
-    Func<HealthCheckRegistration, bool>? predicate = null) =>
+    Func<HealthCheckRegistration, bool>? predicate = null
+) =>
     new()
     {
         Predicate = predicate ?? (_ => true),
         ResponseWriter = (httpContext, report) =>
-            HealthResponseWriter.WriteJsonResponseAsync(httpContext, report, info)
+            HealthResponseWriter.WriteJsonResponseAsync(httpContext, report, info),
     };
 
 app.MapHealthChecks("/health", CreateHealthOptions(buildInfo)).AllowAnonymous();
-app.MapHealthChecks("/health/live", CreateHealthOptions(buildInfo, check => check.Tags.Contains("live"))).AllowAnonymous();
-app.MapHealthChecks("/health/ready", CreateHealthOptions(buildInfo, check => check.Tags.Contains("ready"))).AllowAnonymous();
+app.MapHealthChecks(
+        "/health/live",
+        CreateHealthOptions(buildInfo, check => check.Tags.Contains("live"))
+    )
+    .AllowAnonymous();
+app.MapHealthChecks(
+        "/health/ready",
+        CreateHealthOptions(buildInfo, check => check.Tags.Contains("ready"))
+    )
+    .AllowAnonymous();
 app.MapAuthEndpoints();
 app.MapAdminUserEndpoints();
 app.MapCalendarEndpoints();
@@ -328,10 +407,13 @@ app.MapSettingsEndpoints();
 app.MapPublicPagesEndpoints();
 
 // Return 404 ProblemDetails for nonexistent /api/* routes instead of serving HTML
-app.Map("/api/{**slug}", () => Results.Problem(
-    statusCode: StatusCodes.Status404NotFound,
-    title: "Not Found",
-    detail: "The requested API endpoint does not exist."))
+app.Map("/api/{**slug}", () =>
+        Results.Problem(
+            statusCode: StatusCodes.Status404NotFound,
+            title: "Not Found",
+            detail: "The requested API endpoint does not exist."
+        )
+    )
     .AllowAnonymous()
     .ExcludeFromDescription();
 
@@ -341,13 +423,17 @@ app.MapFallbackToFile("/app/{**slug}", "index.html");
 
 // Styled zero-JS 404 for unknown non-file routes (never boots the SPA)
 app.MapFallback("{*path:nonfile}", (HttpContext httpContext, AppBuildInfo info) =>
-{
-    httpContext.Response.Headers.CacheControl = "no-store";
-    var html = PublicLegalEndpoints.RenderNotFoundHtml(info);
-    return Results.Content(html, "text/html; charset=utf-8", statusCode: StatusCodes.Status404NotFound);
-})
-.AllowAnonymous()
-.ExcludeFromDescription();
+    {
+        httpContext.Response.Headers.CacheControl = "no-store";
+        var html = PublicLegalEndpoints.RenderNotFoundHtml(info);
+        return Results.Content(
+            html,
+            "text/html; charset=utf-8",
+            statusCode: StatusCodes.Status404NotFound
+        );
+    })
+    .AllowAnonymous()
+    .ExcludeFromDescription();
 
 app.Run();
 

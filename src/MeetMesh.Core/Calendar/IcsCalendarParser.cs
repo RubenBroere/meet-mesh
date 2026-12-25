@@ -12,15 +12,12 @@ public sealed record RawCalendarEvent(
     string? Location,
     Instant Start,
     Instant End,
-    bool IsAllDay);
+    bool IsAllDay
+);
 
-public sealed record ParsedIcsEvents(
-    IReadOnlyList<RawCalendarEvent> Events,
-    int TotalEventsInFeed);
+public sealed record ParsedIcsEvents(IReadOnlyList<RawCalendarEvent> Events, int TotalEventsInFeed);
 
-public sealed record ParsedIcsFeed(
-    IReadOnlyList<Interval> BusyIntervals,
-    int TotalEventsInFeed);
+public sealed record ParsedIcsFeed(IReadOnlyList<Interval> BusyIntervals, int TotalEventsInFeed);
 
 public static class IcsCalendarParser
 {
@@ -32,13 +29,17 @@ public static class IcsCalendarParser
         Interval window,
         string fallbackTimeZoneId = "UTC",
         CalendarEventFilter? eventFilter = null,
-        CancellationToken ct = default)
+        CancellationToken ct = default
+    )
     {
         var parsed = ParseEvents(icsContent, window, fallbackTimeZoneId, ct);
         var busyIntervals = new List<Interval>(parsed.Events.Count);
         foreach (var ev in parsed.Events)
         {
-            if (eventFilter is not null && !eventFilter.IsBusyMatch(ev.Summary, ev.Description, ev.Location, ev.IsAllDay))
+            if (
+                eventFilter is not null
+                && !eventFilter.IsBusyMatch(ev.Summary, ev.Description, ev.Location, ev.IsAllDay)
+            )
             {
                 continue;
             }
@@ -53,12 +54,16 @@ public static class IcsCalendarParser
         string icsContent,
         Interval window,
         string fallbackTimeZoneId = "UTC",
-        CancellationToken ct = default)
+        CancellationToken ct = default
+    )
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(icsContent);
         if (!window.HasStart || !window.HasEnd || window.End <= window.Start)
         {
-            throw new ArgumentException("Window must be a bounded interval with End > Start.", nameof(window));
+            throw new ArgumentException(
+                "Window must be a bounded interval with End > Start.",
+                nameof(window)
+            );
         }
 
         var calendar = Ical.Net.Calendar.Load(icsContent)
@@ -68,12 +73,13 @@ public static class IcsCalendarParser
         if (totalEvents > MaxEventsInFeed)
         {
             throw new InvalidOperationException(
-                $"iCalendar feed contains {totalEvents} events, exceeding the maximum allowed limit of {MaxEventsInFeed}.");
+                $"iCalendar feed contains {totalEvents} events, exceeding the maximum allowed limit of {MaxEventsInFeed}."
+            );
         }
 
         // Guard against recurrence-bomb DoS (e.g. FREQ=SECONDLY expanding into millions of occurrences)
-        var blockedEvents = calendar.Events
-            .Where(ev => ev.RecurrenceRule?.Frequency == FrequencyType.Secondly)
+        var blockedEvents = calendar
+            .Events.Where(ev => ev.RecurrenceRule?.Frequency == FrequencyType.Secondly)
             .ToList();
         foreach (var blocked in blockedEvents)
         {
@@ -85,8 +91,14 @@ public static class IcsCalendarParser
             : DateTimeZoneProviders.Tzdb.GetZoneOrNull(fallbackTimeZoneId) ?? DateTimeZone.Utc;
 
         // Expand slightly around window to catch timezone/all-day boundary events
-        var queryStart = new CalDateTime((window.Start - NodaTime.Duration.FromDays(1)).ToDateTimeUtc(), hasTime: true);
-        var queryEnd = new CalDateTime((window.End + NodaTime.Duration.FromDays(1)).ToDateTimeUtc(), hasTime: true);
+        var queryStart = new CalDateTime(
+            (window.Start - NodaTime.Duration.FromDays(1)).ToDateTimeUtc(),
+            hasTime: true
+        );
+        var queryEnd = new CalDateTime(
+            (window.End + NodaTime.Duration.FromDays(1)).ToDateTimeUtc(),
+            hasTime: true
+        );
 
         var events = new List<RawCalendarEvent>();
         var occurrences = calendar.GetOccurrences(queryStart).TakeWhileBefore(queryEnd);
@@ -99,7 +111,8 @@ public static class IcsCalendarParser
             if (++processedOccurrences > MaxExpandedOccurrences)
             {
                 throw new InvalidOperationException(
-                    $"iCalendar recurrence expansion exceeded the safety limit of {MaxExpandedOccurrences} occurrences.");
+                    $"iCalendar recurrence expansion exceeded the safety limit of {MaxExpandedOccurrences} occurrences."
+                );
             }
 
             if (occurrence.Source is not CalendarEvent ev)
@@ -128,8 +141,10 @@ public static class IcsCalendarParser
 
             var isAllDay = !startTime.HasTime;
 
-            if (!TryToInstant(startTime, fallbackZone, out var startInstant) ||
-                !TryToInstant(endTime, fallbackZone, out var endInstant))
+            if (
+                !TryToInstant(startTime, fallbackZone, out var startInstant)
+                || !TryToInstant(endTime, fallbackZone, out var endInstant)
+            )
             {
                 continue;
             }
@@ -137,7 +152,11 @@ public static class IcsCalendarParser
             // Handle date-only all-day events where DTEND is absent (defaults to 1 full day)
             if (isAllDay && endInstant <= startInstant)
             {
-                var nextDay = new LocalDate(startTime.Year, startTime.Month, startTime.Day).PlusDays(1);
+                var nextDay = new LocalDate(
+                    startTime.Year,
+                    startTime.Month,
+                    startTime.Day
+                ).PlusDays(1);
                 endInstant = fallbackZone.AtStartOfDay(nextDay).ToInstant();
             }
 
@@ -148,29 +167,40 @@ public static class IcsCalendarParser
 
             if (startInstant < window.End && window.Start < endInstant)
             {
-                var uid = string.IsNullOrWhiteSpace(ev.Uid) ? $"ics-{processedOccurrences}" : ev.Uid.Trim();
+                var uid = string.IsNullOrWhiteSpace(ev.Uid)
+                    ? $"ics-{processedOccurrences}"
+                    : ev.Uid.Trim();
                 var eventId = $"{uid}:{startInstant.ToUnixTimeSeconds()}";
-                events.Add(new RawCalendarEvent(
-                    eventId,
-                    ev.Summary,
-                    ev.Description,
-                    ev.Location,
-                    startInstant,
-                    endInstant,
-                    isAllDay));
+                events.Add(
+                    new RawCalendarEvent(
+                        eventId,
+                        ev.Summary,
+                        ev.Description,
+                        ev.Location,
+                        startInstant,
+                        endInstant,
+                        isAllDay
+                    )
+                );
             }
         }
 
         return new ParsedIcsEvents(events, totalEvents);
     }
 
-    private static bool TryToInstant(CalDateTime calDateTime, DateTimeZone fallbackZone, out Instant instant)
+    private static bool TryToInstant(
+        CalDateTime calDateTime,
+        DateTimeZone fallbackZone,
+        out Instant instant
+    )
     {
         try
         {
             if (calDateTime.IsUtc)
             {
-                instant = Instant.FromDateTimeUtc(DateTime.SpecifyKind(calDateTime.Value, DateTimeKind.Utc));
+                instant = Instant.FromDateTimeUtc(
+                    DateTime.SpecifyKind(calDateTime.Value, DateTimeKind.Utc)
+                );
                 return true;
             }
 
@@ -185,7 +215,9 @@ public static class IcsCalendarParser
                 }
 
                 // Fallback to Ical.Net's own AsUtc conversion (handles Windows TZIDs like "W. Europe Standard Time")
-                instant = Instant.FromDateTimeUtc(DateTime.SpecifyKind(calDateTime.AsUtc, DateTimeKind.Utc));
+                instant = Instant.FromDateTimeUtc(
+                    DateTime.SpecifyKind(calDateTime.AsUtc, DateTimeKind.Utc)
+                );
                 return true;
             }
 

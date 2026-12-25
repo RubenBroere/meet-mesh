@@ -10,13 +10,7 @@ interface Props {
   onLogout: () => void;
 }
 
-export function AccountMenu({
-  user,
-  signingOut,
-  accountActive,
-  onOpenAccount,
-  onLogout,
-}: Props) {
+export function AccountMenu({ user, signingOut, accountActive, onOpenAccount, onLogout }: Props) {
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -74,9 +68,7 @@ export function AccountMenu({
         aria-controls={open ? menuId : undefined}
         title={user.email}
         onClick={() => setOpen((v) => !v)}
-        className={`btn btn-sm ${
-          open || accountActive ? 'border-accent text-accent-text' : ''
-        }`}
+        className={`btn btn-sm ${open || accountActive ? 'border-accent text-accent-text' : ''}`}
       >
         <span className="max-w-[110px] truncate sm:max-w-[160px]">
           {signingOut ? 'Signing out…' : user.displayName}

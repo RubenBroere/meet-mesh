@@ -10,7 +10,12 @@ public sealed class CalendarEventFilter
     public static readonly TimeSpan MatchTimeout = TimeSpan.FromMilliseconds(200);
     private static readonly TimeSpan BacktrackingFallbackTimeout = TimeSpan.FromMilliseconds(50);
 
-    public static readonly CalendarEventFilter None = new(null, null, CalendarEventFilterFields.SummaryOnly, false);
+    public static readonly CalendarEventFilter None = new(
+        null,
+        null,
+        CalendarEventFilterFields.SummaryOnly,
+        false
+    );
 
     private readonly Regex? _includeCompiled;
     private readonly Regex? _excludeCompiled;
@@ -21,15 +26,14 @@ public sealed class CalendarEventFilter
     public bool IgnoreAllDayEvents { get; }
 
     public bool RequiresEventMetadata =>
-        _includeCompiled is not null ||
-        _excludeCompiled is not null ||
-        IgnoreAllDayEvents;
+        _includeCompiled is not null || _excludeCompiled is not null || IgnoreAllDayEvents;
 
     public CalendarEventFilter(
         string? includeRegex,
         string? excludeRegex,
         CalendarEventFilterFields fields = CalendarEventFilterFields.SummaryOnly,
-        bool ignoreAllDayEvents = false)
+        bool ignoreAllDayEvents = false
+    )
     {
         IncludeRegex = NormalizePattern(includeRegex);
         ExcludeRegex = NormalizePattern(excludeRegex);
@@ -41,17 +45,35 @@ public sealed class CalendarEventFilter
     }
 
     public static CalendarEventFilter FromCalendar(MonitoredCalendar calendar) =>
-        new(calendar.IncludeEventRegex, calendar.ExcludeEventRegex, calendar.EventFilterFields, calendar.IgnoreAllDayEvents);
+        new(
+            calendar.IncludeEventRegex,
+            calendar.ExcludeEventRegex,
+            calendar.EventFilterFields,
+            calendar.IgnoreAllDayEvents
+        );
 
     public static CalendarEventFilter FromCalendar(SubscribedCalendar calendar) =>
-        new(calendar.IncludeEventRegex, calendar.ExcludeEventRegex, calendar.EventFilterFields, calendar.IgnoreAllDayEvents);
+        new(
+            calendar.IncludeEventRegex,
+            calendar.ExcludeEventRegex,
+            calendar.EventFilterFields,
+            calendar.IgnoreAllDayEvents
+        );
 
     public static CalendarEventFilter FromRule(PollGroupCalendarRule rule) =>
-        new(rule.IncludeEventRegex, rule.ExcludeEventRegex, rule.EventFilterFields, rule.IgnoreAllDayEvents);
+        new(
+            rule.IncludeEventRegex,
+            rule.ExcludeEventRegex,
+            rule.EventFilterFields,
+            rule.IgnoreAllDayEvents
+        );
 
-    public static (bool IsValid, string? Error, string? NormalizedInclude, string? NormalizedExclude) Validate(
-        string? includeRegex,
-        string? excludeRegex)
+    public static (
+        bool IsValid,
+        string? Error,
+        string? NormalizedInclude,
+        string? NormalizedExclude
+    ) Validate(string? includeRegex, string? excludeRegex)
     {
         var normInclude = NormalizePattern(includeRegex);
         var normExclude = NormalizePattern(excludeRegex);
@@ -60,7 +82,12 @@ public sealed class CalendarEventFilter
         {
             if (normInclude.Length > MaxPatternLength)
             {
-                return (false, $"Include regex exceeds maximum length of {MaxPatternLength} characters.", null, null);
+                return (
+                    false,
+                    $"Include regex exceeds maximum length of {MaxPatternLength} characters.",
+                    null,
+                    null
+                );
             }
 
             if (!TryValidateSingle(normInclude, out var err))
@@ -73,7 +100,12 @@ public sealed class CalendarEventFilter
         {
             if (normExclude.Length > MaxPatternLength)
             {
-                return (false, $"Exclude regex exceeds maximum length of {MaxPatternLength} characters.", null, null);
+                return (
+                    false,
+                    $"Exclude regex exceeds maximum length of {MaxPatternLength} characters.",
+                    null,
+                    null
+                );
             }
 
             if (!TryValidateSingle(normExclude, out var err))
@@ -89,14 +121,17 @@ public sealed class CalendarEventFilter
         string? summary,
         string? description,
         string? location,
-        bool isAllDay) =>
-        EvaluateExclusionReason(summary, description, location, isAllDay) == CalendarEventExclusionReason.None;
+        bool isAllDay
+    ) =>
+        EvaluateExclusionReason(summary, description, location, isAllDay)
+        == CalendarEventExclusionReason.None;
 
     public CalendarEventExclusionReason EvaluateExclusionReason(
         string? summary,
         string? description,
         string? location,
-        bool isAllDay)
+        bool isAllDay
+    )
     {
         if (IgnoreAllDayEvents && isAllDay)
         {
@@ -104,13 +139,31 @@ public sealed class CalendarEventFilter
         }
 
         // Fail closed (matchOnTimeout: true) for include regex so a timeout never silently drops a busy event
-        if (_includeCompiled is not null && !MatchesAnyField(_includeCompiled, summary, description, location, matchOnTimeout: true))
+        if (
+            _includeCompiled is not null
+            && !MatchesAnyField(
+                _includeCompiled,
+                summary,
+                description,
+                location,
+                matchOnTimeout: true
+            )
+        )
         {
             return CalendarEventExclusionReason.FilteredOutByRule;
         }
 
         // Fail closed (matchOnTimeout: false) for exclude regex so a timeout never silently excludes a busy event
-        if (_excludeCompiled is not null && MatchesAnyField(_excludeCompiled, summary, description, location, matchOnTimeout: false))
+        if (
+            _excludeCompiled is not null
+            && MatchesAnyField(
+                _excludeCompiled,
+                summary,
+                description,
+                location,
+                matchOnTimeout: false
+            )
+        )
         {
             return CalendarEventExclusionReason.FilteredOutByRule;
         }
@@ -118,7 +171,13 @@ public sealed class CalendarEventFilter
         return CalendarEventExclusionReason.None;
     }
 
-    private bool MatchesAnyField(Regex regex, string? summary, string? description, string? location, bool matchOnTimeout)
+    private bool MatchesAnyField(
+        Regex regex,
+        string? summary,
+        string? description,
+        string? location,
+        bool matchOnTimeout
+    )
     {
         if (SafeIsMatch(regex, summary, matchOnTimeout))
         {
@@ -127,7 +186,10 @@ public sealed class CalendarEventFilter
 
         if (Fields == CalendarEventFilterFields.SummaryDescriptionLocation)
         {
-            if (SafeIsMatch(regex, description, matchOnTimeout) || SafeIsMatch(regex, location, matchOnTimeout))
+            if (
+                SafeIsMatch(regex, description, matchOnTimeout)
+                || SafeIsMatch(regex, location, matchOnTimeout)
+            )
             {
                 return true;
             }
@@ -143,7 +205,8 @@ public sealed class CalendarEventFilter
             return false;
         }
 
-        var bounded = input.Length <= MaxEvaluatedInputLength ? input : input[..MaxEvaluatedInputLength];
+        var bounded =
+            input.Length <= MaxEvaluatedInputLength ? input : input[..MaxEvaluatedInputLength];
         try
         {
             return regex.IsMatch(bounded);
@@ -182,15 +245,19 @@ public sealed class CalendarEventFilter
         {
             return new Regex(
                 pattern,
-                RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking,
-                MatchTimeout);
+                RegexOptions.IgnoreCase
+                    | RegexOptions.CultureInvariant
+                    | RegexOptions.NonBacktracking,
+                MatchTimeout
+            );
         }
         catch (NotSupportedException)
         {
             return new Regex(
                 pattern,
                 RegexOptions.IgnoreCase | RegexOptions.CultureInvariant,
-                BacktrackingFallbackTimeout);
+                BacktrackingFallbackTimeout
+            );
         }
     }
 

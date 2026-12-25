@@ -31,6 +31,7 @@ Key production settings:
 Place MeetMesh behind any TLS-terminating reverse proxy (Traefik, Caddy, Nginx, Cloudflare Tunnel, Railway, Fly.io) forwarding `X-Forwarded-Proto: https` and `X-Forwarded-Host`. Loopback and RFC 1918 networks are trusted by default (`ForwardLimit=1`); extend via `MeetMesh__TrustedProxies__0` / `MeetMesh__TrustedNetworks__0` if needed.
 
 ### Cloudflare Tunnel (`cloudflared`)
+
 - `docker-compose.prod.yml` binds MeetMesh to `127.0.0.1:8080`. Running `cloudflared` with `network_mode: host` lets you route your tunnel directly to `http://127.0.0.1:8080` without editing `docker-compose.prod.yml`.
 - If you enable a Cloudflare Access login policy on the app hostname, add **Bypass** policies for `/api/webhooks/google`, `/health` (if externally monitored), and—for Google OAuth verification—`/`, `/login`, `/privacy`, and `/terms`.
 - **Optional Zero-Open-Port SSH Deploys:** Add an SSH tunnel hostname (e.g. `ssh-deploy.<domain>` → `127.0.0.1:22`), protect it with a **`Service Auth`** policy (not `Allow`) bound to a Cloudflare Access Service Token, add `CF_ACCESS_CLIENT_ID` / `CF_ACCESS_CLIENT_SECRET` to GitHub secrets, and generate `SSH_KNOWN_HOSTS` from the host key:
@@ -48,16 +49,18 @@ Place MeetMesh behind any TLS-terminating reverse proxy (Traefik, Caddy, Nginx, 
 ## 5. CI/CD, Releases & Rollbacks
 
 ### GitHub `production` Environment
+
 Create a `production` GitHub Environment restricted to tag pattern `v*.*.*` (automatic `Release`) and branch `main` (manual `Deploy`), with these secrets:
 
-| Secret | Required | Purpose |
-| --- | --- | --- |
-| `SSH_HOST`, `SSH_USER`, `SSH_PRIVATE_KEY`, `SSH_KNOWN_HOSTS`, `DEPLOY_PATH` | Yes | Dedicated non-root deploy user & target directory (e.g. `/opt/meet-mesh`), with strict host key checking. |
-| `SSH_PORT` | No | Custom SSH port if not `22` (unset for Cloudflare Tunnel SSH). |
-| `CF_ACCESS_CLIENT_ID`, `CF_ACCESS_CLIENT_SECRET` | CF Tunnel SSH | Enables `cloudflared access ssh` proxying in `deploy-reusable.yml`. |
-| `GHCR_READ_TOKEN`, `GHCR_USERNAME` | Private GHCR | Only needed if pulling from a private package outside same-repo `GITHUB_TOKEN`. |
+| Secret                                                                      | Required      | Purpose                                                                                                   |
+| --------------------------------------------------------------------------- | ------------- | --------------------------------------------------------------------------------------------------------- |
+| `SSH_HOST`, `SSH_USER`, `SSH_PRIVATE_KEY`, `SSH_KNOWN_HOSTS`, `DEPLOY_PATH` | Yes           | Dedicated non-root deploy user & target directory (e.g. `/opt/meet-mesh`), with strict host key checking. |
+| `SSH_PORT`                                                                  | No            | Custom SSH port if not `22` (unset for Cloudflare Tunnel SSH).                                            |
+| `CF_ACCESS_CLIENT_ID`, `CF_ACCESS_CLIENT_SECRET`                            | CF Tunnel SSH | Enables `cloudflared access ssh` proxying in `deploy-reusable.yml`.                                       |
+| `GHCR_READ_TOKEN`, `GHCR_USERNAME`                                          | Private GHCR  | Only needed if pulling from a private package outside same-repo `GITHUB_TOKEN`.                           |
 
 ### Cutting a Release
+
 Pushing an annotated SemVer tag triggers CI verification, publishes `ghcr.io/rubenbroere/meet-mesh:<X.Y.Z>` with build provenance attestation, creates a GitHub Release, takes a pre-deploy DB backup, deploys, and verifies `/health` (auto-rolling back on failure):
 
 ```bash
@@ -66,6 +69,7 @@ git tag -a v1.0.0 -m "Release v1.0.0" && git push origin v1.0.0
 ```
 
 ### Rollbacks & Database Recovery
+
 - **Via GitHub Actions:** Run **Actions → Deploy** with a previous tag (e.g. `1.0.0`).
 - **Directly on the server:**
   ```bash

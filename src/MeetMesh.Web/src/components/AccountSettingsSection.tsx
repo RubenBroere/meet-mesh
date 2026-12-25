@@ -256,7 +256,7 @@ export function AccountSettingsSection({ user, onAccountDeleted }: Props) {
                 onClick={() => void handleSelectTheme(option.id)}
                 className={`flex min-h-[40px] cursor-pointer items-center justify-between gap-3 rounded-[var(--radius-control)] border px-3 py-2 text-left transition-colors ${
                   isSelected
-                    ? 'border-accent border-l-2 border-l-accent bg-elevated text-ink-primary'
+                    ? 'border-l-2 border-accent border-l-accent bg-elevated text-ink-primary'
                     : 'border-border-strong bg-canvas text-ink-secondary hover:border-border-hover hover:bg-elevated hover:text-ink-primary'
                 }`}
               >
@@ -279,7 +279,7 @@ export function AccountSettingsSection({ user, onAccountDeleted }: Props) {
                     </span>
                   )}
                 </span>
-                <span className="shrink-0 font-mono text-[11px] text-ink-muted num">
+                <span className="num shrink-0 font-mono text-[11px] text-ink-muted">
                   {option.accent}
                 </span>
               </button>
@@ -373,11 +373,7 @@ export function AccountSettingsSection({ user, onAccountDeleted }: Props) {
       </form>
 
       <form onSubmit={handleRequestDeleteAccount}>
-        <SectionCard
-          title="Delete account"
-          topAccent="danger"
-          bodyClassName="space-y-4 p-4"
-        >
+        <SectionCard title="Delete account" topAccent="danger" bodyClassName="space-y-4 p-4">
           <p className="text-[12px] leading-[18px] text-ink-secondary">
             Permanently delete your MeetMesh account and all associated data, including Google
             Calendar OAuth tokens, active push watches, subscribed{' '}

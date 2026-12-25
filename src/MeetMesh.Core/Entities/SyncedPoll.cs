@@ -78,8 +78,8 @@ public sealed class SyncedPoll
         RespectWorkingHours ?? PollGroup?.DefaultRespectWorkingHours ?? true;
 
     public bool ResolveEffectiveMarkBufferOverlapAsMaybe() =>
-        SupportsBufferOverlapAsMaybe(Provider) &&
-        (MarkBufferOverlapAsMaybe ?? PollGroup?.DefaultMarkBufferOverlapAsMaybe ?? false);
+        SupportsBufferOverlapAsMaybe(Provider)
+        && (MarkBufferOverlapAsMaybe ?? PollGroup?.DefaultMarkBufferOverlapAsMaybe ?? false);
 
     public int ResolveEffectiveBufferBeforeMinutes(UserSettings settings) =>
         BufferBeforeMinutes ?? PollGroup?.BufferBeforeMinutes ?? settings.BufferBeforeMinutes;
@@ -88,14 +88,10 @@ public sealed class SyncedPoll
         BufferAfterMinutes ?? PollGroup?.BufferAfterMinutes ?? settings.BufferAfterMinutes;
 
     public Instant? ResolveEarliestSlotStart() =>
-        LastEvaluatedSlots is { Count: > 0 }
-            ? LastEvaluatedSlots.Min(s => s.Start)
-            : null;
+        LastEvaluatedSlots is { Count: > 0 } ? LastEvaluatedSlots.Min(s => s.Start) : null;
 
     public Instant? ResolveLatestSlotEnd() =>
-        LastEvaluatedSlots is { Count: > 0 }
-            ? LastEvaluatedSlots.Max(s => s.End)
-            : null;
+        LastEvaluatedSlots is { Count: > 0 } ? LastEvaluatedSlots.Max(s => s.End) : null;
 }
 
 public sealed class PollSyncAttempt

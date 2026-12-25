@@ -64,11 +64,7 @@ export interface EventDateSpan {
 }
 
 export type TimedEventSegmentKind =
-  | 'single'
-  | 'overnightStart'
-  | 'overnightEnd'
-  | 'multiDayStart'
-  | 'multiDayEnd';
+  'single' | 'overnightStart' | 'overnightEnd' | 'multiDayStart' | 'multiDayEnd';
 
 export interface TimedEventDaySlice extends MinuteRange {
   kind: TimedEventSegmentKind;
@@ -407,11 +403,7 @@ export function formatCompactDateRange(
   return `${MONTH_SHORT_NAMES[startParsed.month - 1]} ${startParsed.day} – ${MONTH_SHORT_NAMES[endParsed.month - 1]} ${endParsed.day}`;
 }
 
-function makeDayInfo(
-  dateKey: string,
-  todayKey: string,
-  inCurrentMonth: boolean,
-): CalendarDayInfo {
+function makeDayInfo(dateKey: string, todayKey: string, inCurrentMonth: boolean): CalendarDayInfo {
   const { year, month, day } = parseDateKey(dateKey);
   const isoDayOfWeek = getIsoDayOfWeekForDateKey(dateKey);
   const dayOfWeekName = ISO_DAY_NAMES[isoDayOfWeek - 1]!;
@@ -687,7 +679,11 @@ export function getEventDateSpan(
 ): EventDateSpan | null {
   const startDate = new Date(startIso);
   const endDate = new Date(endIso);
-  if (Number.isNaN(startDate.getTime()) || Number.isNaN(endDate.getTime()) || endDate <= startDate) {
+  if (
+    Number.isNaN(startDate.getTime()) ||
+    Number.isNaN(endDate.getTime()) ||
+    endDate <= startDate
+  ) {
     return null;
   }
 
@@ -852,7 +848,11 @@ export function sliceIntervalToDayMinutes(
 ): MinuteRange | null {
   const startDate = new Date(startIso);
   const endDate = new Date(endIso);
-  if (Number.isNaN(startDate.getTime()) || Number.isNaN(endDate.getTime()) || endDate <= startDate) {
+  if (
+    Number.isNaN(startDate.getTime()) ||
+    Number.isNaN(endDate.getTime()) ||
+    endDate <= startDate
+  ) {
     return null;
   }
 
@@ -869,8 +869,7 @@ export function sliceIntervalToDayMinutes(
   }
 
   const startMin = dayDateKey === startKey ? sp.hour * 60 + sp.minute : 0;
-  const endMin =
-    dayDateKey === endKey && !endAtMidnight ? ep.hour * 60 + ep.minute : 1440;
+  const endMin = dayDateKey === endKey && !endAtMidnight ? ep.hour * 60 + ep.minute : 1440;
 
   if (endMin <= startMin) return null;
   return { startMin, endMin };
@@ -889,9 +888,7 @@ export function packOverlappingBlocks<T>(
   items: Array<{ item: T; startMin: number; endMin: number }>,
 ): PositionedBlock<T>[] {
   if (items.length === 0) return [];
-  const sorted = [...items].sort(
-    (a, b) => a.startMin - b.startMin || b.endMin - a.endMin,
-  );
+  const sorted = [...items].sort((a, b) => a.startMin - b.startMin || b.endMin - a.endMin);
 
   const clusters: Array<Array<{ item: T; startMin: number; endMin: number }>> = [];
   let currentCluster: Array<{ item: T; startMin: number; endMin: number }> = [];

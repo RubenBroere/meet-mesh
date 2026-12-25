@@ -11,16 +11,15 @@ public sealed record AuthUserDto(
     string Email,
     string DisplayName,
     bool IsAdmin,
-    AccentTheme AccentTheme);
+    AccentTheme AccentTheme
+);
 
 public sealed record AuthStateDto(
     bool Authenticated,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    AuthUserDto? User = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AuthUserDto? User = null
+);
 
-public sealed record LoginRequest(
-    string Email,
-    string Password);
+public sealed record LoginRequest(string Email, string Password);
 
 public sealed record ValidateAuthTokenRequest(string Token);
 
@@ -28,16 +27,12 @@ public sealed record ValidateAuthTokenResponse(
     UserActionTokenPurpose Purpose,
     string Email,
     string? DisplayName,
-    Instant ExpiresAt);
+    Instant ExpiresAt
+);
 
-public sealed record AcceptInviteRequest(
-    string Token,
-    string DisplayName,
-    string Password);
+public sealed record AcceptInviteRequest(string Token, string DisplayName, string Password);
 
-public sealed record CompletePasswordResetRequest(
-    string Token,
-    string NewPassword);
+public sealed record CompletePasswordResetRequest(string Token, string NewPassword);
 
 public sealed record PasswordResetCompleteResponse(bool Reset);
 
@@ -45,9 +40,7 @@ public sealed record UpdateAccountProfileRequest(string DisplayName);
 
 public sealed record UpdateAccountThemeRequest(AccentTheme AccentTheme);
 
-public sealed record ChangePasswordRequest(
-    string CurrentPassword,
-    string NewPassword);
+public sealed record ChangePasswordRequest(string CurrentPassword, string NewPassword);
 
 public sealed record ChangePasswordResponse(bool Changed);
 
@@ -64,7 +57,8 @@ public sealed record AdminUserDto(
     bool IsAdmin,
     bool IsActive,
     Instant CreatedAt,
-    Instant? LastLoginAt);
+    Instant? LastLoginAt
+);
 
 public sealed record PendingInviteDto(
     Guid Id,
@@ -72,47 +66,38 @@ public sealed record PendingInviteDto(
     string? DisplayName,
     bool IsAdmin,
     Instant CreatedAt,
-    Instant ExpiresAt);
+    Instant ExpiresAt
+);
 
 public sealed record AdminUsersOverviewDto(
     List<AdminUserDto> Users,
-    List<PendingInviteDto> PendingInvites);
+    List<PendingInviteDto> PendingInvites
+);
 
 public sealed record CreateInviteRequest(
     string Email,
     string? DisplayName = null,
-    bool IsAdmin = false);
+    bool IsAdmin = false
+);
 
-public sealed record CreateInviteResponse(
-    PendingInviteDto Invite,
-    string InviteUrl);
+public sealed record CreateInviteResponse(PendingInviteDto Invite, string InviteUrl);
 
-public sealed record UpdateAdminUserRequest(
-    bool? IsAdmin = null,
-    bool? IsActive = null);
+public sealed record UpdateAdminUserRequest(bool? IsAdmin = null, bool? IsActive = null);
 
-public sealed record CreatePasswordResetResponse(
-    Instant ExpiresAt,
-    string ResetUrl);
+public sealed record CreatePasswordResetResponse(Instant ExpiresAt, string ResetUrl);
 
 public sealed record RenewWatchesResponse(int Renewed);
 
 public sealed record UpdatePollGroupResponse(
     PollGroupEndpoints.PollGroupDto Group,
-    int ResyncedPolls);
+    int ResyncedPolls
+);
 
-public sealed record AssignPollsToGroupResponse(
-    int Assigned,
-    int ResyncedPolls);
+public sealed record AssignPollsToGroupResponse(int Assigned, int ResyncedPolls);
 
-public sealed record ReorderPollsResponse(
-    int UpdatedPolls,
-    int ResyncedPolls);
+public sealed record ReorderPollsResponse(int UpdatedPolls, int ResyncedPolls);
 
-public sealed record TriggerPollSyncResponse(
-    Guid PollId,
-    string JobId,
-    PollSyncStatus Status);
+public sealed record TriggerPollSyncResponse(Guid PollId, string JobId, PollSyncStatus Status);
 
 public sealed record UserSettingsDto(
     string TimeZoneId,
@@ -120,7 +105,8 @@ public sealed record UserSettingsDto(
     int BufferAfterMinutes,
     List<DailyWorkingWindow> WeeklyWindows,
     string? FailureWebhookUrl,
-    Instant UpdatedAt);
+    Instant UpdatedAt
+);
 
 public sealed record UpdateSettingsResponse(
     string TimeZoneId,
@@ -129,22 +115,17 @@ public sealed record UpdateSettingsResponse(
     List<DailyWorkingWindow> WeeklyWindows,
     string? FailureWebhookUrl,
     Instant UpdatedAt,
-    int ResyncedPolls);
+    int ResyncedPolls
+);
 
-public sealed record TestWebhookResponse(
-    bool Success,
-    string Message);
+public sealed record TestWebhookResponse(bool Success, string Message);
 
-public sealed record TestWebhookErrorResponse(
-    bool Success,
-    string Error);
+public sealed record TestWebhookErrorResponse(bool Success, string Error);
 
 public sealed record GoogleWebhookResponse(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    bool? Acknowledged = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    string? State = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    int? Enqueued = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    bool? Ignored = null);
+        bool? Acknowledged = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? State = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? Enqueued = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? Ignored = null
+);

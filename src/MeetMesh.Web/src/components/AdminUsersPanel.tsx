@@ -183,12 +183,12 @@ export function AdminUsersPanel({ currentUserId }: Props) {
       {generatedLink && (
         <div
           role="status"
-          className="space-y-2.5 rounded-[var(--radius-panel)] border border-border-strong border-l-[3px] border-l-available-bar bg-surface p-3.5"
+          className="space-y-2.5 rounded-[var(--radius-panel)] border border-l-[3px] border-border-strong border-l-available-bar bg-surface p-3.5"
         >
           <div className="flex items-start justify-between gap-3">
             <div>
               <p className="text-[13px] font-bold text-available-ink">{generatedLink.title}</p>
-              <p className="mt-0.5 text-[12px] text-ink-secondary num">
+              <p className="num mt-0.5 text-[12px] text-ink-secondary">
                 Shown once only (only its hash is stored). Expires{' '}
                 {formatDateTime(generatedLink.expiresAt)}.
               </p>
@@ -272,7 +272,7 @@ export function AdminUsersPanel({ currentUserId }: Props) {
                         )}
                       </td>
 
-                      <td className="px-4 py-2.5 font-mono text-[11px] whitespace-nowrap text-ink-secondary num">
+                      <td className="num px-4 py-2.5 font-mono text-[11px] whitespace-nowrap text-ink-secondary">
                         {formatDateTime(user.lastLoginAt)}
                       </td>
 
@@ -343,7 +343,7 @@ export function AdminUsersPanel({ currentUserId }: Props) {
                     <span className="text-[13px] font-medium text-ink-primary">{invite.email}</span>
                     {invite.isAdmin && <StatusChip tone="syncing">Admin</StatusChip>}
                   </div>
-                  <p className="text-[11px] text-ink-muted num">
+                  <p className="num text-[11px] text-ink-muted">
                     {invite.displayName ? `${invite.displayName} · ` : ''}
                     Expires {formatDateTime(invite.expiresAt)}
                   </p>

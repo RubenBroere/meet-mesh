@@ -288,7 +288,10 @@ describe('Built-in authentication & admin users UI', () => {
 
     const radios = screen.getAllByRole('radio');
     expect(radios).toHaveLength(10);
-    expect(screen.getByRole('radio', { name: /soft clay/i })).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getByRole('radio', { name: /soft clay/i })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
 
     const oliveRadio = screen.getByRole('radio', { name: /olive sage/i });
     fireEvent.click(oliveRadio);
@@ -342,7 +345,10 @@ describe('Built-in authentication & admin users UI', () => {
     fireEvent.click(screen.getByRole('radio', { name: /steel blue/i }));
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Theme save failed.');
-    expect(screen.getByRole('radio', { name: /soft clay/i })).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getByRole('radio', { name: /soft clay/i })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
     expect(document.documentElement.dataset.accent).toBeUndefined();
   });
 });

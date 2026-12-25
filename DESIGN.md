@@ -19,11 +19,11 @@
 - **Status & Alert Chrome:** Status chips use a neutral dark fill (`#1D1F23`) with a `3px` left accent bar (solid, or dashed on `If needed` calendar slots). Failure banners and danger buttons follow the same `3px` red left-edge pattern—never bright full-width washes.
 - **Overlays:**
 
-| Tier | Surface | Usage |
-| --- | --- | --- |
-| **Tier 1 — Inline** | Docked `300px` right `Details` column (no scrim) | Inspecting calendar events, poll slots, poll rows, actions, and `SYNC HISTORY`. |
-| **Tier 2 — Forms** | Opaque right slide-over sheet (`480px`; `660px` for `PollGroupForm`), dark scrim | All create/edit forms (`AddPollForm`, `PollEditDrawer`, `PollGroupForm`, `Invite user`). |
-| **Tier 3 — Confirmations** | Centered `400px` matte dialog (`2px` destructive/warning top edge), dark scrim | Destructive deletions (`ConfirmDialog`) and group-move override prompts. |
+| Tier                       | Surface                                                                          | Usage                                                                                    |
+| -------------------------- | -------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| **Tier 1 — Inline**        | Docked `300px` right `Details` column (no scrim)                                 | Inspecting calendar events, poll slots, poll rows, actions, and `SYNC HISTORY`.          |
+| **Tier 2 — Forms**         | Opaque right slide-over sheet (`480px`; `660px` for `PollGroupForm`), dark scrim | All create/edit forms (`AddPollForm`, `PollEditDrawer`, `PollGroupForm`, `Invite user`). |
+| **Tier 3 — Confirmations** | Centered `400px` matte dialog (`2px` destructive/warning top edge), dark scrim   | Destructive deletions (`ConfirmDialog`) and group-move override prompts.                 |
 
 ## 3. Typography, Geometry & Motion
 

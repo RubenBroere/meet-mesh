@@ -43,41 +43,45 @@ public sealed class PollGroupCalendarRule : IEquatable<PollGroupCalendarRule>
     public bool InheritGlobalFilter { get; set; } = true;
     public string? IncludeEventRegex { get; set; }
     public string? ExcludeEventRegex { get; set; }
-    public CalendarEventFilterFields EventFilterFields { get; set; } = CalendarEventFilterFields.SummaryOnly;
+    public CalendarEventFilterFields EventFilterFields { get; set; } =
+        CalendarEventFilterFields.SummaryOnly;
     public bool IgnoreAllDayEvents { get; set; }
 
-    public PollGroupCalendarRule Clone() => new()
-    {
-        SourceKind = SourceKind,
-        CalendarKey = CalendarKey,
-        IsIncluded = IsIncluded,
-        InheritGlobalFilter = InheritGlobalFilter,
-        IncludeEventRegex = IncludeEventRegex,
-        ExcludeEventRegex = ExcludeEventRegex,
-        EventFilterFields = EventFilterFields,
-        IgnoreAllDayEvents = IgnoreAllDayEvents
-    };
+    public PollGroupCalendarRule Clone() =>
+        new()
+        {
+            SourceKind = SourceKind,
+            CalendarKey = CalendarKey,
+            IsIncluded = IsIncluded,
+            InheritGlobalFilter = InheritGlobalFilter,
+            IncludeEventRegex = IncludeEventRegex,
+            ExcludeEventRegex = ExcludeEventRegex,
+            EventFilterFields = EventFilterFields,
+            IgnoreAllDayEvents = IgnoreAllDayEvents,
+        };
 
     public bool Equals(PollGroupCalendarRule? other) =>
-        other is not null &&
-        SourceKind == other.SourceKind &&
-        string.Equals(CalendarKey, other.CalendarKey, StringComparison.Ordinal) &&
-        IsIncluded == other.IsIncluded &&
-        InheritGlobalFilter == other.InheritGlobalFilter &&
-        string.Equals(IncludeEventRegex, other.IncludeEventRegex, StringComparison.Ordinal) &&
-        string.Equals(ExcludeEventRegex, other.ExcludeEventRegex, StringComparison.Ordinal) &&
-        EventFilterFields == other.EventFilterFields &&
-        IgnoreAllDayEvents == other.IgnoreAllDayEvents;
+        other is not null
+        && SourceKind == other.SourceKind
+        && string.Equals(CalendarKey, other.CalendarKey, StringComparison.Ordinal)
+        && IsIncluded == other.IsIncluded
+        && InheritGlobalFilter == other.InheritGlobalFilter
+        && string.Equals(IncludeEventRegex, other.IncludeEventRegex, StringComparison.Ordinal)
+        && string.Equals(ExcludeEventRegex, other.ExcludeEventRegex, StringComparison.Ordinal)
+        && EventFilterFields == other.EventFilterFields
+        && IgnoreAllDayEvents == other.IgnoreAllDayEvents;
 
     public override bool Equals(object? obj) => Equals(obj as PollGroupCalendarRule);
 
-    public override int GetHashCode() => HashCode.Combine(
-        SourceKind,
-        CalendarKey,
-        IsIncluded,
-        InheritGlobalFilter,
-        IncludeEventRegex,
-        ExcludeEventRegex,
-        EventFilterFields,
-        IgnoreAllDayEvents);
+    public override int GetHashCode() =>
+        HashCode.Combine(
+            SourceKind,
+            CalendarKey,
+            IsIncluded,
+            InheritGlobalFilter,
+            IncludeEventRegex,
+            ExcludeEventRegex,
+            EventFilterFields,
+            IgnoreAllDayEvents
+        );
 }

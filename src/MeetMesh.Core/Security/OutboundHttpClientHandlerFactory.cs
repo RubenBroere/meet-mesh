@@ -39,10 +39,14 @@ public static class OutboundHttpClientHandlerFactory
 
                 if (!allowPrivateAndHttp)
                 {
-                    if (string.Equals(host, "localhost", StringComparison.OrdinalIgnoreCase) ||
-                        host.EndsWith(".localhost", StringComparison.OrdinalIgnoreCase))
+                    if (
+                        string.Equals(host, "localhost", StringComparison.OrdinalIgnoreCase)
+                        || host.EndsWith(".localhost", StringComparison.OrdinalIgnoreCase)
+                    )
                     {
-                        throw new HttpRequestException("Outbound connections to localhost are blocked.");
+                        throw new HttpRequestException(
+                            "Outbound connections to localhost are blocked."
+                        );
                     }
 
                     foreach (var ip in addresses)
@@ -50,7 +54,8 @@ public static class OutboundHttpClientHandlerFactory
                         if (OutboundUrlValidator.IsRestrictedAddress(ip))
                         {
                             throw new HttpRequestException(
-                                "Outbound connection blocked: host resolves to a restricted IP address.");
+                                "Outbound connection blocked: host resolves to a restricted IP address."
+                            );
                         }
                     }
                 }
@@ -60,7 +65,7 @@ public static class OutboundHttpClientHandlerFactory
                 {
                     var socket = new Socket(ip.AddressFamily, SocketType.Stream, ProtocolType.Tcp)
                     {
-                        NoDelay = true
+                        NoDelay = true,
                     };
                     try
                     {
@@ -81,8 +86,9 @@ public static class OutboundHttpClientHandlerFactory
 
                 throw new HttpRequestException(
                     $"Failed to connect to '{host}:{port}'.",
-                    lastException);
-            }
+                    lastException
+                );
+            },
         };
     }
 }

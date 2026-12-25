@@ -4,9 +4,7 @@ using NodaTime.Text;
 
 namespace MeetMesh.Core.Availability;
 
-public sealed record CandidateSlotEvaluation(
-    Interval Slot,
-    SlotEvaluationStatus Status);
+public sealed record CandidateSlotEvaluation(Interval Slot, SlotEvaluationStatus Status);
 
 public interface IAvailabilityEngine
 {
@@ -14,19 +12,22 @@ public interface IAvailabilityEngine
         IReadOnlyList<Interval> candidates,
         IReadOnlyList<Interval> busyIntervals,
         UserSettings settings,
-        bool respectWorkingHours);
+        bool respectWorkingHours
+    );
 
     SlotEvaluationStatus EvaluateWholeDay(
         LocalDate localDate,
         IReadOnlyList<Interval> busyIntervals,
         UserSettings settings,
-        bool respectWorkingHours);
+        bool respectWorkingHours
+    );
 
     IReadOnlyList<Interval> GetWorkingIntervalsForLocalDate(
         LocalDate localDate,
         DateTimeZone timeZone,
         IEnumerable<DailyWorkingWindow> windows,
-        WorkingWindowAvailability? availabilityFilter = null);
+        WorkingWindowAvailability? availabilityFilter = null
+    );
 
     IReadOnlyList<Interval> MergeIntervals(IEnumerable<Interval> intervals);
 }
@@ -34,24 +35,31 @@ public interface IAvailabilityEngine
 public sealed class AvailabilityEngine : IAvailabilityEngine
 {
     private const int MaxCandidateSpanDays = 366;
-    private static readonly LocalTimePattern TimePattern = LocalTimePattern.CreateWithInvariantCulture("HH:mm");
+    private static readonly LocalTimePattern TimePattern =
+        LocalTimePattern.CreateWithInvariantCulture("HH:mm");
 
     internal readonly record struct ParsedWorkingWindow(
         LocalTime Start,
         LocalTime End,
-        bool CrossesMidnight);
+        bool CrossesMidnight
+    );
 
     public static bool TryParseWindow(
         DailyWorkingWindow? window,
         out LocalTime start,
         out LocalTime end,
-        out bool crossesMidnight)
+        out bool crossesMidnight
+    )
     {
         start = default;
         end = default;
         crossesMidnight = false;
 
-        if (window is null || string.IsNullOrWhiteSpace(window.StartTime) || string.IsNullOrWhiteSpace(window.EndTime))
+        if (
+            window is null
+            || string.IsNullOrWhiteSpace(window.StartTime)
+            || string.IsNullOrWhiteSpace(window.EndTime)
+        )
         {
             return false;
         }
@@ -92,7 +100,8 @@ public sealed class AvailabilityEngine : IAvailabilityEngine
 
     public static bool ValidateWeeklyWindows(
         IReadOnlyList<DailyWorkingWindow>? windows,
-        out string? error)
+        out string? error
+    )
     {
         if (windows is null)
         {
@@ -122,7 +131,8 @@ public sealed class AvailabilityEngine : IAvailabilityEngine
 
             if (!TryParseWindow(win, out _, out _, out _))
             {
-                error = $"Invalid working-hours range for {win.DayOfWeek} ({win.StartTime} - {win.EndTime}). Start and end must be valid HH:mm values and cannot be equal.";
+                error =
+                    $"Invalid working-hours range for {win.DayOfWeek} ({win.StartTime} - {win.EndTime}). Start and end must be valid HH:mm values and cannot be equal.";
                 return false;
             }
         }
@@ -135,7 +145,8 @@ public sealed class AvailabilityEngine : IAvailabilityEngine
         IReadOnlyList<Interval> candidates,
         IReadOnlyList<Interval> busyIntervals,
         UserSettings settings,
-        bool respectWorkingHours)
+        bool respectWorkingHours
+    )
     {
         if (candidates.Count == 0)
         {
@@ -147,7 +158,8 @@ public sealed class AvailabilityEngine : IAvailabilityEngine
         var bufferAfter = Duration.FromMinutes(Math.Max(0, settings.BufferAfterMinutes));
 
         var expandedBusy = MergeIntervals(
-            mergedRawBusy.Select(b => new Interval(b.Start - bufferBefore, b.End + bufferAfter)));
+            mergedRawBusy.Select(b => new Interval(b.Start - bufferBefore, b.End + bufferAfter))
+        );
 
         IReadOnlyList<Interval>? mergedYesOrMaybeIntervals = null;
         IReadOnlyList<Interval>? mergedYesIntervals = null;
@@ -155,9 +167,20 @@ public sealed class AvailabilityEngine : IAvailabilityEngine
         {
             var timeZone = ResolveTimeZone(settings.TimeZoneId);
             var allWindowsByDay = BuildWindowLookup(settings.WeeklyWindows);
-            var yesWindowsByDay = BuildWindowLookup(settings.WeeklyWindows, WorkingWindowAvailability.Available);
-            mergedYesOrMaybeIntervals = BuildWorkingIntervalsForCandidates(candidates, timeZone, allWindowsByDay);
-            mergedYesIntervals = BuildWorkingIntervalsForCandidates(candidates, timeZone, yesWindowsByDay);
+            var yesWindowsByDay = BuildWindowLookup(
+                settings.WeeklyWindows,
+                WorkingWindowAvailability.Available
+            );
+            mergedYesOrMaybeIntervals = BuildWorkingIntervalsForCandidates(
+                candidates,
+                timeZone,
+                allWindowsByDay
+            );
+            mergedYesIntervals = BuildWorkingIntervalsForCandidates(
+                candidates,
+                timeZone,
+                yesWindowsByDay
+            );
         }
 
         var results = new List<CandidateSlotEvaluation>(candidates.Count);
@@ -165,13 +188,17 @@ public sealed class AvailabilityEngine : IAvailabilityEngine
         {
             if (!candidate.HasStart || !candidate.HasEnd || candidate.Duration <= Duration.Zero)
             {
-                results.Add(new CandidateSlotEvaluation(candidate, SlotEvaluationStatus.BusyConflict));
+                results.Add(
+                    new CandidateSlotEvaluation(candidate, SlotEvaluationStatus.BusyConflict)
+                );
                 continue;
             }
 
             if (OverlapsAny(candidate, mergedRawBusy))
             {
-                results.Add(new CandidateSlotEvaluation(candidate, SlotEvaluationStatus.BusyConflict));
+                results.Add(
+                    new CandidateSlotEvaluation(candidate, SlotEvaluationStatus.BusyConflict)
+                );
                 continue;
             }
 
@@ -179,7 +206,9 @@ public sealed class AvailabilityEngine : IAvailabilityEngine
             // touching an in-hours meeting buffer are never promoted to "Maybe".
             if (respectWorkingHours && !IsContainedInAny(candidate, mergedYesOrMaybeIntervals!))
             {
-                results.Add(new CandidateSlotEvaluation(candidate, SlotEvaluationStatus.OutsideWorkingHours));
+                results.Add(
+                    new CandidateSlotEvaluation(candidate, SlotEvaluationStatus.OutsideWorkingHours)
+                );
                 continue;
             }
 
@@ -187,13 +216,17 @@ public sealed class AvailabilityEngine : IAvailabilityEngine
             // inside Maybe working hours remain BufferConflict (No unless MarkBufferOverlapAsMaybe is enabled).
             if (OverlapsAny(candidate, expandedBusy))
             {
-                results.Add(new CandidateSlotEvaluation(candidate, SlotEvaluationStatus.BufferConflict));
+                results.Add(
+                    new CandidateSlotEvaluation(candidate, SlotEvaluationStatus.BufferConflict)
+                );
                 continue;
             }
 
             if (respectWorkingHours && !IsContainedInAny(candidate, mergedYesIntervals!))
             {
-                results.Add(new CandidateSlotEvaluation(candidate, SlotEvaluationStatus.WorkingHoursMaybe));
+                results.Add(
+                    new CandidateSlotEvaluation(candidate, SlotEvaluationStatus.WorkingHoursMaybe)
+                );
                 continue;
             }
 
@@ -207,7 +240,8 @@ public sealed class AvailabilityEngine : IAvailabilityEngine
         LocalDate localDate,
         IReadOnlyList<Interval> busyIntervals,
         UserSettings settings,
-        bool respectWorkingHours)
+        bool respectWorkingHours
+    )
     {
         var timeZone = ResolveTimeZone(settings.TimeZoneId);
 
@@ -215,7 +249,8 @@ public sealed class AvailabilityEngine : IAvailabilityEngine
         var bufferBefore = Duration.FromMinutes(Math.Max(0, settings.BufferBeforeMinutes));
         var bufferAfter = Duration.FromMinutes(Math.Max(0, settings.BufferAfterMinutes));
         var expandedBusy = MergeIntervals(
-            mergedRawBusy.Select(b => new Interval(b.Start - bufferBefore, b.End + bufferAfter)));
+            mergedRawBusy.Select(b => new Interval(b.Start - bufferBefore, b.End + bufferAfter))
+        );
 
         if (!respectWorkingHours)
         {
@@ -239,9 +274,17 @@ public sealed class AvailabilityEngine : IAvailabilityEngine
         }
 
         var yesWindows = GetWorkingIntervalsForLocalDate(
-            localDate, timeZone, settings.WeeklyWindows, WorkingWindowAvailability.Available);
+            localDate,
+            timeZone,
+            settings.WeeklyWindows,
+            WorkingWindowAvailability.Available
+        );
         var maybeWindows = GetWorkingIntervalsForLocalDate(
-            localDate, timeZone, settings.WeeklyWindows, WorkingWindowAvailability.Maybe);
+            localDate,
+            timeZone,
+            settings.WeeklyWindows,
+            WorkingWindowAvailability.Maybe
+        );
 
         if (yesWindows.Count == 0 && maybeWindows.Count == 0)
         {
@@ -294,10 +337,14 @@ public sealed class AvailabilityEngine : IAvailabilityEngine
         LocalDate localDate,
         DateTimeZone timeZone,
         IEnumerable<DailyWorkingWindow> windows,
-        WorkingWindowAvailability? availabilityFilter = null)
+        WorkingWindowAvailability? availabilityFilter = null
+    )
     {
         var windowsByDay = BuildWindowLookup(windows, availabilityFilter);
-        if (!windowsByDay.TryGetValue(localDate.DayOfWeek, out var parsedWindows) || parsedWindows.Count == 0)
+        if (
+            !windowsByDay.TryGetValue(localDate.DayOfWeek, out var parsedWindows)
+            || parsedWindows.Count == 0
+        )
         {
             return [];
         }
@@ -363,7 +410,8 @@ public sealed class AvailabilityEngine : IAvailabilityEngine
 
     private static Dictionary<IsoDayOfWeek, List<ParsedWorkingWindow>> BuildWindowLookup(
         IEnumerable<DailyWorkingWindow>? windows,
-        WorkingWindowAvailability? availabilityFilter = null)
+        WorkingWindowAvailability? availabilityFilter = null
+    )
     {
         var lookup = new Dictionary<IsoDayOfWeek, List<ParsedWorkingWindow>>();
         if (windows is null)
@@ -401,7 +449,8 @@ public sealed class AvailabilityEngine : IAvailabilityEngine
     private IReadOnlyList<Interval> BuildWorkingIntervalsForCandidates(
         IReadOnlyList<Interval> candidates,
         DateTimeZone timeZone,
-        Dictionary<IsoDayOfWeek, List<ParsedWorkingWindow>> windowsByDay)
+        Dictionary<IsoDayOfWeek, List<ParsedWorkingWindow>> windowsByDay
+    )
     {
         if (windowsByDay.Count == 0)
         {
@@ -428,7 +477,10 @@ public sealed class AvailabilityEngine : IAvailabilityEngine
 
             // Cap per-candidate day expansion to avoid pathological multi-year single candidates
             var spanDays = Period.DaysBetween(startDate, endDate);
-            var boundedEnd = spanDays > MaxCandidateSpanDays ? startDate.PlusDays(MaxCandidateSpanDays) : endDate;
+            var boundedEnd =
+                spanDays > MaxCandidateSpanDays
+                    ? startDate.PlusDays(MaxCandidateSpanDays)
+                    : endDate;
             for (var d = startDate; d <= boundedEnd; d = d.PlusDays(1))
             {
                 dates.Add(d);
@@ -462,7 +514,8 @@ public sealed class AvailabilityEngine : IAvailabilityEngine
     private static bool OverlapsAny(Interval candidate, IReadOnlyList<Interval> sortedDisjointBusy)
     {
         // Binary search for first interval with End > candidate.Start
-        int lo = 0, hi = sortedDisjointBusy.Count - 1;
+        int lo = 0,
+            hi = sortedDisjointBusy.Count - 1;
         while (lo <= hi)
         {
             var mid = lo + ((hi - lo) / 2);
@@ -484,9 +537,13 @@ public sealed class AvailabilityEngine : IAvailabilityEngine
         return false;
     }
 
-    private static bool IsContainedInAny(Interval candidate, IReadOnlyList<Interval> sortedMergedWindows)
+    private static bool IsContainedInAny(
+        Interval candidate,
+        IReadOnlyList<Interval> sortedMergedWindows
+    )
     {
-        int lo = 0, hi = sortedMergedWindows.Count - 1;
+        int lo = 0,
+            hi = sortedMergedWindows.Count - 1;
         while (lo <= hi)
         {
             var mid = lo + ((hi - lo) / 2);

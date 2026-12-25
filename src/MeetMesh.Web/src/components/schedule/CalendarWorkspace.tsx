@@ -48,8 +48,7 @@ function buildScheduleParams(
   return {
     start: queryWindow.start,
     end: queryWindow.end,
-    pollGroupId:
-      effectiveLens !== 'all' && effectiveLens !== 'global' ? effectiveLens : undefined,
+    pollGroupId: effectiveLens !== 'all' && effectiveLens !== 'global' ? effectiveLens : undefined,
     ungroupedOnly: effectiveLens === 'global' ? true : undefined,
   };
 }
@@ -177,13 +176,9 @@ export function CalendarWorkspace({
     if (!scheduleQuery.isSuccess || scheduleQuery.isPlaceholderData) return;
 
     const prevAnchor =
-      view === 'week'
-        ? addDaysToDateKey(anchorDateKey, -7)
-        : addMonthsToDateKey(anchorDateKey, -1);
+      view === 'week' ? addDaysToDateKey(anchorDateKey, -7) : addMonthsToDateKey(anchorDateKey, -1);
     const nextAnchor =
-      view === 'week'
-        ? addDaysToDateKey(anchorDateKey, 7)
-        : addMonthsToDateKey(anchorDateKey, 1);
+      view === 'week' ? addDaysToDateKey(anchorDateKey, 7) : addMonthsToDateKey(anchorDateKey, 1);
 
     const buildDays = (anchor: string) =>
       view === 'week' ? buildWeekDays(anchor, todayKey) : buildMonthDays(anchor, todayKey);
@@ -215,10 +210,8 @@ export function CalendarWorkspace({
     () => schedule?.effectiveWeeklyWindows ?? settings?.weeklyWindows ?? [],
     [schedule?.effectiveWeeklyWindows, settings?.weeklyWindows],
   );
-  const effectiveBufferBefore =
-    schedule?.bufferBeforeMinutes ?? settings?.bufferBeforeMinutes ?? 0;
-  const effectiveBufferAfter =
-    schedule?.bufferAfterMinutes ?? settings?.bufferAfterMinutes ?? 0;
+  const effectiveBufferBefore = schedule?.bufferBeforeMinutes ?? settings?.bufferBeforeMinutes ?? 0;
+  const effectiveBufferAfter = schedule?.bufferAfterMinutes ?? settings?.bufferAfterMinutes ?? 0;
   const hasMaybeWorkingHours = useMemo(
     () => effectiveWindows.some((w) => w.enabled && w.availability === 'Maybe'),
     [effectiveWindows],
@@ -261,17 +254,16 @@ export function CalendarWorkspace({
   const filteredEvents = useMemo(() => {
     const raw = schedule?.events ?? [];
     if (!hiddenCalendarKeys || hiddenCalendarKeys.size === 0) return raw;
-    return raw.filter((ev) => !hiddenCalendarKeys.has(calendarVisibilityKey(ev.source, ev.calendarKey)));
+    return raw.filter(
+      (ev) => !hiddenCalendarKeys.has(calendarVisibilityKey(ev.source, ev.calendarKey)),
+    );
   }, [schedule?.events, hiddenCalendarKeys]);
 
   const pollsMissingSlots = useMemo(
     () =>
       allPollsInLens.filter(
         (p) =>
-          !p.hasSlotData &&
-          p.isEnabled &&
-          p.syncStatus !== 'Pending' &&
-          p.syncStatus !== 'Syncing',
+          !p.hasSlotData && p.isEnabled && p.syncStatus !== 'Pending' && p.syncStatus !== 'Syncing',
       ),
     [allPollsInLens],
   );
@@ -427,7 +419,7 @@ export function CalendarWorkspace({
 
           <h2
             key={stepTick}
-            className={`text-[15px] leading-[22px] font-bold text-ink-primary num ${
+            className={`num text-[15px] leading-[22px] font-bold text-ink-primary ${
               stepTick > 0 ? 'detent-tick' : ''
             }`}
           >
@@ -451,14 +443,12 @@ export function CalendarWorkspace({
               aria-haspopup="dialog"
               onClick={() => setFiltersOpen((v) => !v)}
               className={`btn btn-sm ${
-                filtersOpen || activeFilterCount > 0
-                  ? 'border-accent text-accent-text'
-                  : ''
+                filtersOpen || activeFilterCount > 0 ? 'border-accent text-accent-text' : ''
               }`}
             >
               Filters
               {activeFilterCount > 0 && (
-                <span className="font-mono text-[10px] font-bold num">({activeFilterCount})</span>
+                <span className="num font-mono text-[10px] font-bold">({activeFilterCount})</span>
               )}
             </button>
 
@@ -506,9 +496,7 @@ export function CalendarWorkspace({
                           onHighlightPoll(null);
                           onChangeLens('all');
                         }}
-                        className={`btn btn-sm ${
-                          effectiveLens === 'all' ? 'btn-primary' : ''
-                        }`}
+                        className={`btn btn-sm ${effectiveLens === 'all' ? 'btn-primary' : ''}`}
                       >
                         All
                       </button>
@@ -519,9 +507,7 @@ export function CalendarWorkspace({
                           onHighlightPoll(null);
                           onChangeLens('global');
                         }}
-                        className={`btn btn-sm ${
-                          effectiveLens === 'global' ? 'btn-primary' : ''
-                        }`}
+                        className={`btn btn-sm ${effectiveLens === 'global' ? 'btn-primary' : ''}`}
                       >
                         Ungrouped
                       </button>
@@ -541,9 +527,7 @@ export function CalendarWorkspace({
                             <span
                               className="h-[7px] w-[7px] rounded-[var(--radius-chip)]"
                               style={{
-                                backgroundColor: active
-                                  ? '#111214'
-                                  : getGroupDotColor(group.id),
+                                backgroundColor: active ? '#111214' : getGroupDotColor(group.id),
                               }}
                               aria-hidden="true"
                             />
@@ -568,7 +552,7 @@ export function CalendarWorkspace({
                       Show ignored calendar events
                     </span>
                     {ignoredEventsCount > 0 && (
-                      <span className="font-mono text-[10px] text-ink-muted num">
+                      <span className="num font-mono text-[10px] text-ink-muted">
                         {ignoredEventsCount}
                       </span>
                     )}
@@ -647,7 +631,7 @@ export function CalendarWorkspace({
                                 aria-hidden="true"
                               />
                               <span className="min-w-0 flex-1 truncate">{poll.title}</span>
-                              <span className="shrink-0 font-mono text-[10px] text-ink-muted num">
+                              <span className="num shrink-0 font-mono text-[10px] text-ink-muted">
                                 {rangeLabel ?? (poll.hasSlotData ? 'No dates' : 'Not synced')}
                               </span>
                             </label>
@@ -782,7 +766,8 @@ export function CalendarWorkspace({
 
           {activeHiddenCalendarCount > 0 && onClearHiddenCalendars && (
             <span className="chip chip-muted gap-1.5 pr-1">
-              {activeHiddenCalendarCount} calendar{activeHiddenCalendarCount === 1 ? '' : 's'} hidden
+              {activeHiddenCalendarCount} calendar{activeHiddenCalendarCount === 1 ? '' : 's'}{' '}
+              hidden
               <button
                 type="button"
                 onClick={onClearHiddenCalendars}
@@ -918,7 +903,7 @@ export function CalendarWorkspace({
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 bg-surface px-3 py-2 text-[11px] text-ink-muted">
         <span className="inline-flex items-center gap-1.5">
           <span
-            className="h-2.5 w-2.5 rounded-[var(--radius-chip)] border border-hairline border-l-[3px]"
+            className="h-2.5 w-2.5 rounded-[var(--radius-chip)] border border-l-[3px] border-hairline"
             style={{ backgroundColor: '#141E21', borderLeftColor: '#529FAE' }}
             aria-hidden="true"
           />
@@ -935,14 +920,14 @@ export function CalendarWorkspace({
         )}
         <span className="inline-flex items-center gap-1.5">
           <span
-            className="h-2.5 w-2.5 rounded-[var(--radius-chip)] border border-available-slot-border border-l-[3px] border-l-available-bar bg-available-slot-bg"
+            className="h-2.5 w-2.5 rounded-[var(--radius-chip)] border border-l-[3px] border-available-slot-border border-l-available-bar bg-available-slot-bg"
             aria-hidden="true"
           />
           Available
         </span>
         <span className="inline-flex items-center gap-1.5">
           <span
-            className="h-2.5 w-2.5 rounded-[var(--radius-chip)] border border-maybe-slot-border border-l-[3px] border-l-transparent bg-maybe-slot-bg maybe-left-accent"
+            className="maybe-left-accent h-2.5 w-2.5 rounded-[var(--radius-chip)] border border-l-[3px] border-maybe-slot-border border-l-transparent bg-maybe-slot-bg"
             aria-hidden="true"
           />
           If needed
@@ -950,7 +935,7 @@ export function CalendarWorkspace({
         {showUnavailablePollSlots && (
           <span className="inline-flex items-center gap-1.5">
             <span
-              className="h-2.5 w-2.5 rounded-[var(--radius-chip)] border border-conflict-slot-border border-l-[3px] border-l-conflict-bar bg-conflict-slot-bg"
+              className="h-2.5 w-2.5 rounded-[var(--radius-chip)] border border-l-[3px] border-conflict-slot-border border-l-conflict-bar bg-conflict-slot-bg"
               aria-hidden="true"
             />
             Unavailable
@@ -973,7 +958,7 @@ export function CalendarWorkspace({
           </span>
         )}
         {view === 'week' && showEventBuffers && hasActiveBuffers && (
-          <span className="inline-flex items-center gap-1.5 num">
+          <span className="num inline-flex items-center gap-1.5">
             <span
               className="event-buffer-hatch h-2.5 w-2.5 rounded-[var(--radius-chip)] border border-dashed border-border-strong"
               aria-hidden="true"
