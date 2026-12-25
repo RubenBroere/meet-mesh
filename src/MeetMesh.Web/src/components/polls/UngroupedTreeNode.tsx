@@ -53,7 +53,7 @@ export function UngroupedTreeNode({
         isPollDropTarget ? 'outline-1 -outline-offset-1 outline-accent' : ''
       }`}
     >
-      <div className="flex min-h-[38px] flex-wrap items-center justify-between gap-2 border-b border-hairline border-l-[3px] border-l-ink-muted bg-surface px-3 py-1.5">
+      <div className="flex min-h-[38px] flex-wrap items-center justify-between gap-2 border-b border-l-[3px] border-hairline border-l-ink-muted bg-surface px-3 py-1.5">
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
@@ -71,7 +71,7 @@ export function UngroupedTreeNode({
             <span>Ungrouped</span>
           </button>
 
-          <span className="font-mono text-[11px] font-medium text-ink-muted num">
+          <span className="num font-mono text-[11px] font-medium text-ink-muted">
             {polls.length}
           </span>
 

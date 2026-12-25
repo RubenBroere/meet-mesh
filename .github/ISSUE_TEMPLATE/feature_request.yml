@@ -1,6 +1,6 @@
 name: Feature Request
 description: Suggest an improvement, new connector, or capability for MeetMesh
-title: "[Feature]: "
+title: '[Feature]: '
 labels:
   - enhancement
 body:

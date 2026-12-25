@@ -6,17 +6,17 @@ services:
   app:
     image: ${MEETMESH_IMAGE:-ghcr.io/rubenbroere/meet-mesh}:${MEETMESH_TAG:-latest}
     restart: unless-stopped
-    shm_size: "512mb"
+    shm_size: '512mb'
     security_opt:
       - no-new-privileges:true
     mem_limit: 1536m
     logging:
       driver: json-file
       options:
-        max-size: "10m"
-        max-file: "5"
+        max-size: '10m'
+        max-file: '5'
     ports:
-      - "127.0.0.1:8080:8080"
+      - '127.0.0.1:8080:8080'
     depends_on:
       db:
         condition: service_healthy
@@ -45,8 +45,8 @@ services:
     logging:
       driver: json-file
       options:
-        max-size: "10m"
-        max-file: "5"
+        max-size: '10m'
+        max-file: '5'
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-meet_mesh}
       POSTGRES_USER: ${POSTGRES_USER:-meet_mesh}
@@ -54,7 +54,7 @@ services:
     volumes:
       - meet-mesh-pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-meet_mesh} -d ${POSTGRES_DB:-meet_mesh}"]
+      test: ['CMD-SHELL', 'pg_isready -U ${POSTGRES_USER:-meet_mesh} -d ${POSTGRES_DB:-meet_mesh}']
       interval: 5s
       timeout: 5s
       retries: 10

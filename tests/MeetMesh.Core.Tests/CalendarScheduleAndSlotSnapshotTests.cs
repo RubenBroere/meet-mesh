@@ -16,12 +16,35 @@ public sealed class CalendarScheduleAndSlotSnapshotTests
         var t3 = Instant.FromUtc(2026, 12, 14, 10, 30);
         var t4 = Instant.FromUtc(2026, 12, 14, 11, 0);
 
-        var merged = PollSlotSnapshotBuilder.BuildMergedSlots(
-        [
-            new SyncedPollSlot(t0, t1, false, SlotEvaluationStatus.Available, PollSlotVote.Available),
-            new SyncedPollSlot(t1, t2, false, SlotEvaluationStatus.Available, PollSlotVote.Available),
-            new SyncedPollSlot(t2, t3, false, SlotEvaluationStatus.BufferConflict, PollSlotVote.Maybe),
-            new SyncedPollSlot(t3, t4, false, SlotEvaluationStatus.BusyConflict, PollSlotVote.Unavailable)
+        var merged = PollSlotSnapshotBuilder.BuildMergedSlots([
+            new SyncedPollSlot(
+                t0,
+                t1,
+                false,
+                SlotEvaluationStatus.Available,
+                PollSlotVote.Available
+            ),
+            new SyncedPollSlot(
+                t1,
+                t2,
+                false,
+                SlotEvaluationStatus.Available,
+                PollSlotVote.Available
+            ),
+            new SyncedPollSlot(
+                t2,
+                t3,
+                false,
+                SlotEvaluationStatus.BufferConflict,
+                PollSlotVote.Maybe
+            ),
+            new SyncedPollSlot(
+                t3,
+                t4,
+                false,
+                SlotEvaluationStatus.BusyConflict,
+                PollSlotVote.Unavailable
+            ),
         ]);
 
         Assert.Equal(3, merged.Count);
@@ -69,7 +92,8 @@ public sealed class CalendarScheduleAndSlotSnapshotTests
 
         var window = new Interval(
             Instant.FromUtc(2026, 12, 14, 0, 0),
-            Instant.FromUtc(2026, 12, 17, 0, 0));
+            Instant.FromUtc(2026, 12, 17, 0, 0)
+        );
 
         var parsed = IcsCalendarParser.ParseEvents(ics, window, "UTC");
         Assert.Equal(3, parsed.TotalEventsInFeed);
@@ -90,14 +114,14 @@ public sealed class CalendarScheduleAndSlotSnapshotTests
             Id = Guid.NewGuid(),
             GoogleCalendarId = "work@group.calendar.google.com",
             Summary = "Work",
-            IsEnabled = true
+            IsEnabled = true,
         };
         var personalCal = new MonitoredCalendar
         {
             Id = Guid.NewGuid(),
             GoogleCalendarId = "personal@gmail.com",
             Summary = "Personal",
-            IsEnabled = true
+            IsEnabled = true,
         };
 
         var t0 = Instant.FromUtc(2026, 12, 14, 9, 0);
@@ -107,10 +131,54 @@ public sealed class CalendarScheduleAndSlotSnapshotTests
 
         var rawEvents = new List<CalendarEventSnapshot>
         {
-            new("1", "Work Standup", null, null, t0, t1, false, ScheduleEventSource.Google, workCal.GoogleCalendarId, workCal.Summary),
-            new("2", "Optional Gym", null, null, t2, t3, false, ScheduleEventSource.Google, personalCal.GoogleCalendarId, personalCal.Summary),
-            new("3", "Birthday Dinner", null, null, t2, t3, false, ScheduleEventSource.Google, personalCal.GoogleCalendarId, personalCal.Summary),
-            new("4", "Holiday", null, null, Instant.FromUtc(2026, 12, 14, 0, 0), Instant.FromUtc(2026, 12, 15, 0, 0), true, ScheduleEventSource.Google, personalCal.GoogleCalendarId, personalCal.Summary)
+            new(
+                "1",
+                "Work Standup",
+                null,
+                null,
+                t0,
+                t1,
+                false,
+                ScheduleEventSource.Google,
+                workCal.GoogleCalendarId,
+                workCal.Summary
+            ),
+            new(
+                "2",
+                "Optional Gym",
+                null,
+                null,
+                t2,
+                t3,
+                false,
+                ScheduleEventSource.Google,
+                personalCal.GoogleCalendarId,
+                personalCal.Summary
+            ),
+            new(
+                "3",
+                "Birthday Dinner",
+                null,
+                null,
+                t2,
+                t3,
+                false,
+                ScheduleEventSource.Google,
+                personalCal.GoogleCalendarId,
+                personalCal.Summary
+            ),
+            new(
+                "4",
+                "Holiday",
+                null,
+                null,
+                Instant.FromUtc(2026, 12, 14, 0, 0),
+                Instant.FromUtc(2026, 12, 15, 0, 0),
+                true,
+                ScheduleEventSource.Google,
+                personalCal.GoogleCalendarId,
+                personalCal.Summary
+            ),
         };
 
         // Group only includes Personal calendar, excludes "Optional", and ignores all-day events
@@ -125,19 +193,24 @@ public sealed class CalendarScheduleAndSlotSnapshotTests
                     IsIncluded = true,
                     InheritGlobalFilter = false,
                     ExcludeEventRegex = "^Optional",
-                    IgnoreAllDayEvents = true
-                }
-            ]);
+                    IgnoreAllDayEvents = true,
+                },
+            ]
+        );
 
         var evaluated = CalendarScheduleService.EvaluateEventsForLens(
             rawEvents,
             [workCal, personalCal],
             [],
-            plan);
+            plan
+        );
 
         var workStandup = Assert.Single(evaluated, e => e.Title == "Work Standup");
         Assert.False(workStandup.CountsAsBusy);
-        Assert.Equal(CalendarEventExclusionReason.CalendarExcludedByGroup, workStandup.ExclusionReason);
+        Assert.Equal(
+            CalendarEventExclusionReason.CalendarExcludedByGroup,
+            workStandup.ExclusionReason
+        );
 
         var optionalGym = Assert.Single(evaluated, e => e.Title == "Optional Gym");
         Assert.False(optionalGym.CountsAsBusy);
@@ -166,9 +239,21 @@ public sealed class CalendarScheduleAndSlotSnapshotTests
             ExternalPollId = "abc",
             LastEvaluatedSlots =
             [
-                new SyncedPollSlot(t0, t1, false, SlotEvaluationStatus.Available, PollSlotVote.Available),
-                new SyncedPollSlot(t2, t3, false, SlotEvaluationStatus.BusyConflict, PollSlotVote.Unavailable)
-            ]
+                new SyncedPollSlot(
+                    t0,
+                    t1,
+                    false,
+                    SlotEvaluationStatus.Available,
+                    PollSlotVote.Available
+                ),
+                new SyncedPollSlot(
+                    t2,
+                    t3,
+                    false,
+                    SlotEvaluationStatus.BusyConflict,
+                    PollSlotVote.Unavailable
+                ),
+            ],
         };
 
         Assert.Equal(t2, populated.ResolveEarliestSlotStart());
@@ -179,7 +264,7 @@ public sealed class CalendarScheduleAndSlotSnapshotTests
             PollUrl = "https://timeful.app/e/unsynced",
             ExternalPollId = "unsynced",
             LatestCandidateEndAt = t1,
-            LastEvaluatedSlots = null
+            LastEvaluatedSlots = null,
         };
 
         Assert.Null(unsynced.ResolveEarliestSlotStart());

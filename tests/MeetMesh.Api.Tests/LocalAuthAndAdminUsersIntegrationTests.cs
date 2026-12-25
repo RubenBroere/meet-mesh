@@ -44,11 +44,16 @@ public sealed class LocalAuthAndAdminUsersIntegrationTests(MeetMeshWebApplicatio
         Assert.False(anonMe!.Authenticated);
 
         // Login succeeds and sets session cookie
-        var loginResp = await client.PostAsJsonAsync("/api/auth/login", new LoginRequest(email.ToUpperInvariant(), password));
+        var loginResp = await client.PostAsJsonAsync(
+            "/api/auth/login",
+            new LoginRequest(email.ToUpperInvariant(), password)
+        );
         Assert.Equal(HttpStatusCode.OK, loginResp.StatusCode);
         Assert.True(loginResp.Headers.TryGetValues("Set-Cookie", out var cookies));
-        Assert.Contains(cookies, c => c.Contains(LocalAuthExtensions.SessionCookieName, StringComparison.Ordinal) &&
-                                      c.Contains("httponly", StringComparison.OrdinalIgnoreCase));
+        Assert.Contains(cookies, c =>
+            c.Contains(LocalAuthExtensions.SessionCookieName, StringComparison.Ordinal)
+            && c.Contains("httponly", StringComparison.OrdinalIgnoreCase)
+        );
 
         var authMe = await client.GetFromJsonAsync<AuthStateDto>("/api/auth/me", JsonOpts);
         Assert.NotNull(authMe);
@@ -80,17 +85,24 @@ public sealed class LocalAuthAndAdminUsersIntegrationTests(MeetMeshWebApplicatio
         // Nonexistent email returns same 401 message as wrong password
         var nonexistentResp = await client.PostAsJsonAsync(
             "/api/auth/login",
-            new LoginRequest($"missing-{token}@meet-mesh.local", "wrong-password-1234"));
+            new LoginRequest($"missing-{token}@meet-mesh.local", "wrong-password-1234")
+        );
         Assert.Equal(HttpStatusCode.Unauthorized, nonexistentResp.StatusCode);
 
         for (var i = 0; i < AuthEndpoints.MaxFailedLoginAttempts; i++)
         {
-            var badResp = await client.PostAsJsonAsync("/api/auth/login", new LoginRequest(email, "wrong-password-1234"));
+            var badResp = await client.PostAsJsonAsync(
+                "/api/auth/login",
+                new LoginRequest(email, "wrong-password-1234")
+            );
             Assert.Equal(HttpStatusCode.Unauthorized, badResp.StatusCode);
         }
 
         // Even the correct password is now rejected with 429 while locked out
-        var lockedResp = await client.PostAsJsonAsync("/api/auth/login", new LoginRequest(email, password));
+        var lockedResp = await client.PostAsJsonAsync(
+            "/api/auth/login",
+            new LoginRequest(email, password)
+        );
         Assert.Equal(HttpStatusCode.TooManyRequests, lockedResp.StatusCode);
     }
 
@@ -102,16 +114,25 @@ public sealed class LocalAuthAndAdminUsersIntegrationTests(MeetMeshWebApplicatio
         var invitedEmail = $"invited-{token}@meet-mesh.local";
         var revokedEmail = $"revoked-{token}@meet-mesh.local";
 
-        await factory.SeedUserAsync(adminEmail, "admin-password-1234", "Invite Admin", isAdmin: true);
+        await factory.SeedUserAsync(
+            adminEmail,
+            "admin-password-1234",
+            "Invite Admin",
+            isAdmin: true
+        );
 
         using var adminClient = factory.CreateCookieClient();
-        var adminLogin = await adminClient.PostAsJsonAsync("/api/auth/login", new LoginRequest(adminEmail, "admin-password-1234"));
+        var adminLogin = await adminClient.PostAsJsonAsync(
+            "/api/auth/login",
+            new LoginRequest(adminEmail, "admin-password-1234")
+        );
         Assert.Equal(HttpStatusCode.OK, adminLogin.StatusCode);
 
         // Create invite
         var createResp = await adminClient.PostAsJsonAsync(
             "/api/admin/users/invites",
-            new CreateInviteRequest(invitedEmail, "Invited Friend", IsAdmin: false));
+            new CreateInviteRequest(invitedEmail, "Invited Friend", IsAdmin: false)
+        );
         Assert.Equal(HttpStatusCode.Created, createResp.StatusCode);
 
         var created = await createResp.Content.ReadFromJsonAsync<CreateInviteResponse>(JsonOpts);
@@ -122,22 +143,29 @@ public sealed class LocalAuthAndAdminUsersIntegrationTests(MeetMeshWebApplicatio
 
         // Validate token anonymously
         using var guestClient = factory.CreateCookieClient();
-        var validateResp = await guestClient.PostAsJsonAsync("/api/auth/tokens/validate", new ValidateAuthTokenRequest(plainToken));
+        var validateResp = await guestClient.PostAsJsonAsync(
+            "/api/auth/tokens/validate",
+            new ValidateAuthTokenRequest(plainToken)
+        );
         Assert.Equal(HttpStatusCode.OK, validateResp.StatusCode);
-        var info = await validateResp.Content.ReadFromJsonAsync<ValidateAuthTokenResponse>(JsonOpts);
+        var info = await validateResp.Content.ReadFromJsonAsync<ValidateAuthTokenResponse>(
+            JsonOpts
+        );
         Assert.Equal(invitedEmail, info!.Email);
         Assert.Equal("Invited Friend", info.DisplayName);
 
         // Weak password rejected
         var weakResp = await guestClient.PostAsJsonAsync(
             "/api/auth/invite/accept",
-            new AcceptInviteRequest(plainToken, "Invited Friend", "too-short"));
+            new AcceptInviteRequest(plainToken, "Invited Friend", "too-short")
+        );
         Assert.Equal(HttpStatusCode.BadRequest, weakResp.StatusCode);
 
         // Valid accept creates user and signs them in immediately
         var acceptResp = await guestClient.PostAsJsonAsync(
             "/api/auth/invite/accept",
-            new AcceptInviteRequest(plainToken, "Invited Friend", "new-friend-password-123"));
+            new AcceptInviteRequest(plainToken, "Invited Friend", "new-friend-password-123")
+        );
         Assert.Equal(HttpStatusCode.OK, acceptResp.StatusCode);
 
         var me = await guestClient.GetFromJsonAsync<AuthStateDto>("/api/auth/me", JsonOpts);
@@ -145,23 +173,37 @@ public sealed class LocalAuthAndAdminUsersIntegrationTests(MeetMeshWebApplicatio
         Assert.Equal(invitedEmail, me.User?.Email);
 
         // Reusing consumed token fails
-        var reuseResp = await guestClient.PostAsJsonAsync("/api/auth/tokens/validate", new ValidateAuthTokenRequest(plainToken));
+        var reuseResp = await guestClient.PostAsJsonAsync(
+            "/api/auth/tokens/validate",
+            new ValidateAuthTokenRequest(plainToken)
+        );
         Assert.Equal(HttpStatusCode.BadRequest, reuseResp.StatusCode);
 
         // Non-admin cannot access /api/admin/users
-        Assert.Equal(HttpStatusCode.Forbidden, (await guestClient.GetAsync("/api/admin/users")).StatusCode);
+        Assert.Equal(
+            HttpStatusCode.Forbidden,
+            (await guestClient.GetAsync("/api/admin/users")).StatusCode
+        );
 
         // Revoking an invite prevents acceptance
         var revokeCreateResp = await adminClient.PostAsJsonAsync(
             "/api/admin/users/invites",
-            new CreateInviteRequest(revokedEmail, "Revoked", IsAdmin: false));
-        var revokeCreated = await revokeCreateResp.Content.ReadFromJsonAsync<CreateInviteResponse>(JsonOpts);
+            new CreateInviteRequest(revokedEmail, "Revoked", IsAdmin: false)
+        );
+        var revokeCreated = await revokeCreateResp.Content.ReadFromJsonAsync<CreateInviteResponse>(
+            JsonOpts
+        );
         var revokedPlain = ExtractHashParam(revokeCreated!.InviteUrl, "invite");
 
-        var delResp = await adminClient.DeleteAsync($"/api/admin/users/invites/{revokeCreated.Invite.Id}");
+        var delResp = await adminClient.DeleteAsync(
+            $"/api/admin/users/invites/{revokeCreated.Invite.Id}"
+        );
         Assert.Equal(HttpStatusCode.NoContent, delResp.StatusCode);
 
-        var afterRevokeResp = await guestClient.PostAsJsonAsync("/api/auth/tokens/validate", new ValidateAuthTokenRequest(revokedPlain));
+        var afterRevokeResp = await guestClient.PostAsJsonAsync(
+            "/api/auth/tokens/validate",
+            new ValidateAuthTokenRequest(revokedPlain)
+        );
         Assert.Equal(HttpStatusCode.BadRequest, afterRevokeResp.StatusCode);
     }
 
@@ -172,25 +214,63 @@ public sealed class LocalAuthAndAdminUsersIntegrationTests(MeetMeshWebApplicatio
         var adminEmail = $"rst-admin-{token}@meet-mesh.local";
         var userEmail = $"rst-user-{token}@meet-mesh.local";
 
-        await factory.SeedUserAsync(adminEmail, "admin-password-1234", "Reset Admin", isAdmin: true);
-        var user = await factory.SeedUserAsync(userEmail, "initial-password-1234", "Reset User", isAdmin: false);
+        await factory.SeedUserAsync(
+            adminEmail,
+            "admin-password-1234",
+            "Reset Admin",
+            isAdmin: true
+        );
+        var user = await factory.SeedUserAsync(
+            userEmail,
+            "initial-password-1234",
+            "Reset User",
+            isAdmin: false
+        );
 
         using var adminClient = factory.CreateCookieClient();
-        Assert.Equal(HttpStatusCode.OK, (await adminClient.PostAsJsonAsync("/api/auth/login", new LoginRequest(adminEmail, "admin-password-1234"))).StatusCode);
+        Assert.Equal(
+            HttpStatusCode.OK,
+            (
+                await adminClient.PostAsJsonAsync(
+                    "/api/auth/login",
+                    new LoginRequest(adminEmail, "admin-password-1234")
+                )
+            ).StatusCode
+        );
 
         // User signs in on two separate devices/browsers
         using var deviceA = factory.CreateCookieClient();
         using var deviceB = factory.CreateCookieClient();
-        Assert.Equal(HttpStatusCode.OK, (await deviceA.PostAsJsonAsync("/api/auth/login", new LoginRequest(userEmail, "initial-password-1234"))).StatusCode);
-        Assert.Equal(HttpStatusCode.OK, (await deviceB.PostAsJsonAsync("/api/auth/login", new LoginRequest(userEmail, "initial-password-1234"))).StatusCode);
+        Assert.Equal(
+            HttpStatusCode.OK,
+            (
+                await deviceA.PostAsJsonAsync(
+                    "/api/auth/login",
+                    new LoginRequest(userEmail, "initial-password-1234")
+                )
+            ).StatusCode
+        );
+        Assert.Equal(
+            HttpStatusCode.OK,
+            (
+                await deviceB.PostAsJsonAsync(
+                    "/api/auth/login",
+                    new LoginRequest(userEmail, "initial-password-1234")
+                )
+            ).StatusCode
+        );
 
         // Device A updates display name and changes password
-        var profileResp = await deviceA.PutAsJsonAsync("/api/auth/account/profile", new UpdateAccountProfileRequest("Updated User"));
+        var profileResp = await deviceA.PutAsJsonAsync(
+            "/api/auth/account/profile",
+            new UpdateAccountProfileRequest("Updated User")
+        );
         Assert.Equal(HttpStatusCode.OK, profileResp.StatusCode);
 
         var changePwResp = await deviceA.PostAsJsonAsync(
             "/api/auth/account/change-password",
-            new ChangePasswordRequest("initial-password-1234", "changed-password-5678"));
+            new ChangePasswordRequest("initial-password-1234", "changed-password-5678")
+        );
         Assert.Equal(HttpStatusCode.OK, changePwResp.StatusCode);
 
         // Device A remains signed in with updated display name; Device B is immediately rejected via SecurityStamp
@@ -202,9 +282,13 @@ public sealed class LocalAuthAndAdminUsersIntegrationTests(MeetMeshWebApplicatio
         Assert.Equal(HttpStatusCode.Unauthorized, pollsB.StatusCode);
 
         // Admin generates a password reset link
-        var resetCreateResp = await adminClient.PostAsync($"/api/admin/users/{user.Id}/reset-password", null);
+        var resetCreateResp = await adminClient.PostAsync(
+            $"/api/admin/users/{user.Id}/reset-password",
+            null
+        );
         Assert.Equal(HttpStatusCode.OK, resetCreateResp.StatusCode);
-        var resetCreated = await resetCreateResp.Content.ReadFromJsonAsync<CreatePasswordResetResponse>(JsonOpts);
+        var resetCreated =
+            await resetCreateResp.Content.ReadFromJsonAsync<CreatePasswordResetResponse>(JsonOpts);
         Assert.NotNull(resetCreated);
         Assert.Contains("/login#reset=", resetCreated!.ResetUrl, StringComparison.Ordinal);
         var resetToken = ExtractHashParam(resetCreated.ResetUrl, "reset");
@@ -213,11 +297,23 @@ public sealed class LocalAuthAndAdminUsersIntegrationTests(MeetMeshWebApplicatio
         using var anonClient = factory.CreateCookieClient();
         var completeResp = await anonClient.PostAsJsonAsync(
             "/api/auth/reset-password/complete",
-            new CompletePasswordResetRequest(resetToken, "final-reset-password-9999"));
+            new CompletePasswordResetRequest(resetToken, "final-reset-password-9999")
+        );
         Assert.Equal(HttpStatusCode.OK, completeResp.StatusCode);
 
-        Assert.Equal(HttpStatusCode.Unauthorized, (await deviceA.GetAsync("/api/polls")).StatusCode);
-        Assert.Equal(HttpStatusCode.OK, (await anonClient.PostAsJsonAsync("/api/auth/login", new LoginRequest(userEmail, "final-reset-password-9999"))).StatusCode);
+        Assert.Equal(
+            HttpStatusCode.Unauthorized,
+            (await deviceA.GetAsync("/api/polls")).StatusCode
+        );
+        Assert.Equal(
+            HttpStatusCode.OK,
+            (
+                await anonClient.PostAsJsonAsync(
+                    "/api/auth/login",
+                    new LoginRequest(userEmail, "final-reset-password-9999")
+                )
+            ).StatusCode
+        );
     }
 
     [Fact]
@@ -227,27 +323,81 @@ public sealed class LocalAuthAndAdminUsersIntegrationTests(MeetMeshWebApplicatio
         var adminEmail = $"mgmt-admin-{token}@meet-mesh.local";
         var memberEmail = $"mgmt-member-{token}@meet-mesh.local";
 
-        var admin = await factory.SeedUserAsync(adminEmail, "admin-password-1234", "Mgmt Admin", isAdmin: true);
-        var member = await factory.SeedUserAsync(memberEmail, "member-password-1234", "Mgmt Member", isAdmin: false);
+        var admin = await factory.SeedUserAsync(
+            adminEmail,
+            "admin-password-1234",
+            "Mgmt Admin",
+            isAdmin: true
+        );
+        var member = await factory.SeedUserAsync(
+            memberEmail,
+            "member-password-1234",
+            "Mgmt Member",
+            isAdmin: false
+        );
 
         using var adminClient = factory.CreateCookieClient();
         using var memberClient = factory.CreateCookieClient();
 
-        Assert.Equal(HttpStatusCode.OK, (await adminClient.PostAsJsonAsync("/api/auth/login", new LoginRequest(adminEmail, "admin-password-1234"))).StatusCode);
-        Assert.Equal(HttpStatusCode.OK, (await memberClient.PostAsJsonAsync("/api/auth/login", new LoginRequest(memberEmail, "member-password-1234"))).StatusCode);
+        Assert.Equal(
+            HttpStatusCode.OK,
+            (
+                await adminClient.PostAsJsonAsync(
+                    "/api/auth/login",
+                    new LoginRequest(adminEmail, "admin-password-1234")
+                )
+            ).StatusCode
+        );
+        Assert.Equal(
+            HttpStatusCode.OK,
+            (
+                await memberClient.PostAsJsonAsync(
+                    "/api/auth/login",
+                    new LoginRequest(memberEmail, "member-password-1234")
+                )
+            ).StatusCode
+        );
 
         // Admin cannot disable, demote, or delete themselves
-        Assert.Equal(HttpStatusCode.BadRequest, (await adminClient.PatchAsJsonAsync($"/api/admin/users/{admin.Id}", new UpdateAdminUserRequest(IsActive: false))).StatusCode);
-        Assert.Equal(HttpStatusCode.BadRequest, (await adminClient.PatchAsJsonAsync($"/api/admin/users/{admin.Id}", new UpdateAdminUserRequest(IsAdmin: false))).StatusCode);
-        Assert.Equal(HttpStatusCode.BadRequest, (await adminClient.DeleteAsync($"/api/admin/users/{admin.Id}")).StatusCode);
+        Assert.Equal(
+            HttpStatusCode.BadRequest,
+            (
+                await adminClient.PatchAsJsonAsync(
+                    $"/api/admin/users/{admin.Id}",
+                    new UpdateAdminUserRequest(IsActive: false)
+                )
+            ).StatusCode
+        );
+        Assert.Equal(
+            HttpStatusCode.BadRequest,
+            (
+                await adminClient.PatchAsJsonAsync(
+                    $"/api/admin/users/{admin.Id}",
+                    new UpdateAdminUserRequest(IsAdmin: false)
+                )
+            ).StatusCode
+        );
+        Assert.Equal(
+            HttpStatusCode.BadRequest,
+            (await adminClient.DeleteAsync($"/api/admin/users/{admin.Id}")).StatusCode
+        );
 
         // Disabling member immediately revokes their active cookie session
-        var disableResp = await adminClient.PatchAsJsonAsync($"/api/admin/users/{member.Id}", new UpdateAdminUserRequest(IsActive: false));
+        var disableResp = await adminClient.PatchAsJsonAsync(
+            $"/api/admin/users/{member.Id}",
+            new UpdateAdminUserRequest(IsActive: false)
+        );
         Assert.Equal(HttpStatusCode.OK, disableResp.StatusCode);
-        Assert.Equal(HttpStatusCode.Unauthorized, (await memberClient.GetAsync("/api/polls")).StatusCode);
+        Assert.Equal(
+            HttpStatusCode.Unauthorized,
+            (await memberClient.GetAsync("/api/polls")).StatusCode
+        );
 
         // Deleting member succeeds
-        Assert.Equal(HttpStatusCode.NoContent, (await adminClient.DeleteAsync($"/api/admin/users/{member.Id}")).StatusCode);
+        Assert.Equal(
+            HttpStatusCode.NoContent,
+            (await adminClient.DeleteAsync($"/api/admin/users/{member.Id}")).StatusCode
+        );
     }
 
     [Fact]
@@ -255,22 +405,32 @@ public sealed class LocalAuthAndAdminUsersIntegrationTests(MeetMeshWebApplicatio
     {
         var memberEmail = $"self-delete-{Guid.NewGuid():N}@meet-mesh.local";
         const string memberPassword = "self-delete-pass-1234";
-        var member = await factory.SeedUserAsync(memberEmail, memberPassword, "Self Delete Member", isAdmin: false);
+        var member = await factory.SeedUserAsync(
+            memberEmail,
+            memberPassword,
+            "Self Delete Member",
+            isAdmin: false
+        );
 
         using var memberClient = factory.CreateCookieClient();
-        var loginResp = await memberClient.PostAsJsonAsync("/api/auth/login", new LoginRequest(memberEmail, memberPassword));
+        var loginResp = await memberClient.PostAsJsonAsync(
+            "/api/auth/login",
+            new LoginRequest(memberEmail, memberPassword)
+        );
         Assert.Equal(HttpStatusCode.OK, loginResp.StatusCode);
 
         // Wrong password is rejected
         var wrongPwResp = await memberClient.PostAsJsonAsync(
             "/api/auth/account/delete",
-            new DeleteAccountRequest("wrong-password-1234"));
+            new DeleteAccountRequest("wrong-password-1234")
+        );
         Assert.Equal(HttpStatusCode.BadRequest, wrongPwResp.StatusCode);
 
         // Correct password deletes the user, signs them out, and removes the DB row
         var deleteResp = await memberClient.PostAsJsonAsync(
             "/api/auth/account/delete",
-            new DeleteAccountRequest(memberPassword));
+            new DeleteAccountRequest(memberPassword)
+        );
         Assert.Equal(HttpStatusCode.OK, deleteResp.StatusCode);
         var deletedPayload = await deleteResp.Content.ReadFromJsonAsync<DeleteAccountResponse>();
         Assert.True(deletedPayload?.Deleted);
@@ -297,23 +457,36 @@ public sealed class LocalAuthAndAdminUsersIntegrationTests(MeetMeshWebApplicatio
         var anonResp = await anonClient.PutAsJsonAsync(
             "/api/auth/account/theme",
             new UpdateAccountThemeRequest(AccentTheme.OliveSage),
-            JsonOpts);
+            JsonOpts
+        );
         Assert.Equal(HttpStatusCode.Unauthorized, anonResp.StatusCode);
 
         using var deviceA = factory.CreateCookieClient();
         using var deviceB = factory.CreateCookieClient();
-        var loginResp = await deviceA.PostAsJsonAsync("/api/auth/login", new LoginRequest(memberEmail, memberPassword));
+        var loginResp = await deviceA.PostAsJsonAsync(
+            "/api/auth/login",
+            new LoginRequest(memberEmail, memberPassword)
+        );
         Assert.Equal(HttpStatusCode.OK, loginResp.StatusCode);
         var loginState = await loginResp.Content.ReadFromJsonAsync<AuthStateDto>(JsonOpts);
         Assert.Equal(AccentTheme.SoftClay, loginState?.User?.AccentTheme);
 
-        Assert.Equal(HttpStatusCode.OK, (await deviceB.PostAsJsonAsync("/api/auth/login", new LoginRequest(memberEmail, memberPassword))).StatusCode);
+        Assert.Equal(
+            HttpStatusCode.OK,
+            (
+                await deviceB.PostAsJsonAsync(
+                    "/api/auth/login",
+                    new LoginRequest(memberEmail, memberPassword)
+                )
+            ).StatusCode
+        );
 
         // Update to OliveSage
         var updateResp = await deviceA.PutAsJsonAsync(
             "/api/auth/account/theme",
             new UpdateAccountThemeRequest(AccentTheme.OliveSage),
-            JsonOpts);
+            JsonOpts
+        );
         Assert.Equal(HttpStatusCode.OK, updateResp.StatusCode);
         var updatedUser = await updateResp.Content.ReadFromJsonAsync<AuthUserDto>(JsonOpts);
         Assert.Equal(AccentTheme.OliveSage, updatedUser?.AccentTheme);
@@ -327,7 +500,8 @@ public sealed class LocalAuthAndAdminUsersIntegrationTests(MeetMeshWebApplicatio
         var amberResp = await deviceA.PutAsJsonAsync(
             "/api/auth/account/theme",
             new UpdateAccountThemeRequest(AccentTheme.WarmAmber),
-            JsonOpts);
+            JsonOpts
+        );
         Assert.Equal(HttpStatusCode.OK, amberResp.StatusCode);
         var amberUser = await amberResp.Content.ReadFromJsonAsync<AuthUserDto>(JsonOpts);
         Assert.Equal(AccentTheme.WarmAmber, amberUser?.AccentTheme);
@@ -335,7 +509,8 @@ public sealed class LocalAuthAndAdminUsersIntegrationTests(MeetMeshWebApplicatio
         // Invalid enum value is rejected with 400 Bad Request
         var invalidResp = await deviceA.PutAsJsonAsync(
             "/api/auth/account/theme",
-            new { accentTheme = "NeonPurple" });
+            new { accentTheme = "NeonPurple" }
+        );
         Assert.Equal(HttpStatusCode.BadRequest, invalidResp.StatusCode);
     }
 

@@ -4,7 +4,7 @@ public enum PollProvider
 {
     LettuceMeet = 0,
     Datumprikker = 1,
-    Timeful = 2
+    Timeful = 2,
 }
 
 public enum PollSyncStatus
@@ -14,7 +14,7 @@ public enum PollSyncStatus
     Synced = 2,
     Failed = 3,
     ActionRequired = 4,
-    Archived = 5
+    Archived = 5,
 }
 
 public enum PollSyncErrorCode
@@ -29,13 +29,13 @@ public enum PollSyncErrorCode
     AuthRequired = 7,
     RateLimited = 8,
     NetworkError = 9,
-    UnexpectedError = 10
+    UnexpectedError = 10,
 }
 
 public enum WorkingWindowAvailability
 {
     Available = 0,
-    Maybe = 1
+    Maybe = 1,
 }
 
 public enum SlotEvaluationStatus
@@ -44,32 +44,32 @@ public enum SlotEvaluationStatus
     BufferConflict = 1,
     BusyConflict = 2,
     OutsideWorkingHours = 3,
-    WorkingHoursMaybe = 4
+    WorkingHoursMaybe = 4,
 }
 
 public enum CalendarEventFilterFields
 {
     SummaryOnly = 0,
-    SummaryDescriptionLocation = 1
+    SummaryDescriptionLocation = 1,
 }
 
 public enum CalendarSourceKind
 {
     Google = 0,
-    Subscribed = 1
+    Subscribed = 1,
 }
 
 public enum PollSlotVote
 {
     Unavailable = 0,
     Maybe = 1,
-    Available = 2
+    Available = 2,
 }
 
 public enum ScheduleEventSource
 {
     Google = 0,
-    Subscribed = 1
+    Subscribed = 1,
 }
 
 public enum CalendarEventExclusionReason
@@ -78,13 +78,13 @@ public enum CalendarEventExclusionReason
     CalendarDisabled = 1,
     CalendarExcludedByGroup = 2,
     FilteredOutByRule = 3,
-    AllDayIgnored = 4
+    AllDayIgnored = 4,
 }
 
 public enum UserActionTokenPurpose
 {
     Invite = 0,
-    PasswordReset = 1
+    PasswordReset = 1,
 }
 
 public enum AccentTheme
@@ -98,5 +98,5 @@ public enum AccentTheme
     SteelBlue = 6,
     SlateCyan = 7,
     SeafoamTeal = 8,
-    WarmAmber = 9
+    WarmAmber = 9,
 }

@@ -1,9 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type {
-  DailyWorkingWindow,
-  DayOfWeekName,
-  WorkingWindowAvailability,
-} from '../types';
+import type { DailyWorkingWindow, DayOfWeekName, WorkingWindowAvailability } from '../types';
 import { getEarliestWorkingHour } from './schedule/scheduleUtils';
 import { AlertNotice } from './ui/AlertNotice';
 import { SegmentedControl } from './ui/SegmentedControl';
@@ -122,9 +118,11 @@ export function isValidWindowRow(win: DailyWorkingWindow): boolean {
  * full-list validation succeeds, while validating every enabled row strictly.
  * Allows an empty list (all days/hours set to Off).
  */
-export function normalizeAndValidateWindows(
-  windows: DailyWorkingWindow[],
-): { valid: boolean; error: string | null; normalized: DailyWorkingWindow[] } {
+export function normalizeAndValidateWindows(windows: DailyWorkingWindow[]): {
+  valid: boolean;
+  error: string | null;
+  normalized: DailyWorkingWindow[];
+} {
   const normalized: DailyWorkingWindow[] = [];
   for (const w of windows) {
     const availability: WorkingWindowAvailability =
@@ -195,10 +193,7 @@ export function WorkingWindowsEditor({
   const slotHeightPx = hourHeightPx / (60 / stepMinutes);
   const dayHeightPx = hourHeightPx * 24;
 
-  const baseGrid = useMemo(
-    () => windowsToGrid(windows, stepMinutes),
-    [windows, stepMinutes],
-  );
+  const baseGrid = useMemo(() => windowsToGrid(windows, stepMinutes), [windows, stepMinutes]);
 
   const displayGrid = useMemo(
     () => (activeDrag ? applyRectPaint(baseGrid, activeDrag, activeDrag.paintValue) : baseGrid),
@@ -258,11 +253,7 @@ export function WorkingWindowsEditor({
     const currentCell = baseGrid[dayIdx]?.[slotIdx] ?? 'Unavailable';
     // Clicking an already-matching cell toggles it to Off
     const paintValue: GridCellState =
-      brush === 'Unavailable'
-        ? 'Unavailable'
-        : currentCell === brush
-          ? 'Unavailable'
-          : brush;
+      brush === 'Unavailable' ? 'Unavailable' : currentCell === brush ? 'Unavailable' : brush;
 
     const nextDrag: ActiveDrag = {
       anchorDay: dayIdx,
@@ -325,11 +316,7 @@ export function WorkingWindowsEditor({
         e.preventDefault();
         const currentCell = baseGrid[dayIdx]?.[slotIdx] ?? 'Unavailable';
         const nextVal: GridCellState =
-          brush === 'Unavailable'
-            ? 'Unavailable'
-            : currentCell === brush
-              ? 'Unavailable'
-              : brush;
+          brush === 'Unavailable' ? 'Unavailable' : currentCell === brush ? 'Unavailable' : brush;
         const nextGrid = applyRectPaint(
           baseGrid,
           { anchorDay: dayIdx, anchorSlot: slotIdx, currentDay: dayIdx, currentSlot: slotIdx },
@@ -424,11 +411,7 @@ export function WorkingWindowsEditor({
         <div className="flex flex-wrap items-center justify-between gap-2">
           {/* Paint Brush Segmented Control */}
           <div className="flex flex-wrap items-center gap-2">
-            <div
-              role="group"
-              aria-label="Availability paint brush"
-              className="segmented"
-            >
+            <div role="group" aria-label="Availability paint brush" className="segmented">
               <button
                 type="button"
                 aria-pressed={brush === 'Available'}
@@ -474,7 +457,7 @@ export function WorkingWindowsEditor({
               onChange={(val) => handleChangeStep(Number(val) as GridStepMinutes)}
               ariaLabel="Grid slot granularity"
               mode="toggle"
-              className="font-mono num"
+              className="num font-mono"
             />
           </div>
 
@@ -553,7 +536,7 @@ export function WorkingWindowsEditor({
       {unalignedTimes && (
         <AlertNotice tone="warning">
           Some saved ranges aren&rsquo;t aligned to {stepMinutes}-minute slots. Switch to{' '}
-          <span className="font-mono num">15m</span> or use <strong>Exact time ranges</strong> below
+          <span className="num font-mono">15m</span> or use <strong>Exact time ranges</strong> below
           for exact minute edits.
         </AlertNotice>
       )}
@@ -564,7 +547,7 @@ export function WorkingWindowsEditor({
           <div className="min-w-[560px]">
             {/* Sticky Day Headers */}
             <div className="grid grid-cols-[50px_repeat(7,minmax(0,1fr))] border-b border-border-strong bg-surface">
-              <div className="flex items-center justify-center border-r border-hairline px-1 py-2 micro-heading">
+              <div className="micro-heading flex items-center justify-center border-r border-hairline px-1 py-2">
                 Week
               </div>
               {SHORT_DAY_LABELS.map((shortLabel, dayIdx) => {
@@ -614,7 +597,7 @@ export function WorkingWindowsEditor({
                   {HOURS.map((hour) => (
                     <div
                       key={hour}
-                      className="box-border border-t border-hairline pr-1.5 pt-0.5 text-right font-mono text-[10px] leading-[14px] font-medium text-ink-muted num first:border-t-0"
+                      className="num box-border border-t border-hairline pt-0.5 pr-1.5 text-right font-mono text-[10px] leading-[14px] font-medium text-ink-muted first:border-t-0"
                       style={{ height: `${hourHeightPx}px` }}
                     >
                       {`${String(hour).padStart(2, '0')}:00`}
@@ -765,7 +748,7 @@ export function WorkingWindowsEditor({
                             {blockHeightPx >= 22 && (
                               <div className="py-0.5 pr-1 pl-1.5">
                                 <div
-                                  className={`truncate font-mono text-[10px] leading-tight font-bold num ${
+                                  className={`num truncate font-mono text-[10px] leading-tight font-bold ${
                                     block.state === 'Available'
                                       ? 'text-available-ink'
                                       : 'text-maybe-ink'
@@ -809,7 +792,7 @@ export function WorkingWindowsEditor({
           <span aria-hidden="true" className="text-[12px] leading-none text-ink-muted">
             {showExactList ? '▾' : '▸'}
           </span>
-          Exact time ranges (<span className="font-mono num">{enabledRangeCount}</span>)
+          Exact time ranges (<span className="num font-mono">{enabledRangeCount}</span>)
         </button>
       </div>
 
@@ -883,7 +866,7 @@ export function WorkingWindowsEditor({
                             value={entry.startTime}
                             disabled={!isDayEnabled}
                             onChange={(e) => updateRange(index, { startTime: e.target.value })}
-                            className="input-well !w-auto font-mono text-[12px] num"
+                            className="input-well num !w-auto font-mono text-[12px]"
                           />
                           <span className="text-[11px] text-ink-muted" aria-hidden="true">
                             –
@@ -894,7 +877,7 @@ export function WorkingWindowsEditor({
                             value={displayEnd}
                             disabled={!isDayEnabled}
                             onChange={(e) => updateRange(index, { endTime: e.target.value })}
-                            className="input-well !w-auto font-mono text-[12px] num"
+                            className="input-well num !w-auto font-mono text-[12px]"
                           />
 
                           {overnight && !invalidRow && (

@@ -180,11 +180,7 @@ describe('Google OAuth production UI & public privacy links', () => {
 
     render(
       <QueryClientProvider client={client}>
-        <GoogleCalendarsSection
-          summary={summary}
-          oauthError={null}
-          onDismissOAuthError={vi.fn()}
-        />
+        <GoogleCalendarsSection summary={summary} oauthError={null} onDismissOAuthError={vi.fn()} />
       </QueryClientProvider>,
     );
 
@@ -205,11 +201,7 @@ describe('Google OAuth production UI & public privacy links', () => {
 
     render(
       <QueryClientProvider client={client}>
-        <GoogleCalendarsSection
-          summary={summary}
-          oauthError={null}
-          onDismissOAuthError={vi.fn()}
-        />
+        <GoogleCalendarsSection summary={summary} oauthError={null} onDismissOAuthError={vi.fn()} />
       </QueryClientProvider>,
     );
 
@@ -245,7 +237,8 @@ describe('Google OAuth production UI & public privacy links', () => {
       sortOrder: 0,
       syncStatus: 'ActionRequired',
       lastErrorCode: 'CalendarAuthFailed',
-      lastErrorMessage: 'Google Calendar authorization expired or was revoked. Please reconnect Google Calendar in MeetMesh.',
+      lastErrorMessage:
+        'Google Calendar authorization expired or was revoked. Please reconnect Google Calendar in MeetMesh.',
       consecutiveFailures: 1,
       earliestCandidateStartAt: null,
       latestCandidateEndAt: null,

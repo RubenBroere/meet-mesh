@@ -40,7 +40,7 @@ export function SlideOverSheet({
 
   return (
     <div
-      className={`fixed inset-0 z-50 flex scrim ${isLeft ? 'justify-start' : 'justify-end'}`}
+      className={`scrim fixed inset-0 z-50 flex ${isLeft ? 'justify-start' : 'justify-end'}`}
       role="presentation"
       onClick={(e) => {
         if (e.target === e.currentTarget) {
@@ -58,7 +58,10 @@ export function SlideOverSheet({
       >
         <div className="flex items-center justify-between gap-3 border-b border-hairline px-4 py-3">
           <div className="min-w-0">
-            <h2 id={titleId} className="truncate text-[13px] leading-[18px] font-bold text-ink-primary">
+            <h2
+              id={titleId}
+              className="truncate text-[13px] leading-[18px] font-bold text-ink-primary"
+            >
               {title}
             </h2>
             {subtitle && (

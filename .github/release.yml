@@ -26,4 +26,4 @@ changelog:
         - infrastructure
     - title: Other
       labels:
-        - "*"
+        - '*'

@@ -191,19 +191,19 @@ describe('scheduleUtils', () => {
   });
 
   it('formats compact poll date ranges across single-day, same-month, cross-month, and all-day boundaries', () => {
-    expect(
-      formatCompactDateRange('2026-12-14T18:00:00Z', '2026-12-14T21:00:00Z', 'UTC'),
-    ).toBe('Dec 14');
+    expect(formatCompactDateRange('2026-12-14T18:00:00Z', '2026-12-14T21:00:00Z', 'UTC')).toBe(
+      'Dec 14',
+    );
     // Exclusive midnight end belongs to the previous day
-    expect(
-      formatCompactDateRange('2026-12-14T00:00:00Z', '2026-12-15T00:00:00Z', 'UTC'),
-    ).toBe('Dec 14');
-    expect(
-      formatCompactDateRange('2026-12-14T09:00:00Z', '2026-12-18T17:00:00Z', 'UTC'),
-    ).toBe('Dec 14 – 18');
-    expect(
-      formatCompactDateRange('2026-12-29T09:00:00Z', '2027-01-02T17:00:00Z', 'UTC'),
-    ).toBe('Dec 29 – Jan 2');
+    expect(formatCompactDateRange('2026-12-14T00:00:00Z', '2026-12-15T00:00:00Z', 'UTC')).toBe(
+      'Dec 14',
+    );
+    expect(formatCompactDateRange('2026-12-14T09:00:00Z', '2026-12-18T17:00:00Z', 'UTC')).toBe(
+      'Dec 14 – 18',
+    );
+    expect(formatCompactDateRange('2026-12-29T09:00:00Z', '2027-01-02T17:00:00Z', 'UTC')).toBe(
+      'Dec 29 – Jan 2',
+    );
     expect(formatCompactDateRange(null, null, 'UTC')).toBeNull();
   });
 
@@ -264,15 +264,33 @@ describe('scheduleUtils', () => {
 
     // All-day events never emit timed slices
     expect(
-      getTimedEventDaySlice('2026-12-14T00:00:00Z', '2026-12-17T00:00:00Z', true, '2026-12-14', 'UTC'),
+      getTimedEventDaySlice(
+        '2026-12-14T00:00:00Z',
+        '2026-12-17T00:00:00Z',
+        true,
+        '2026-12-14',
+        'UTC',
+      ),
     ).toBeNull();
 
     // Midnight-aligned start day omits full start day but keeps partial end day
     expect(
-      getTimedEventDaySlice('2026-12-14T00:00:00Z', '2026-12-16T09:00:00Z', false, '2026-12-14', 'UTC'),
+      getTimedEventDaySlice(
+        '2026-12-14T00:00:00Z',
+        '2026-12-16T09:00:00Z',
+        false,
+        '2026-12-14',
+        'UTC',
+      ),
     ).toBeNull();
     expect(
-      getTimedEventDaySlice('2026-12-14T00:00:00Z', '2026-12-16T09:00:00Z', false, '2026-12-16', 'UTC'),
+      getTimedEventDaySlice(
+        '2026-12-14T00:00:00Z',
+        '2026-12-16T09:00:00Z',
+        false,
+        '2026-12-16',
+        'UTC',
+      ),
     ).toEqual({
       startMin: 0,
       endMin: 540,
@@ -380,8 +398,6 @@ describe('scheduleUtils', () => {
       expect(c.bar).toMatch(/^#[0-9A-F]{6}$/i);
       expect(c.surface).toMatch(/^#[0-9A-F]{6}$/i);
     }
-    expect(formatClockWithShortTz(new Date('2026-12-16T11:32:00Z'), 'UTC')).toMatch(
-      /^11:32\s+\S+/,
-    );
+    expect(formatClockWithShortTz(new Date('2026-12-16T11:32:00Z'), 'UTC')).toMatch(/^11:32\s+\S+/);
   });
 });

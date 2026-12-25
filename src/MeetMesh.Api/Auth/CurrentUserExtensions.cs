@@ -12,22 +12,26 @@ public static class CurrentUserExtensions
         this ClaimsPrincipal principal,
         MeetMeshDbContext db,
         IClock clock,
-        CancellationToken ct = default)
+        CancellationToken ct = default
+    )
     {
         var userIdClaim = principal.FindFirst(LocalAuthExtensions.MeetMeshUserIdClaim)?.Value
             ?? principal.FindFirst(ClaimTypes.NameIdentifier)?.Value;
 
         if (Guid.TryParse(userIdClaim, out var userId))
         {
-            var byId = await db.Users
-                .Include(u => u.Settings)
+            var byId = await db
+                .Users.Include(u => u.Settings)
                 .FirstOrDefaultAsync(u => u.Id == userId, ct);
 
             if (byId is not null && byId.IsActive)
             {
                 if (byId.Settings is null)
                 {
-                    byId.Settings = LocalAuthExtensions.CreateDefaultSettings(clock.GetCurrentInstant(), byId.Id);
+                    byId.Settings = LocalAuthExtensions.CreateDefaultSettings(
+                        clock.GetCurrentInstant(),
+                        byId.Id
+                    );
                     await db.SaveChangesAsync(ct);
                 }
 
@@ -35,6 +39,8 @@ public static class CurrentUserExtensions
             }
         }
 
-        throw new UnauthorizedAccessException("Authenticated user account was not found or is inactive.");
+        throw new UnauthorizedAccessException(
+            "Authenticated user account was not found or is inactive."
+        );
     }
 }

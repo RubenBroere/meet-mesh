@@ -4,7 +4,8 @@ namespace MeetMesh.Core.Calendar;
 
 public sealed record CalendarQueryPlan(
     bool UseCustomCalendarSelection,
-    IReadOnlyList<PollGroupCalendarRule> Rules)
+    IReadOnlyList<PollGroupCalendarRule> Rules
+)
 {
     public static readonly CalendarQueryPlan GlobalDefault = new(false, []);
 
@@ -14,10 +15,6 @@ public sealed record CalendarQueryPlan(
             : new CalendarQueryPlan(group.UseCustomCalendarSelection, group.CalendarRules ?? []);
 }
 
-public sealed record GoogleCalendarQuery(
-    string GoogleCalendarId,
-    CalendarEventFilter Filter);
+public sealed record GoogleCalendarQuery(string GoogleCalendarId, CalendarEventFilter Filter);
 
-public sealed record SubscribedCalendarQuery(
-    Guid SubscriptionId,
-    CalendarEventFilter Filter);
+public sealed record SubscribedCalendarQuery(Guid SubscriptionId, CalendarEventFilter Filter);

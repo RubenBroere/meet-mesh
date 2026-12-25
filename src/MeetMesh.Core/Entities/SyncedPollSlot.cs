@@ -7,7 +7,8 @@ public sealed record SyncedPollSlot(
     Instant End,
     bool IsAllDay,
     SlotEvaluationStatus EvaluationStatus,
-    PollSlotVote SubmittedVote);
+    PollSlotVote SubmittedVote
+);
 
 public static class PollSlotSnapshotBuilder
 {
@@ -34,23 +35,27 @@ public static class PollSlotSnapshotBuilder
             if (merged.Count > 0)
             {
                 var last = merged[^1];
-                if (!last.IsAllDay &&
-                    !slot.IsAllDay &&
-                    last.EvaluationStatus == slot.EvaluationStatus &&
-                    last.SubmittedVote == slot.SubmittedVote &&
-                    slot.Start <= last.End)
+                if (
+                    !last.IsAllDay
+                    && !slot.IsAllDay
+                    && last.EvaluationStatus == slot.EvaluationStatus
+                    && last.SubmittedVote == slot.SubmittedVote
+                    && slot.Start <= last.End
+                )
                 {
                     var nextEnd = slot.End > last.End ? slot.End : last.End;
                     merged[^1] = last with { End = nextEnd };
                     continue;
                 }
 
-                if (last.IsAllDay &&
-                    slot.IsAllDay &&
-                    last.Start == slot.Start &&
-                    last.End == slot.End &&
-                    last.EvaluationStatus == slot.EvaluationStatus &&
-                    last.SubmittedVote == slot.SubmittedVote)
+                if (
+                    last.IsAllDay
+                    && slot.IsAllDay
+                    && last.Start == slot.Start
+                    && last.End == slot.End
+                    && last.EvaluationStatus == slot.EvaluationStatus
+                    && last.SubmittedVote == slot.SubmittedVote
+                )
                 {
                     continue;
                 }

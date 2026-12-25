@@ -47,7 +47,12 @@ interface TimedEventEntry {
 
 type BannerItem =
   | { kind: 'event'; event: ScheduleCalendarEventDto; span: EventDateSpan }
-  | { kind: 'pollSlot'; poll: SchedulePollOverlayDto; slot: SchedulePollSlotDto; keySuffix: string };
+  | {
+      kind: 'pollSlot';
+      poll: SchedulePollOverlayDto;
+      slot: SchedulePollSlotDto;
+      keySuffix: string;
+    };
 
 interface Props {
   days: CalendarDayInfo[];
@@ -292,7 +297,7 @@ export function WeekTimeGrid({
               >
                 <span className="text-[11px] font-medium text-ink-secondary">{day.shortLabel}</span>
                 <span
-                  className={`font-mono text-[13px] font-bold num ${
+                  className={`num font-mono text-[13px] font-bold ${
                     day.isToday ? 'text-accent-text' : 'text-ink-primary'
                   }`}
                 >
@@ -391,14 +396,14 @@ export function WeekTimeGrid({
                               </span>
                             )}
                             {showStartTime && (
-                              <span className="shrink-0 font-mono text-[10px] font-normal text-ink-secondary num">
+                              <span className="num shrink-0 font-mono text-[10px] font-normal text-ink-secondary">
                                 {formatTimeOnly(ev.start, timeZone)}
                               </span>
                             )}
                             <span className="truncate">{ev.title}</span>
                           </span>
                           {showEndTime && (bar.spanCols >= 2 || !showStartTime) && (
-                            <span className="shrink-0 font-mono text-[10px] font-normal text-ink-secondary num">
+                            <span className="num shrink-0 font-mono text-[10px] font-normal text-ink-secondary">
                               {bar.spanCols >= 2
                                 ? `Ends ${formatTimeOnly(ev.end, timeZone)}`
                                 : `→ ${formatTimeOnly(ev.end, timeZone)}`}
@@ -418,8 +423,7 @@ export function WeekTimeGrid({
 
                     const { poll, slot, keySuffix } = bar.item;
                     const isHighlighted =
-                      highlightedPollId === poll.pollId ||
-                      isSelectedSlot(poll.pollId, slot.start);
+                      highlightedPollId === poll.pollId || isSelectedSlot(poll.pollId, slot.start);
 
                     return (
                       <button
@@ -474,7 +478,7 @@ export function WeekTimeGrid({
                 {HOURS.map((hour) => (
                   <div
                     key={hour}
-                    className="box-border border-b border-hairline pr-1.5 pt-0.5 text-right font-mono text-[10px] leading-[14px] font-medium text-ink-muted num"
+                    className="num box-border border-b border-hairline pt-0.5 pr-1.5 text-right font-mono text-[10px] leading-[14px] font-medium text-ink-muted"
                     style={{ height: `${HOUR_HEIGHT_PX}px` }}
                   >
                     {`${String(hour).padStart(2, '0')}:00`}
@@ -485,7 +489,7 @@ export function WeekTimeGrid({
                   <div
                     data-testid="week-now-flag"
                     aria-hidden="true"
-                    className="pointer-events-none absolute right-1 z-30 -translate-y-1/2 rounded-[var(--radius-chip)] bg-accent px-1 py-0.5 font-mono text-[10px] leading-none font-bold text-ink-on-accent num"
+                    className="num pointer-events-none absolute right-1 z-30 -translate-y-1/2 rounded-[var(--radius-chip)] bg-accent px-1 py-0.5 font-mono text-[10px] leading-none font-bold text-ink-on-accent"
                     style={{ top: `${(nowMinutes / 60) * HOUR_HEIGHT_PX}px` }}
                   >
                     {nowLabel}
@@ -683,7 +687,7 @@ export function WeekTimeGrid({
                               {ev.title}
                             </div>
                             {heightPx >= 32 && (
-                              <div className="truncate font-mono text-[10px] leading-tight text-ink-secondary num">
+                              <div className="num truncate font-mono text-[10px] leading-tight text-ink-secondary">
                                 {timeLabel}
                               </div>
                             )}

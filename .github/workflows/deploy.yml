@@ -4,13 +4,13 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Image tag (e.g. 1.0.0)"
+        description: 'Image tag (e.g. 1.0.0)'
         required: true
         type: string
       reason:
-        description: "Reason (optional)"
+        description: 'Reason (optional)'
         required: false
-        default: ""
+        default: ''
         type: string
 
 permissions:

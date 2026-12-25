@@ -124,8 +124,10 @@ export function AddPollForm({
         data: {
           pollUrl: pollUrl.trim(),
           pollGroupId: selectedGroup?.id ?? null,
-          participantName: useGroupDefaults || !shouldSendCustom ? null : participantName || undefined,
-          participantEmail: useGroupDefaults || !shouldSendCustom ? null : participantEmail || undefined,
+          participantName:
+            useGroupDefaults || !shouldSendCustom ? null : participantName || undefined,
+          participantEmail:
+            useGroupDefaults || !shouldSendCustom ? null : participantEmail || undefined,
           respectWorkingHours: useGroupDefaults || !shouldSendCustom ? null : respectWorkingHours,
           markBufferOverlapAsMaybe:
             useGroupDefaults || !shouldSendCustom
@@ -178,7 +180,10 @@ export function AddPollForm({
 
       {pollGroups.length > 0 && (
         <div>
-          <label htmlFor={groupSelectId} className="mb-1 block text-[12px] font-medium text-ink-secondary">
+          <label
+            htmlFor={groupSelectId}
+            className="mb-1 block text-[12px] font-medium text-ink-secondary"
+          >
             Poll group
           </label>
           <select

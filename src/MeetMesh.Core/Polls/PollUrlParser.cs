@@ -6,7 +6,8 @@ namespace MeetMesh.Core.Polls;
 public sealed record ParsedPollUrl(
     PollProvider Provider,
     string NormalizedUrl,
-    string ExternalPollId);
+    string ExternalPollId
+);
 
 public static partial class PollUrlParser
 {
@@ -16,7 +17,10 @@ public static partial class PollUrlParser
     [GeneratedRegex(@"^/(?:l|event)/([A-Za-z0-9_-]{1,256})$", RegexOptions.IgnoreCase)]
     private static partial Regex LettuceMeetPathRegex();
 
-    [GeneratedRegex(@"^/(?:p|afspraak|event|poll)/([A-Za-z0-9_-]{1,256})$", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(
+        @"^/(?:p|afspraak|event|poll)/([A-Za-z0-9_-]{1,256})$",
+        RegexOptions.IgnoreCase
+    )]
     private static partial Regex DatumprikkerPathRegex();
 
     [GeneratedRegex(@"^[A-Za-z0-9_-]{1,256}$", RegexOptions.IgnoreCase)]
@@ -81,10 +85,22 @@ public static partial class PollUrlParser
 
             var pollId = match.Groups[1].Value;
             var normalizedUrl = $"https://{host}{path}";
-            return ValidateLengthsAndReturn(PollProvider.LettuceMeet, normalizedUrl, pollId, out parsed, out error);
+            return ValidateLengthsAndReturn(
+                PollProvider.LettuceMeet,
+                normalizedUrl,
+                pollId,
+                out parsed,
+                out error
+            );
         }
 
-        if (host is "datumprikker.nl" or "www.datumprikker.nl" or "datumprikker.com" or "www.datumprikker.com")
+        if (
+            host
+            is "datumprikker.nl"
+                or "www.datumprikker.nl"
+                or "datumprikker.com"
+                or "www.datumprikker.com"
+        )
         {
             var match = DatumprikkerPathRegex().Match(path);
             string pollId;
@@ -106,7 +122,13 @@ public static partial class PollUrlParser
 
             // Preserve query parameters (some Datumprikker invite links use query tokens), strip fragments
             var normalizedUrl = $"https://{host}{path}{uri.Query}";
-            return ValidateLengthsAndReturn(PollProvider.Datumprikker, normalizedUrl, pollId, out parsed, out error);
+            return ValidateLengthsAndReturn(
+                PollProvider.Datumprikker,
+                normalizedUrl,
+                pollId,
+                out parsed,
+                out error
+            );
         }
 
         if (host is "timeful.app" or "www.timeful.app" or "schej.it" or "www.schej.it")
@@ -116,11 +138,13 @@ public static partial class PollUrlParser
             {
                 if (path.StartsWith("/g/", StringComparison.OrdinalIgnoreCase))
                 {
-                    error = "Timeful availability groups (/g/) are not supported. Paste an event poll URL (/e/<id>).";
+                    error =
+                        "Timeful availability groups (/g/) are not supported. Paste an event poll URL (/e/<id>).";
                 }
                 else if (path.StartsWith("/s/", StringComparison.OrdinalIgnoreCase))
                 {
-                    error = "Timeful sign-up forms (/s/) are not supported. Paste an event poll URL (/e/<id>).";
+                    error =
+                        "Timeful sign-up forms (/s/) are not supported. Paste an event poll URL (/e/<id>).";
                 }
                 else
                 {
@@ -132,10 +156,17 @@ public static partial class PollUrlParser
 
             var pollId = match.Groups[1].Value;
             var normalizedUrl = $"https://{host}/e/{pollId}";
-            return ValidateLengthsAndReturn(PollProvider.Timeful, normalizedUrl, pollId, out parsed, out error);
+            return ValidateLengthsAndReturn(
+                PollProvider.Timeful,
+                normalizedUrl,
+                pollId,
+                out parsed,
+                out error
+            );
         }
 
-        error = "Unsupported poll provider. Paste a LettuceMeet (lettucemeet.com), Datumprikker (datumprikker.nl), or Timeful (timeful.app) URL.";
+        error =
+            "Unsupported poll provider. Paste a LettuceMeet (lettucemeet.com), Datumprikker (datumprikker.nl), or Timeful (timeful.app) URL.";
         return false;
     }
 
@@ -144,12 +175,14 @@ public static partial class PollUrlParser
         string normalizedUrl,
         string pollId,
         out ParsedPollUrl? parsed,
-        out string? error)
+        out string? error
+    )
     {
         if (pollId.Length > MaxExternalPollIdLength)
         {
             parsed = null;
-            error = $"Poll identifier exceeds maximum length of {MaxExternalPollIdLength} characters.";
+            error =
+                $"Poll identifier exceeds maximum length of {MaxExternalPollIdLength} characters.";
             return false;
         }
 

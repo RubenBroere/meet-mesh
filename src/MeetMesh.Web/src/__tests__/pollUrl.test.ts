@@ -1,9 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  detectProvider,
-  isSafeHttpUrl,
-  supportsBufferOverlapAsMaybe,
-} from '../utils/pollUrl';
+import { detectProvider, isSafeHttpUrl, supportsBufferOverlapAsMaybe } from '../utils/pollUrl';
 
 describe('pollUrl utilities', () => {
   it('detects supported poll providers strictly by hostname', () => {

@@ -12,7 +12,8 @@ public sealed record PollSyncContext(
     string? ParticipantEmail,
     bool RespectWorkingHours,
     bool MarkBufferOverlapAsMaybe,
-    Func<string, CancellationToken, Task>? PersistExternalResponseIdAsync = null);
+    Func<string, CancellationToken, Task>? PersistExternalResponseIdAsync = null
+);
 
 public sealed record PollSyncResult(
     PollSyncStatus Status,
@@ -25,7 +26,8 @@ public sealed record PollSyncResult(
     PollSyncErrorCode ErrorCode = PollSyncErrorCode.None,
     string? ErrorMessage = null,
     bool IsTransientFailure = false,
-    IReadOnlyList<SyncedPollSlot>? EvaluatedSlots = null)
+    IReadOnlyList<SyncedPollSlot>? EvaluatedSlots = null
+)
 {
     public static PollSyncResult Success(
         int evaluated,
@@ -34,20 +36,50 @@ public sealed record PollSyncResult(
         string? title = null,
         string? responseId = null,
         Instant? latestEnd = null,
-        IReadOnlyList<SyncedPollSlot>? evaluatedSlots = null) =>
-        new(PollSyncStatus.Synced, evaluated, available, maybe, title, responseId, latestEnd, EvaluatedSlots: evaluatedSlots);
+        IReadOnlyList<SyncedPollSlot>? evaluatedSlots = null
+    ) =>
+        new(
+            PollSyncStatus.Synced,
+            evaluated,
+            available,
+            maybe,
+            title,
+            responseId,
+            latestEnd,
+            EvaluatedSlots: evaluatedSlots
+        );
 
-    public static PollSyncResult Archived(string? title = null, Instant? latestEnd = null, string? reason = null) =>
-        new(PollSyncStatus.Archived, PollTitle: title, LatestCandidateEndAt: latestEnd, ErrorMessage: reason);
+    public static PollSyncResult Archived(
+        string? title = null,
+        Instant? latestEnd = null,
+        string? reason = null
+    ) =>
+        new(
+            PollSyncStatus.Archived,
+            PollTitle: title,
+            LatestCandidateEndAt: latestEnd,
+            ErrorMessage: reason
+        );
 
     public static PollSyncResult Failure(
         PollSyncErrorCode code,
         string message,
-        bool transient = false) =>
-        new(PollSyncStatus.Failed, ErrorCode: code, ErrorMessage: message, IsTransientFailure: transient);
+        bool transient = false
+    ) =>
+        new(
+            PollSyncStatus.Failed,
+            ErrorCode: code,
+            ErrorMessage: message,
+            IsTransientFailure: transient
+        );
 
     public static PollSyncResult ActionRequired(PollSyncErrorCode code, string message) =>
-        new(PollSyncStatus.ActionRequired, ErrorCode: code, ErrorMessage: message, IsTransientFailure: false);
+        new(
+            PollSyncStatus.ActionRequired,
+            ErrorCode: code,
+            ErrorMessage: message,
+            IsTransientFailure: false
+        );
 }
 
 public interface IPollConnector

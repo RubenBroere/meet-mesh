@@ -14,10 +14,9 @@ public sealed class OpenApiDevOnlyTests(MeetMeshWebApplicationFactory factory)
     public async Task OpenApiAndScalar_AreDisabled_OutsideDevelopment()
     {
         // MeetMeshWebApplicationFactory boots in the "Testing" environment (non-Development)
-        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions
-        {
-            AllowAutoRedirect = false
-        });
+        using var client = factory.CreateClient(
+            new WebApplicationFactoryClientOptions { AllowAutoRedirect = false }
+        );
 
         var openApiResponse = await client.GetAsync("/openapi/v1.json");
         var openApiBody = await openApiResponse.Content.ReadAsStringAsync();
@@ -40,14 +39,16 @@ public sealed class OpenApiDevOnlyTests(MeetMeshWebApplicationFactory factory)
                 builder.UseSetting("MeetMesh:PublicBaseUrl", "https://meet-mesh.example.com");
             });
 
-            using var client = prodFactory.CreateClient(new WebApplicationFactoryClientOptions
-            {
-                AllowAutoRedirect = false
-            });
+            using var client = prodFactory.CreateClient(
+                new WebApplicationFactoryClientOptions { AllowAutoRedirect = false }
+            );
 
             var openApiResponse = await client.GetAsync("/openapi/v1.json");
             var openApiBody = await openApiResponse.Content.ReadAsStringAsync();
-            Assert.NotEqual("application/json", openApiResponse.Content.Headers.ContentType?.MediaType);
+            Assert.NotEqual(
+                "application/json",
+                openApiResponse.Content.Headers.ContentType?.MediaType
+            );
             Assert.DoesNotContain("\"openapi\"", openApiBody, StringComparison.OrdinalIgnoreCase);
 
             var scalarResponse = await client.GetAsync("/api-docs/");
@@ -71,10 +72,9 @@ public sealed class OpenApiDevOnlyTests(MeetMeshWebApplicationFactory factory)
                 builder.UseEnvironment("Development");
             });
 
-            using var client = devFactory.CreateClient(new WebApplicationFactoryClientOptions
-            {
-                AllowAutoRedirect = true
-            });
+            using var client = devFactory.CreateClient(
+                new WebApplicationFactoryClientOptions { AllowAutoRedirect = true }
+            );
 
             var openApiResponse = await client.GetAsync("/openapi/v1.json");
             Assert.Equal(HttpStatusCode.OK, openApiResponse.StatusCode);
@@ -99,11 +99,16 @@ public sealed class OpenApiDevOnlyTests(MeetMeshWebApplicationFactory factory)
             Assert.Equal("string", instantSchema.GetProperty("type").GetString());
             Assert.Equal("date-time", instantSchema.GetProperty("format").GetString());
 
-            var isoDayEnum = schemas.GetProperty("IsoDayOfWeek").GetProperty("enum")
+            var isoDayEnum = schemas
+                .GetProperty("IsoDayOfWeek")
+                .GetProperty("enum")
                 .EnumerateArray()
                 .Select(e => e.GetString())
                 .ToList();
-            Assert.Equal(["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"], isoDayEnum);
+            Assert.Equal(
+                ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"],
+                isoDayEnum
+            );
 
             var consecutiveFailuresType = schemas
                 .GetProperty("SyncedPollDto")
@@ -117,7 +122,9 @@ public sealed class OpenApiDevOnlyTests(MeetMeshWebApplicationFactory factory)
             Assert.Equal(HttpStatusCode.OK, scalarResponse.StatusCode);
             var scalarHtml = await scalarResponse.Content.ReadAsStringAsync();
             Assert.Contains("scalar", scalarHtml, StringComparison.OrdinalIgnoreCase);
-            Assert.True(scalarResponse.Headers.TryGetValues("Content-Security-Policy", out var cspValues));
+            Assert.True(
+                scalarResponse.Headers.TryGetValues("Content-Security-Policy", out var cspValues)
+            );
             Assert.Contains("unsafe-inline", string.Join(" ", cspValues), StringComparison.Ordinal);
         }
         finally

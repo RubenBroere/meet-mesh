@@ -49,16 +49,35 @@ public sealed class IcsCalendarParserTests
 
         var window = new Interval(
             Instant.FromUtc(2026, 12, 14, 0, 0),
-            Instant.FromUtc(2026, 12, 16, 0, 0));
+            Instant.FromUtc(2026, 12, 16, 0, 0)
+        );
 
         var parsed = IcsCalendarParser.ParseBusyIntervals(ics, window, "UTC");
 
         Assert.Equal(4, parsed.TotalEventsInFeed);
         // Expected: opaque-1 (Dec 14 10-11), recurring-1 #1 (Dec 14 15-16), recurring-1 #2 (Dec 15 15-16)
         Assert.Equal(3, parsed.BusyIntervals.Count);
-        Assert.Contains(new Interval(Instant.FromUtc(2026, 12, 14, 10, 0), Instant.FromUtc(2026, 12, 14, 11, 0)), parsed.BusyIntervals);
-        Assert.Contains(new Interval(Instant.FromUtc(2026, 12, 14, 15, 0), Instant.FromUtc(2026, 12, 14, 16, 0)), parsed.BusyIntervals);
-        Assert.Contains(new Interval(Instant.FromUtc(2026, 12, 15, 15, 0), Instant.FromUtc(2026, 12, 15, 16, 0)), parsed.BusyIntervals);
+        Assert.Contains(
+            new Interval(
+                Instant.FromUtc(2026, 12, 14, 10, 0),
+                Instant.FromUtc(2026, 12, 14, 11, 0)
+            ),
+            parsed.BusyIntervals
+        );
+        Assert.Contains(
+            new Interval(
+                Instant.FromUtc(2026, 12, 14, 15, 0),
+                Instant.FromUtc(2026, 12, 14, 16, 0)
+            ),
+            parsed.BusyIntervals
+        );
+        Assert.Contains(
+            new Interval(
+                Instant.FromUtc(2026, 12, 15, 15, 0),
+                Instant.FromUtc(2026, 12, 15, 16, 0)
+            ),
+            parsed.BusyIntervals
+        );
     }
 
     [Fact]
@@ -79,7 +98,8 @@ public sealed class IcsCalendarParserTests
 
         var window = new Interval(
             Instant.FromUtc(2026, 12, 13, 0, 0),
-            Instant.FromUtc(2026, 12, 16, 0, 0));
+            Instant.FromUtc(2026, 12, 16, 0, 0)
+        );
 
         // Europe/Amsterdam in December is CET (UTC+1)
         var parsed = IcsCalendarParser.ParseBusyIntervals(ics, window, "Europe/Amsterdam");
@@ -138,15 +158,26 @@ public sealed class IcsCalendarParserTests
 
         var window = new Interval(
             Instant.FromUtc(2026, 12, 14, 0, 0),
-            Instant.FromUtc(2026, 12, 16, 0, 0));
+            Instant.FromUtc(2026, 12, 16, 0, 0)
+        );
 
         // SummaryOnly with Include="Ruben" only matches e4 (all-day) unless ignored
-        var summaryFilter = new CalendarEventFilter("Ruben", null, CalendarEventFilterFields.SummaryOnly, ignoreAllDayEvents: true);
+        var summaryFilter = new CalendarEventFilter(
+            "Ruben",
+            null,
+            CalendarEventFilterFields.SummaryOnly,
+            ignoreAllDayEvents: true
+        );
         var parsedSummary = IcsCalendarParser.ParseBusyIntervals(ics, window, "UTC", summaryFilter);
         Assert.Empty(parsedSummary.BusyIntervals);
 
         // SummaryDescriptionLocation with Include="Ruben", Exclude="Optional", IgnoreAllDay=true -> matches only e1!
-        var fullFilter = new CalendarEventFilter("Ruben", "Optional", CalendarEventFilterFields.SummaryDescriptionLocation, ignoreAllDayEvents: true);
+        var fullFilter = new CalendarEventFilter(
+            "Ruben",
+            "Optional",
+            CalendarEventFilterFields.SummaryDescriptionLocation,
+            ignoreAllDayEvents: true
+        );
         var parsedFull = IcsCalendarParser.ParseBusyIntervals(ics, window, "UTC", fullFilter);
         Assert.Single(parsedFull.BusyIntervals);
         Assert.Equal(Instant.FromUtc(2026, 12, 14, 10, 0), parsedFull.BusyIntervals[0].Start);
@@ -178,7 +209,8 @@ public sealed class IcsCalendarParserTests
 
         var window = new Interval(
             Instant.FromUtc(2026, 12, 14, 0, 0),
-            Instant.FromUtc(2026, 12, 15, 0, 0));
+            Instant.FromUtc(2026, 12, 15, 0, 0)
+        );
 
         var parsed = IcsCalendarParser.ParseBusyIntervals(ics, window, "UTC");
         Assert.Single(parsed.BusyIntervals);
@@ -204,9 +236,11 @@ public sealed class IcsCalendarParserTests
 
         var window = new Interval(
             Instant.FromUtc(2026, 12, 14, 0, 0),
-            Instant.FromUtc(2026, 12, 30, 0, 0));
+            Instant.FromUtc(2026, 12, 30, 0, 0)
+        );
 
         Assert.Throws<InvalidOperationException>(() =>
-            IcsCalendarParser.ParseBusyIntervals(ics, window, "UTC"));
+            IcsCalendarParser.ParseBusyIntervals(ics, window, "UTC")
+        );
     }
 }

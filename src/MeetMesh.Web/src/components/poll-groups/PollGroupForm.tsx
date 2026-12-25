@@ -3,11 +3,7 @@ import {
   useCreatePollGroup,
   useUpdatePollGroup,
 } from '../../generated/endpoints/poll-groups/poll-groups';
-import type {
-  PollGroupCalendarRule,
-  UpsertPollGroupRequest,
-  UserSettingsDto,
-} from '../../types';
+import type { PollGroupCalendarRule, UpsertPollGroupRequest, UserSettingsDto } from '../../types';
 import { EventBufferFields, parseOptionalBufferText } from '../EventBufferFields';
 import { AlertNotice } from '../ui/AlertNotice';
 import { normalizeAndValidateWindows, WorkingWindowsEditor } from '../WorkingWindowsEditor';
@@ -49,10 +45,7 @@ export function PollGroupForm({
   const participantNameId = useId();
   const participantEmailId = useId();
 
-  const updateCalendarRule = (
-    item: UnifiedCalendarItem,
-    patch: Partial<PollGroupCalendarRule>,
-  ) => {
+  const updateCalendarRule = (item: UnifiedCalendarItem, patch: Partial<PollGroupCalendarRule>) => {
     const key = ruleMapKey(item.sourceKind, item.calendarKey);
     const existing: PollGroupCalendarRule = form.rulesByKey[key] ?? {
       sourceKind: item.sourceKind,
@@ -308,11 +301,7 @@ export function PollGroupForm({
         <button type="button" onClick={onClose} className="btn">
           Cancel
         </button>
-        <button
-          type="submit"
-          disabled={saving || !calendarsLoaded}
-          className="btn btn-primary"
-        >
+        <button type="submit" disabled={saving || !calendarsLoaded} className="btn btn-primary">
           {saving ? 'Saving…' : editingGroupId === 'new' ? 'Create group' : 'Save changes'}
         </button>
       </div>

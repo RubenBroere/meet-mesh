@@ -40,7 +40,7 @@ export function AlertNotice({
   return (
     <div
       role={effectiveRole}
-      className={`flex flex-wrap items-center justify-between gap-2.5 rounded-[var(--radius-control)] border border-border-strong border-l-[3px] bg-surface px-3 py-2 text-[12px] leading-[18px] ${LEFT_BAR[tone]} ${TEXT_COLOR[tone]} ${className}`}
+      className={`flex flex-wrap items-center justify-between gap-2.5 rounded-[var(--radius-control)] border border-l-[3px] border-border-strong bg-surface px-3 py-2 text-[12px] leading-[18px] ${LEFT_BAR[tone]} ${TEXT_COLOR[tone]} ${className}`}
     >
       <div className="min-w-0 flex-1">{children}</div>
       {(actions || onDismiss) && (

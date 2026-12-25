@@ -26,11 +26,16 @@ public static class OutboundUrlValidator
         return trimmed;
     }
 
-    public static async Task<(bool IsValid, Uri? NormalizedUri, string? Error)> ValidateOutboundUrlAsync(
+    public static async Task<(
+        bool IsValid,
+        Uri? NormalizedUri,
+        string? Error
+    )> ValidateOutboundUrlAsync(
         string? rawUrl,
         bool allowPrivateAndHttp,
         bool normalizeWebcal = false,
-        CancellationToken ct = default)
+        CancellationToken ct = default
+    )
     {
         if (string.IsNullOrWhiteSpace(rawUrl))
         {
@@ -50,16 +55,22 @@ public static class OutboundUrlValidator
 
         if (!allowPrivateAndHttp && uri.Scheme != Uri.UriSchemeHttps)
         {
-            return (false, null, normalizeWebcal
-                ? "URL must use HTTPS (or webcal://)."
-                : "URL must use HTTPS.");
+            return (
+                false,
+                null,
+                normalizeWebcal ? "URL must use HTTPS (or webcal://)." : "URL must use HTTPS."
+            );
         }
 
         if (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp)
         {
-            return (false, null, normalizeWebcal
-                ? "URL must use http, https, or webcal."
-                : "URL must use http or https.");
+            return (
+                false,
+                null,
+                normalizeWebcal
+                    ? "URL must use http, https, or webcal."
+                    : "URL must use http or https."
+            );
         }
 
         if (!allowPrivateAndHttp && uri.Port != 443)
@@ -70,10 +81,12 @@ public static class OutboundUrlValidator
         if (!allowPrivateAndHttp)
         {
             var host = uri.DnsSafeHost.TrimEnd('.');
-            if (string.IsNullOrWhiteSpace(host) ||
-                uri.IsLoopback ||
-                string.Equals(host, "localhost", StringComparison.OrdinalIgnoreCase) ||
-                host.EndsWith(".localhost", StringComparison.OrdinalIgnoreCase))
+            if (
+                string.IsNullOrWhiteSpace(host)
+                || uri.IsLoopback
+                || string.Equals(host, "localhost", StringComparison.OrdinalIgnoreCase)
+                || host.EndsWith(".localhost", StringComparison.OrdinalIgnoreCase)
+            )
             {
                 return (false, null, "URL cannot point to localhost or loopback addresses.");
             }
@@ -82,7 +95,11 @@ public static class OutboundUrlValidator
             {
                 if (IsRestrictedAddress(literalAddress))
                 {
-                    return (false, null, "URL resolves to a private, link-local, or loopback IP address.");
+                    return (
+                        false,
+                        null,
+                        "URL resolves to a private, link-local, or loopback IP address."
+                    );
                 }
 
                 return (true, uri, null);
@@ -100,7 +117,11 @@ public static class OutboundUrlValidator
                 {
                     if (IsRestrictedAddress(addr))
                     {
-                        return (false, null, "URL resolves to a private, link-local, or loopback IP address.");
+                        return (
+                            false,
+                            null,
+                            "URL resolves to a private, link-local, or loopback IP address."
+                        );
                     }
                 }
             }
@@ -115,10 +136,12 @@ public static class OutboundUrlValidator
 
     public static bool IsRestrictedAddress(IPAddress address)
     {
-        if (IPAddress.IsLoopback(address) ||
-            address.Equals(IPAddress.Any) ||
-            address.Equals(IPAddress.Broadcast) ||
-            address.Equals(IPAddress.IPv6Any))
+        if (
+            IPAddress.IsLoopback(address)
+            || address.Equals(IPAddress.Any)
+            || address.Equals(IPAddress.Broadcast)
+            || address.Equals(IPAddress.IPv6Any)
+        )
         {
             return true;
         }
@@ -193,7 +216,12 @@ public static class OutboundUrlValidator
             }
 
             // Benchmarking (2001:2::/48) and IETF protocol assignments (2001::/23)
-            if (bytes[0] == 0x20 && bytes[1] == 0x01 && bytes[2] == 0x00 && (bytes[3] & 0xFE) == 0x00)
+            if (
+                bytes[0] == 0x20
+                && bytes[1] == 0x01
+                && bytes[2] == 0x00
+                && (bytes[3] & 0xFE) == 0x00
+            )
             {
                 return true;
             }
@@ -209,21 +237,36 @@ public static class OutboundUrlValidator
             return true;
         }
 
-        byte b0 = bytes[0], b1 = bytes[1], b2 = bytes[2];
-        return b0 == 0 ||                                       // 0.0.0.0/8 ("this network")
-               b0 == 10 ||                                      // 10.0.0.0/8 (RFC 1918)
-               (b0 == 100 && b1 >= 64 && b1 <= 127) ||          // 100.64.0.0/10 (CGNAT)
-               b0 == 127 ||                                     // 127.0.0.0/8 (Loopback)
-               (b0 == 169 && b1 == 254) ||                      // 169.254.0.0/16 (Link-local / cloud metadata)
-               (b0 == 172 && b1 >= 16 && b1 <= 31) ||           // 172.16.0.0/12 (RFC 1918)
-               (b0 == 192 && b1 == 0 && b2 == 0) ||             // 192.0.0.0/24 (IETF protocol)
-               (b0 == 192 && b1 == 0 && b2 == 2) ||             // 192.0.2.0/24 (TEST-NET-1)
-               (b0 == 192 && b1 == 88 && b2 == 99) ||           // 192.88.99.0/24 (6to4 relay)
-               (b0 == 192 && b1 == 168) ||                      // 192.168.0.0/16 (RFC 1918)
-               (b0 == 198 && (b1 == 18 || b1 == 19)) ||         // 198.18.0.0/15 (Benchmarking)
-               (b0 == 198 && b1 == 51 && b2 == 100) ||          // 198.51.100.0/24 (TEST-NET-2)
-               (b0 == 203 && b1 == 0 && b2 == 113) ||           // 203.0.113.0/24 (TEST-NET-3)
-               b0 >= 224;                                       // 224.0.0.0/4 multicast + 240.0.0.0/4 reserved/broadcast
+        byte b0 = bytes[0],
+            b1 = bytes[1],
+            b2 = bytes[2];
+        return b0 == 0
+            || // 0.0.0.0/8 ("this network")
+            b0 == 10
+            || // 10.0.0.0/8 (RFC 1918)
+            (b0 == 100 && b1 >= 64 && b1 <= 127)
+            || // 100.64.0.0/10 (CGNAT)
+            b0 == 127
+            || // 127.0.0.0/8 (Loopback)
+            (b0 == 169 && b1 == 254)
+            || // 169.254.0.0/16 (Link-local / cloud metadata)
+            (b0 == 172 && b1 >= 16 && b1 <= 31)
+            || // 172.16.0.0/12 (RFC 1918)
+            (b0 == 192 && b1 == 0 && b2 == 0)
+            || // 192.0.0.0/24 (IETF protocol)
+            (b0 == 192 && b1 == 0 && b2 == 2)
+            || // 192.0.2.0/24 (TEST-NET-1)
+            (b0 == 192 && b1 == 88 && b2 == 99)
+            || // 192.88.99.0/24 (6to4 relay)
+            (b0 == 192 && b1 == 168)
+            || // 192.168.0.0/16 (RFC 1918)
+            (b0 == 198 && (b1 == 18 || b1 == 19))
+            || // 198.18.0.0/15 (Benchmarking)
+            (b0 == 198 && b1 == 51 && b2 == 100)
+            || // 198.51.100.0/24 (TEST-NET-2)
+            (b0 == 203 && b1 == 0 && b2 == 113)
+            || // 203.0.113.0/24 (TEST-NET-3)
+            b0 >= 224; // 224.0.0.0/4 multicast + 240.0.0.0/4 reserved/broadcast
     }
 
     private static bool IsAllZero(ReadOnlySpan<byte> bytes, int start, int length)

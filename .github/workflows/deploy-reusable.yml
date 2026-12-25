@@ -10,7 +10,7 @@ on:
       expected_version:
         description: Expected /health version
         required: false
-        default: ""
+        default: ''
         type: string
       environment:
         description: Target environment
@@ -20,7 +20,7 @@ on:
       reason:
         description: Deploy reason
         required: false
-        default: ""
+        default: ''
         type: string
 
 permissions:

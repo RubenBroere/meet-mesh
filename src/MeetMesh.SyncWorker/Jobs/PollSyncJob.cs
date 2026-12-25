@@ -24,11 +24,16 @@ public interface IPollSyncLockProvider
     Task<IDisposable> AcquireAsync(Guid syncedPollId, TimeSpan timeout, CancellationToken ct);
 }
 
-public sealed class HangfirePollSyncLockProvider(IServiceProvider serviceProvider) : IPollSyncLockProvider
+public sealed class HangfirePollSyncLockProvider(IServiceProvider serviceProvider)
+    : IPollSyncLockProvider
 {
     private readonly ConcurrentDictionary<Guid, SemaphoreSlim> _localLocks = new();
 
-    public async Task<IDisposable> AcquireAsync(Guid syncedPollId, TimeSpan timeout, CancellationToken ct)
+    public async Task<IDisposable> AcquireAsync(
+        Guid syncedPollId,
+        TimeSpan timeout,
+        CancellationToken ct
+    )
     {
         var storage = serviceProvider.GetService<JobStorage>();
         if (storage is not null)
@@ -36,7 +41,10 @@ public sealed class HangfirePollSyncLockProvider(IServiceProvider serviceProvide
             var connection = storage.GetConnection();
             try
             {
-                var distributedLock = connection.AcquireDistributedLock($"meet-mesh:poll-sync:{syncedPollId:N}", timeout);
+                var distributedLock = connection.AcquireDistributedLock(
+                    $"meet-mesh:poll-sync:{syncedPollId:N}",
+                    timeout
+                );
                 return new CompositeDisposable(distributedLock, connection);
             }
             catch
@@ -56,7 +64,8 @@ public sealed class HangfirePollSyncLockProvider(IServiceProvider serviceProvide
         return new SemaphoreReleaser(semaphore);
     }
 
-    private sealed class CompositeDisposable(IDisposable primary, IDisposable secondary) : IDisposable
+    private sealed class CompositeDisposable(IDisposable primary, IDisposable secondary)
+        : IDisposable
     {
         public void Dispose()
         {
@@ -90,18 +99,20 @@ public sealed class ProviderRateLimiterRegistry : IDisposable
                 PollProvider.Datumprikker => (3, 2),
                 PollProvider.LettuceMeet => (10, 5),
                 PollProvider.Timeful => (10, 5),
-                _ => (10, 5)
+                _ => (10, 5),
             };
 
-            return new TokenBucketRateLimiter(new TokenBucketRateLimiterOptions
-            {
-                TokenLimit = tokenLimit,
-                TokensPerPeriod = tokensPerPeriod,
-                ReplenishmentPeriod = TimeSpan.FromSeconds(5),
-                QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
-                QueueLimit = 50,
-                AutoReplenishment = true
-            });
+            return new TokenBucketRateLimiter(
+                new TokenBucketRateLimiterOptions
+                {
+                    TokenLimit = tokenLimit,
+                    TokensPerPeriod = tokensPerPeriod,
+                    ReplenishmentPeriod = TimeSpan.FromSeconds(5),
+                    QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
+                    QueueLimit = 50,
+                    AutoReplenishment = true,
+                }
+            );
         });
 
         return limiter.AcquireAsync(1, ct);
@@ -125,7 +136,8 @@ public sealed class PollSyncJob(
     ProviderRateLimiterRegistry rateLimiters,
     IPollSyncLockProvider lockProvider,
     IClock clock,
-    ILogger<PollSyncJob> logger) : IPollSyncJob
+    ILogger<PollSyncJob> logger
+) : IPollSyncJob
 {
     private const int MaxTitleLength = 320;
     private const int MaxExternalResponseIdLength = 256;
@@ -139,8 +151,8 @@ public sealed class PollSyncJob(
         // Lock per poll ID (never globally) so different users/polls sync concurrently
         using var pollLock = await lockProvider.AcquireAsync(syncedPollId, PerPollLockTimeout, ct);
 
-        var poll = await db.SyncedPolls
-            .Include(p => p.PollGroup)
+        var poll = await db
+            .SyncedPolls.Include(p => p.PollGroup)
             .Include(p => p.User)
                 .ThenInclude(u => u.Settings)
             .Include(p => p.User)
@@ -149,7 +161,10 @@ public sealed class PollSyncJob(
 
         if (poll is null || !poll.IsEnabled)
         {
-            logger.LogInformation("Skipping sync for poll {PollId}: not found or disabled.", syncedPollId);
+            logger.LogInformation(
+                "Skipping sync for poll {PollId}: not found or disabled.",
+                syncedPollId
+            );
             return;
         }
 
@@ -171,14 +186,16 @@ public sealed class PollSyncJob(
         using var lease = await rateLimiters.AcquireAsync(poll.Provider, ct);
         if (!lease.IsAcquired)
         {
-            throw new TransientPollSyncException($"Rate limit queue saturated for {poll.Provider}; retrying via Hangfire.");
+            throw new TransientPollSyncException(
+                $"Rate limit queue saturated for {poll.Provider}; retrying via Hangfire."
+            );
         }
 
         var attempt = new PollSyncAttempt
         {
             SyncedPollId = poll.Id,
             StartedAt = now,
-            Status = PollSyncStatus.Syncing
+            Status = PollSyncStatus.Syncing,
         };
 
         poll.SyncStatus = PollSyncStatus.Syncing;
@@ -188,7 +205,11 @@ public sealed class PollSyncJob(
 
         try
         {
-            var hasCalendarSource = await busyIntervalService.HasAnyCalendarSourceAsync(poll.UserId, queryPlan, ct);
+            var hasCalendarSource = await busyIntervalService.HasAnyCalendarSourceAsync(
+                poll.UserId,
+                queryPlan,
+                ct
+            );
             if (!hasCalendarSource)
             {
                 await RecordOutcomeAsync(
@@ -197,8 +218,10 @@ public sealed class PollSyncJob(
                     userSettings,
                     PollSyncResult.ActionRequired(
                         PollSyncErrorCode.CalendarNotConnected,
-                        "Connect Google Calendar or subscribe to a URL calendar (.ics) before syncing external polls."),
-                    ct);
+                        "Connect Google Calendar or subscribe to a URL calendar (.ics) before syncing external polls."
+                    ),
+                    ct
+                );
                 return;
             }
 
@@ -211,8 +234,10 @@ public sealed class PollSyncJob(
                     userSettings,
                     PollSyncResult.Failure(
                         PollSyncErrorCode.UnexpectedError,
-                        $"No connector registered for provider {poll.Provider}."),
-                    ct);
+                        $"No connector registered for provider {poll.Provider}."
+                    ),
+                    ct
+                );
                 return;
             }
 
@@ -225,15 +250,21 @@ public sealed class PollSyncJob(
                 }
                 catch (Exception ex)
                 {
-                    logger.LogWarning(ex, "Could not decrypt provider token for poll {PollId}; failing closed with ActionRequired.", poll.Id);
+                    logger.LogWarning(
+                        ex,
+                        "Could not decrypt provider token for poll {PollId}; failing closed with ActionRequired.",
+                        poll.Id
+                    );
                     await RecordOutcomeAsync(
                         poll,
                         attempt,
                         userSettings,
                         PollSyncResult.ActionRequired(
                             PollSyncErrorCode.AuthRequired,
-                            "Stored provider token could not be decrypted. Please re-enter or clear your session token for this poll."),
-                        ct);
+                            "Stored provider token could not be decrypted. Please re-enter or clear your session token for this poll."
+                        ),
+                        ct
+                    );
                     return;
                 }
             }
@@ -245,12 +276,14 @@ public sealed class PollSyncJob(
                     poll,
                     effectiveSettings,
                     decryptedToken,
-                    (window, token) => busyIntervalService.GetBusyIntervalsAsync(
-                        poll.UserId,
-                        window,
-                        effectiveSettings.TimeZoneId,
-                        queryPlan,
-                        token),
+                    (window, token) =>
+                        busyIntervalService.GetBusyIntervalsAsync(
+                            poll.UserId,
+                            window,
+                            effectiveSettings.TimeZoneId,
+                            queryPlan,
+                            token
+                        ),
                     ParticipantName: poll.ResolveEffectiveParticipantName(poll.User),
                     ParticipantEmail: poll.ResolveEffectiveParticipantEmail(poll.User),
                     RespectWorkingHours: poll.ResolveEffectiveRespectWorkingHours(),
@@ -261,13 +294,17 @@ public sealed class PollSyncJob(
                         var updateNow = clock.GetCurrentInstant();
                         poll.ExternalResponseId = safeId;
                         poll.UpdatedAt = updateNow;
-                        await db.SyncedPolls
-                            .Where(p => p.Id == poll.Id)
-                            .ExecuteUpdateAsync(setters => setters
-                                .SetProperty(p => p.ExternalResponseId, safeId)
-                                .SetProperty(p => p.UpdatedAt, updateNow),
-                                token);
-                    });
+                        await db
+                            .SyncedPolls.Where(p => p.Id == poll.Id)
+                            .ExecuteUpdateAsync(
+                                setters =>
+                                    setters
+                                        .SetProperty(p => p.ExternalResponseId, safeId)
+                                        .SetProperty(p => p.UpdatedAt, updateNow),
+                                token
+                            );
+                    }
+                );
 
                 result = await connector.SyncAsync(syncContext, ct);
             }
@@ -277,10 +314,15 @@ public sealed class PollSyncJob(
             }
             catch (GoogleCalendarAuthException ex)
             {
-                logger.LogWarning(ex, "Google Calendar authorization failed while syncing poll {PollId}; marking ActionRequired.", poll.Id);
+                logger.LogWarning(
+                    ex,
+                    "Google Calendar authorization failed while syncing poll {PollId}; marking ActionRequired.",
+                    poll.Id
+                );
                 result = PollSyncResult.ActionRequired(
                     PollSyncErrorCode.CalendarAuthFailed,
-                    ex.Message);
+                    ex.Message
+                );
             }
             catch (Exception ex)
             {
@@ -288,7 +330,8 @@ public sealed class PollSyncJob(
                 result = PollSyncResult.Failure(
                     PollSyncErrorCode.UnexpectedError,
                     ex.Message,
-                    transient: true);
+                    transient: true
+                );
             }
 
             await RecordOutcomeAsync(poll, attempt, userSettings, result, ct);
@@ -296,12 +339,17 @@ public sealed class PollSyncJob(
             if (result.Status == PollSyncStatus.Failed && result.IsTransientFailure)
             {
                 // Surface exception to Hangfire so exponential retry kicks in for transient errors
-                throw new TransientPollSyncException(result.ErrorMessage ?? "Transient poll sync failure.");
+                throw new TransientPollSyncException(
+                    result.ErrorMessage ?? "Transient poll sync failure."
+                );
             }
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
-            logger.LogInformation("Poll sync {PollId} canceled due to worker shutdown; resetting status to Pending.", poll.Id);
+            logger.LogInformation(
+                "Poll sync {PollId} canceled due to worker shutdown; resetting status to Pending.",
+                poll.Id
+            );
             await ResetCanceledAttemptAsync(poll, attempt);
             throw;
         }
@@ -322,14 +370,25 @@ public sealed class PollSyncJob(
         }
         catch (Exception ex)
         {
-            logger.LogWarning(ex, "Could not reset Syncing state for canceled poll {PollId}; maintenance job will recover it.", poll.Id);
+            logger.LogWarning(
+                ex,
+                "Could not reset Syncing state for canceled poll {PollId}; maintenance job will recover it.",
+                poll.Id
+            );
         }
     }
 
-    internal static UserSettings ResolveEffectiveSettings(UserSettings userSettings, SyncedPoll poll)
+    internal static UserSettings ResolveEffectiveSettings(
+        UserSettings userSettings,
+        SyncedPoll poll
+    )
     {
         var group = poll.PollGroup;
-        if (group is null && !poll.BufferBeforeMinutes.HasValue && !poll.BufferAfterMinutes.HasValue)
+        if (
+            group is null
+            && !poll.BufferBeforeMinutes.HasValue
+            && !poll.BufferAfterMinutes.HasValue
+        )
         {
             return userSettings;
         }
@@ -347,7 +406,7 @@ public sealed class PollSyncJob(
             BufferAfterMinutes = poll.ResolveEffectiveBufferAfterMinutes(userSettings),
             WeeklyWindows = windows,
             FailureWebhookUrl = userSettings.FailureWebhookUrl,
-            UpdatedAt = userSettings.UpdatedAt
+            UpdatedAt = userSettings.UpdatedAt,
         };
     }
 
@@ -356,7 +415,8 @@ public sealed class PollSyncJob(
         PollSyncAttempt attempt,
         UserSettings settings,
         PollSyncResult result,
-        CancellationToken ct)
+        CancellationToken ct
+    )
     {
         var completedAt = clock.GetCurrentInstant();
         var safeError = TruncateOrNull(result.ErrorMessage, MaxErrorMessageLength);
@@ -379,7 +439,10 @@ public sealed class PollSyncJob(
 
         if (!string.IsNullOrWhiteSpace(result.ExternalResponseId))
         {
-            poll.ExternalResponseId = TruncateOrNull(result.ExternalResponseId.Trim(), MaxExternalResponseIdLength);
+            poll.ExternalResponseId = TruncateOrNull(
+                result.ExternalResponseId.Trim(),
+                MaxExternalResponseIdLength
+            );
         }
 
         if (result.LatestCandidateEndAt.HasValue)
@@ -419,10 +482,16 @@ public sealed class PollSyncJob(
 
         // Deduplicate failure webhooks: notify immediately on non-transient/ActionRequired errors,
         // and only once Hangfire retries are exhausted (every Nth failure) for transient errors.
-        var shouldNotify = result.Status is PollSyncStatus.Failed or PollSyncStatus.ActionRequired &&
-                           !string.IsNullOrWhiteSpace(settings.FailureWebhookUrl) &&
-                           (!result.IsTransientFailure ||
-                            (poll.ConsecutiveFailures > 0 && poll.ConsecutiveFailures % TransientWebhookFailureThreshold == 0));
+        var shouldNotify =
+            result.Status is PollSyncStatus.Failed or PollSyncStatus.ActionRequired
+            && !string.IsNullOrWhiteSpace(settings.FailureWebhookUrl)
+            && (
+                !result.IsTransientFailure
+                || (
+                    poll.ConsecutiveFailures > 0
+                    && poll.ConsecutiveFailures % TransientWebhookFailureThreshold == 0
+                )
+            );
 
         if (shouldNotify)
         {
@@ -431,7 +500,8 @@ public sealed class PollSyncJob(
                 poll,
                 result.ErrorCode,
                 safeError ?? "Poll sync failed.",
-                ct);
+                ct
+            );
         }
     }
 

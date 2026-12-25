@@ -18,20 +18,22 @@ public static class OpenApiExtensions
     {
         services.AddOpenApi(DocumentName, options =>
         {
-            options.AddDocumentTransformer((document, _, _) =>
-            {
-                document.Info = new OpenApiInfo
+            options.AddDocumentTransformer(
+                (document, _, _) =>
                 {
-                    Title = "MeetMesh API",
-                    Version = DocumentName,
-                    Description =
-                        "Development-only OpenAPI specification for MeetMesh. " +
-                        "Authenticated endpoints use the HttpOnly `meet-mesh.session` cookie issued by local sign-in, " +
-                        "and state-changing `/api/*` mutations require the `X-Requested-With: XMLHttpRequest` CSRF header."
-                };
+                    document.Info = new OpenApiInfo
+                    {
+                        Title = "MeetMesh API",
+                        Version = DocumentName,
+                        Description =
+                            "Development-only OpenAPI specification for MeetMesh. "
+                            + "Authenticated endpoints use the HttpOnly `meet-mesh.session` cookie issued by local sign-in, "
+                            + "and state-changing `/api/*` mutations require the `X-Requested-With: XMLHttpRequest` CSRF header.",
+                    };
 
-                return Task.CompletedTask;
-            });
+                    return Task.CompletedTask;
+                }
+            );
 
             options.AddSchemaTransformer<NodaTimeOpenApiSchemaTransformer>();
             options.AddSchemaTransformer<RequiredPropertiesSchemaTransformer>();
@@ -42,17 +44,19 @@ public static class OpenApiExtensions
 
     public static IEndpointRouteBuilder MapMeetMeshDevApiDocs(
         this IEndpointRouteBuilder app,
-        bool includeScalarUi)
+        bool includeScalarUi
+    )
     {
         app.MapOpenApi(OpenApiRoutePattern).AllowAnonymous();
 
         if (includeScalarUi)
         {
             app.MapScalarApiReference(ScalarRoutePrefix, options =>
-            {
-                options.WithTitle("MeetMesh API (Dev)");
-                options.WithOpenApiRoutePattern(OpenApiRoutePattern);
-            }).AllowAnonymous();
+                {
+                    options.WithTitle("MeetMesh API (Dev)");
+                    options.WithOpenApiRoutePattern(OpenApiRoutePattern);
+                })
+                .AllowAnonymous();
         }
 
         return app;
@@ -69,13 +73,14 @@ internal sealed class NodaTimeOpenApiSchemaTransformer : IOpenApiSchemaTransform
         nameof(IsoDayOfWeek.Thursday),
         nameof(IsoDayOfWeek.Friday),
         nameof(IsoDayOfWeek.Saturday),
-        nameof(IsoDayOfWeek.Sunday)
+        nameof(IsoDayOfWeek.Sunday),
     ];
 
     public Task TransformAsync(
         OpenApiSchema schema,
         OpenApiSchemaTransformerContext context,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken
+    )
     {
         var rawType = context.JsonTypeInfo.Type;
         var targetType = Nullable.GetUnderlyingType(rawType) ?? rawType;
@@ -100,7 +105,11 @@ internal sealed class NodaTimeOpenApiSchemaTransformer : IOpenApiSchemaTransform
         {
             schema.Type = JsonSchemaType.String;
         }
-        else if (IsNumericType(targetType) && schema.Type is { } numericType && numericType.HasFlag(JsonSchemaType.String))
+        else if (
+            IsNumericType(targetType)
+            && schema.Type is { } numericType
+            && numericType.HasFlag(JsonSchemaType.String)
+        )
         {
             // ASP.NET Core web JSON defaults include AllowReadingFromString, which causes
             // OpenAPI to emit ["integer", "string"] + regex pattern; normalize back to pure numeric types.
@@ -112,17 +121,17 @@ internal sealed class NodaTimeOpenApiSchemaTransformer : IOpenApiSchemaTransform
     }
 
     private static bool IsNumericType(Type type) =>
-        type == typeof(byte) ||
-        type == typeof(sbyte) ||
-        type == typeof(short) ||
-        type == typeof(ushort) ||
-        type == typeof(int) ||
-        type == typeof(uint) ||
-        type == typeof(long) ||
-        type == typeof(ulong) ||
-        type == typeof(float) ||
-        type == typeof(double) ||
-        type == typeof(decimal);
+        type == typeof(byte)
+        || type == typeof(sbyte)
+        || type == typeof(short)
+        || type == typeof(ushort)
+        || type == typeof(int)
+        || type == typeof(uint)
+        || type == typeof(long)
+        || type == typeof(ulong)
+        || type == typeof(float)
+        || type == typeof(double)
+        || type == typeof(decimal);
 }
 
 internal sealed class RequiredPropertiesSchemaTransformer : IOpenApiSchemaTransformer
@@ -130,7 +139,8 @@ internal sealed class RequiredPropertiesSchemaTransformer : IOpenApiSchemaTransf
     public Task TransformAsync(
         OpenApiSchema schema,
         OpenApiSchemaTransformerContext context,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken
+    )
     {
         if (schema.Properties is null || schema.Properties.Count == 0)
         {
@@ -138,12 +148,16 @@ internal sealed class RequiredPropertiesSchemaTransformer : IOpenApiSchemaTransf
         }
 
         var clrType = context.JsonTypeInfo.Type;
-        if (clrType.Namespace is null || !clrType.Namespace.StartsWith("MeetMesh.", StringComparison.Ordinal))
+        if (
+            clrType.Namespace is null
+            || !clrType.Namespace.StartsWith("MeetMesh.", StringComparison.Ordinal)
+        )
         {
             return Task.CompletedTask;
         }
 
-        var ctorParams = clrType.GetConstructors(BindingFlags.Public | BindingFlags.Instance)
+        var ctorParams = clrType
+            .GetConstructors(BindingFlags.Public | BindingFlags.Instance)
             .OrderByDescending(c => c.GetParameters().Length)
             .FirstOrDefault()
             ?.GetParameters()
@@ -161,14 +175,22 @@ internal sealed class RequiredPropertiesSchemaTransformer : IOpenApiSchemaTransf
             if (jsonProp.AttributeProvider is PropertyInfo propInfo)
             {
                 var jsonIgnore = propInfo.GetCustomAttribute<JsonIgnoreAttribute>();
-                if (jsonIgnore is { Condition: JsonIgnoreCondition.WhenWritingNull or JsonIgnoreCondition.WhenWritingDefault })
+                if (
+                    jsonIgnore is
+                    {
+                        Condition: JsonIgnoreCondition.WhenWritingNull
+                            or JsonIgnoreCondition.WhenWritingDefault
+                    }
+                )
                 {
                     continue;
                 }
 
-                if (ctorParams is not null &&
-                    ctorParams.TryGetValue(propInfo.Name, out var matchingParam) &&
-                    matchingParam.HasDefaultValue)
+                if (
+                    ctorParams is not null
+                    && ctorParams.TryGetValue(propInfo.Name, out var matchingParam)
+                    && matchingParam.HasDefaultValue
+                )
                 {
                     continue;
                 }

@@ -1,8 +1,4 @@
-import type {
-  DailyWorkingWindow,
-  DayOfWeekName,
-  WorkingWindowAvailability,
-} from '../../types';
+import type { DailyWorkingWindow, DayOfWeekName, WorkingWindowAvailability } from '../../types';
 
 export const DAYS_OF_WEEK: DayOfWeekName[] = [
   'Monday',

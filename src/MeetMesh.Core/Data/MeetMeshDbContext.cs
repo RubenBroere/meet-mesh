@@ -11,7 +11,8 @@ using NodaTime.Serialization.SystemTextJson;
 namespace MeetMesh.Core.Data;
 
 public sealed class MeetMeshDbContext(DbContextOptions<MeetMeshDbContext> options)
-    : DbContext(options), IDataProtectionKeyContext
+    : DbContext(options),
+        IDataProtectionKeyContext
 {
     private static readonly JsonSerializerOptions JsonColumnOptions = CreateJsonColumnOptions();
 
@@ -20,7 +21,7 @@ public sealed class MeetMeshDbContext(DbContextOptions<MeetMeshDbContext> option
         var opts = new JsonSerializerOptions
         {
             PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-            Converters = { new JsonStringEnumConverter() }
+            Converters = { new JsonStringEnumConverter() },
         };
         opts.ConfigureForNodaTime(DateTimeZoneProviders.Tzdb);
         return opts;
@@ -47,8 +48,14 @@ public sealed class MeetMeshDbContext(DbContextOptions<MeetMeshDbContext> option
             e.HasKey(x => x.Id);
             e.Property(x => x.Id).HasColumnName("id");
             e.Property(x => x.Email).HasColumnName("email").HasMaxLength(320).IsRequired();
-            e.Property(x => x.DisplayName).HasColumnName("display_name").HasMaxLength(200).IsRequired();
-            e.Property(x => x.PasswordHash).HasColumnName("password_hash").HasMaxLength(512).IsRequired();
+            e.Property(x => x.DisplayName)
+                .HasColumnName("display_name")
+                .HasMaxLength(200)
+                .IsRequired();
+            e.Property(x => x.PasswordHash)
+                .HasColumnName("password_hash")
+                .HasMaxLength(512)
+                .IsRequired();
             e.Property(x => x.IsAdmin).HasColumnName("is_admin").HasDefaultValue(false);
             e.Property(x => x.IsActive).HasColumnName("is_active").HasDefaultValue(true);
             e.Property(x => x.AccentTheme)
@@ -56,8 +63,13 @@ public sealed class MeetMeshDbContext(DbContextOptions<MeetMeshDbContext> option
                 .HasConversion<string>()
                 .HasMaxLength(32)
                 .HasDefaultValue(AccentTheme.SoftClay);
-            e.Property(x => x.SecurityStamp).HasColumnName("security_stamp").HasMaxLength(64).IsRequired();
-            e.Property(x => x.FailedLoginCount).HasColumnName("failed_login_count").HasDefaultValue(0);
+            e.Property(x => x.SecurityStamp)
+                .HasColumnName("security_stamp")
+                .HasMaxLength(64)
+                .IsRequired();
+            e.Property(x => x.FailedLoginCount)
+                .HasColumnName("failed_login_count")
+                .HasDefaultValue(0);
             e.Property(x => x.LockoutEnd).HasColumnName("lockout_end");
             e.Property(x => x.LastLoginAt).HasColumnName("last_login_at");
             e.Property(x => x.CreatedAt).HasColumnName("created_at");
@@ -71,7 +83,10 @@ public sealed class MeetMeshDbContext(DbContextOptions<MeetMeshDbContext> option
             e.HasKey(x => x.Id);
             e.Property(x => x.Id).HasColumnName("id");
             e.Property(x => x.TokenHash).HasColumnName("token_hash").HasMaxLength(64).IsRequired();
-            e.Property(x => x.Purpose).HasColumnName("purpose").HasConversion<string>().HasMaxLength(32);
+            e.Property(x => x.Purpose)
+                .HasColumnName("purpose")
+                .HasConversion<string>()
+                .HasMaxLength(32);
             e.Property(x => x.Email).HasColumnName("email").HasMaxLength(320).IsRequired();
             e.Property(x => x.DisplayName).HasColumnName("display_name").HasMaxLength(200);
             e.Property(x => x.IsAdmin).HasColumnName("is_admin").HasDefaultValue(false);
@@ -103,8 +118,13 @@ public sealed class MeetMeshDbContext(DbContextOptions<MeetMeshDbContext> option
             e.HasKey(x => x.Id);
             e.Property(x => x.Id).HasColumnName("id");
             e.Property(x => x.UserId).HasColumnName("user_id");
-            e.Property(x => x.GoogleEmail).HasColumnName("google_email").HasMaxLength(320).IsRequired();
-            e.Property(x => x.EncryptedRefreshToken).HasColumnName("encrypted_refresh_token").IsRequired();
+            e.Property(x => x.GoogleEmail)
+                .HasColumnName("google_email")
+                .HasMaxLength(320)
+                .IsRequired();
+            e.Property(x => x.EncryptedRefreshToken)
+                .HasColumnName("encrypted_refresh_token")
+                .IsRequired();
             e.Property(x => x.EncryptedAccessToken).HasColumnName("encrypted_access_token");
             e.Property(x => x.AccessTokenExpiresAt).HasColumnName("access_token_expires_at");
             e.Property(x => x.ConnectedAt).HasColumnName("connected_at");
@@ -124,25 +144,42 @@ public sealed class MeetMeshDbContext(DbContextOptions<MeetMeshDbContext> option
             e.HasKey(x => x.Id);
             e.Property(x => x.Id).HasColumnName("id");
             e.Property(x => x.UserConnectionId).HasColumnName("user_connection_id");
-            e.Property(x => x.GoogleCalendarId).HasColumnName("google_calendar_id").HasMaxLength(320).IsRequired();
+            e.Property(x => x.GoogleCalendarId)
+                .HasColumnName("google_calendar_id")
+                .HasMaxLength(320)
+                .IsRequired();
             e.Property(x => x.Summary).HasColumnName("summary").HasMaxLength(320).IsRequired();
             e.Property(x => x.IsPrimary).HasColumnName("is_primary");
             e.Property(x => x.IsEnabled).HasColumnName("is_enabled");
-            e.Property(x => x.IncludeEventRegex).HasColumnName("include_event_regex").HasMaxLength(500);
-            e.Property(x => x.ExcludeEventRegex).HasColumnName("exclude_event_regex").HasMaxLength(500);
+            e.Property(x => x.IncludeEventRegex)
+                .HasColumnName("include_event_regex")
+                .HasMaxLength(500);
+            e.Property(x => x.ExcludeEventRegex)
+                .HasColumnName("exclude_event_regex")
+                .HasMaxLength(500);
             e.Property(x => x.EventFilterFields)
                 .HasColumnName("event_filter_fields")
                 .HasConversion<string>()
                 .HasMaxLength(32)
                 .HasDefaultValue(CalendarEventFilterFields.SummaryOnly);
-            e.Property(x => x.IgnoreAllDayEvents).HasColumnName("ignore_all_day_events").HasDefaultValue(false);
-            e.Property(x => x.WebhookChannelId).HasColumnName("webhook_channel_id").HasMaxLength(128);
-            e.Property(x => x.WebhookResourceId).HasColumnName("webhook_resource_id").HasMaxLength(256);
-            e.Property(x => x.WebhookChannelToken).HasColumnName("webhook_channel_token").HasMaxLength(256);
+            e.Property(x => x.IgnoreAllDayEvents)
+                .HasColumnName("ignore_all_day_events")
+                .HasDefaultValue(false);
+            e.Property(x => x.WebhookChannelId)
+                .HasColumnName("webhook_channel_id")
+                .HasMaxLength(128);
+            e.Property(x => x.WebhookResourceId)
+                .HasColumnName("webhook_resource_id")
+                .HasMaxLength(256);
+            e.Property(x => x.WebhookChannelToken)
+                .HasColumnName("webhook_channel_token")
+                .HasMaxLength(256);
             e.Property(x => x.WebhookExpiresAt).HasColumnName("webhook_expires_at");
 
             e.HasIndex(x => new { x.UserConnectionId, x.GoogleCalendarId }).IsUnique();
-            e.HasIndex(x => x.WebhookChannelId).IsUnique().HasFilter("webhook_channel_id IS NOT NULL");
+            e.HasIndex(x => x.WebhookChannelId)
+                .IsUnique()
+                .HasFilter("webhook_channel_id IS NOT NULL");
             e.HasIndex(x => x.WebhookExpiresAt).HasFilter("webhook_expires_at IS NOT NULL");
 
             e.HasOne(x => x.UserConnection)
@@ -153,12 +190,16 @@ public sealed class MeetMeshDbContext(DbContextOptions<MeetMeshDbContext> option
 
         var windowsConverter = new ValueConverter<List<DailyWorkingWindow>, string>(
             v => JsonSerializer.Serialize(v, JsonColumnOptions),
-            v => JsonSerializer.Deserialize<List<DailyWorkingWindow>>(v, JsonColumnOptions) ?? Entities.UserSettings.CreateDefaultWindows());
+            v =>
+                JsonSerializer.Deserialize<List<DailyWorkingWindow>>(v, JsonColumnOptions)
+                ?? Entities.UserSettings.CreateDefaultWindows()
+        );
 
         var windowsComparer = new ValueComparer<List<DailyWorkingWindow>>(
             (a, b) => SequencesEqual(a, b),
             v => ComputeSequenceHash(v),
-            v => v.Select(x => x.Clone()).ToList());
+            v => v.Select(x => x.Clone()).ToList()
+        );
 
         modelBuilder.Entity<UserSettings>(e =>
         {
@@ -166,14 +207,19 @@ public sealed class MeetMeshDbContext(DbContextOptions<MeetMeshDbContext> option
             e.HasKey(x => x.Id);
             e.Property(x => x.Id).HasColumnName("id");
             e.Property(x => x.UserId).HasColumnName("user_id");
-            e.Property(x => x.TimeZoneId).HasColumnName("time_zone_id").HasMaxLength(100).IsRequired();
+            e.Property(x => x.TimeZoneId)
+                .HasColumnName("time_zone_id")
+                .HasMaxLength(100)
+                .IsRequired();
             e.Property(x => x.BufferBeforeMinutes).HasColumnName("buffer_before_minutes");
             e.Property(x => x.BufferAfterMinutes).HasColumnName("buffer_after_minutes");
             e.Property(x => x.WeeklyWindows)
                 .HasColumnName("weekly_windows")
                 .HasColumnType("jsonb")
                 .HasConversion(windowsConverter, windowsComparer);
-            e.Property(x => x.FailureWebhookUrl).HasColumnName("failure_webhook_url").HasMaxLength(2048);
+            e.Property(x => x.FailureWebhookUrl)
+                .HasColumnName("failure_webhook_url")
+                .HasMaxLength(2048);
             e.Property(x => x.UpdatedAt).HasColumnName("updated_at");
 
             e.HasIndex(x => x.UserId).IsUnique();
@@ -185,21 +231,30 @@ public sealed class MeetMeshDbContext(DbContextOptions<MeetMeshDbContext> option
 
         var nullableWindowsConverter = new ValueConverter<List<DailyWorkingWindow>?, string?>(
             v => v == null ? null : JsonSerializer.Serialize(v, JsonColumnOptions),
-            v => string.IsNullOrEmpty(v) ? null : JsonSerializer.Deserialize<List<DailyWorkingWindow>>(v, JsonColumnOptions));
+            v =>
+                string.IsNullOrEmpty(v)
+                    ? null
+                    : JsonSerializer.Deserialize<List<DailyWorkingWindow>>(v, JsonColumnOptions)
+        );
 
         var nullableWindowsComparer = new ValueComparer<List<DailyWorkingWindow>?>(
             (a, b) => SequencesEqual(a, b),
             v => ComputeSequenceHash(v),
-            v => v == null ? null : v.Select(x => x.Clone()).ToList());
+            v => v == null ? null : v.Select(x => x.Clone()).ToList()
+        );
 
         var calendarRulesConverter = new ValueConverter<List<PollGroupCalendarRule>, string>(
             v => JsonSerializer.Serialize(v, JsonColumnOptions),
-            v => JsonSerializer.Deserialize<List<PollGroupCalendarRule>>(v, JsonColumnOptions) ?? new());
+            v =>
+                JsonSerializer.Deserialize<List<PollGroupCalendarRule>>(v, JsonColumnOptions)
+                ?? new()
+        );
 
         var calendarRulesComparer = new ValueComparer<List<PollGroupCalendarRule>>(
             (a, b) => SequencesEqual(a, b),
             v => ComputeSequenceHash(v),
-            v => v.Select(x => x.Clone()).ToList());
+            v => v.Select(x => x.Clone()).ToList()
+        );
 
         modelBuilder.Entity<PollGroup>(e =>
         {
@@ -216,11 +271,18 @@ public sealed class MeetMeshDbContext(DbContextOptions<MeetMeshDbContext> option
                 .HasConversion(nullableWindowsConverter, nullableWindowsComparer);
             e.Property(x => x.BufferBeforeMinutes).HasColumnName("buffer_before_minutes");
             e.Property(x => x.BufferAfterMinutes).HasColumnName("buffer_after_minutes");
-            e.Property(x => x.DefaultRespectWorkingHours).HasColumnName("default_respect_working_hours");
-            e.Property(x => x.DefaultMarkBufferOverlapAsMaybe).HasColumnName("default_mark_buffer_overlap_as_maybe");
-            e.Property(x => x.ParticipantNameOverride).HasColumnName("participant_name_override").HasMaxLength(200);
-            e.Property(x => x.ParticipantEmailOverride).HasColumnName("participant_email_override").HasMaxLength(320);
-            e.Property(x => x.UseCustomCalendarSelection).HasColumnName("use_custom_calendar_selection");
+            e.Property(x => x.DefaultRespectWorkingHours)
+                .HasColumnName("default_respect_working_hours");
+            e.Property(x => x.DefaultMarkBufferOverlapAsMaybe)
+                .HasColumnName("default_mark_buffer_overlap_as_maybe");
+            e.Property(x => x.ParticipantNameOverride)
+                .HasColumnName("participant_name_override")
+                .HasMaxLength(200);
+            e.Property(x => x.ParticipantEmailOverride)
+                .HasColumnName("participant_email_override")
+                .HasMaxLength(320);
+            e.Property(x => x.UseCustomCalendarSelection)
+                .HasColumnName("use_custom_calendar_selection");
             e.Property(x => x.CalendarRules)
                 .HasColumnName("calendar_rules")
                 .HasColumnType("jsonb")
@@ -240,12 +302,17 @@ public sealed class MeetMeshDbContext(DbContextOptions<MeetMeshDbContext> option
 
         var evaluatedSlotsConverter = new ValueConverter<List<SyncedPollSlot>?, string?>(
             v => v == null ? null : JsonSerializer.Serialize(v, JsonColumnOptions),
-            v => string.IsNullOrEmpty(v) ? null : JsonSerializer.Deserialize<List<SyncedPollSlot>>(v, JsonColumnOptions));
+            v =>
+                string.IsNullOrEmpty(v)
+                    ? null
+                    : JsonSerializer.Deserialize<List<SyncedPollSlot>>(v, JsonColumnOptions)
+        );
 
         var evaluatedSlotsComparer = new ValueComparer<List<SyncedPollSlot>?>(
             (a, b) => SequencesEqual(a, b),
             v => ComputeSequenceHash(v),
-            v => v == null ? null : v.ToList());
+            v => v == null ? null : v.ToList()
+        );
 
         modelBuilder.Entity<SyncedPoll>(e =>
         {
@@ -254,23 +321,42 @@ public sealed class MeetMeshDbContext(DbContextOptions<MeetMeshDbContext> option
             e.Property(x => x.Id).HasColumnName("id");
             e.Property(x => x.UserId).HasColumnName("user_id");
             e.Property(x => x.PollGroupId).HasColumnName("poll_group_id");
-            e.Property(x => x.Provider).HasColumnName("provider").HasConversion<string>().HasMaxLength(32);
+            e.Property(x => x.Provider)
+                .HasColumnName("provider")
+                .HasConversion<string>()
+                .HasMaxLength(32);
             e.Property(x => x.PollUrl).HasColumnName("poll_url").HasMaxLength(2048).IsRequired();
-            e.Property(x => x.ExternalPollId).HasColumnName("external_poll_id").HasMaxLength(256).IsRequired();
+            e.Property(x => x.ExternalPollId)
+                .HasColumnName("external_poll_id")
+                .HasMaxLength(256)
+                .IsRequired();
             e.Property(x => x.Title).HasColumnName("title").HasMaxLength(320);
             e.Property(x => x.ParticipantName).HasColumnName("participant_name").HasMaxLength(200);
-            e.Property(x => x.ParticipantEmail).HasColumnName("participant_email").HasMaxLength(320);
-            e.Property(x => x.ExternalResponseId).HasColumnName("external_response_id").HasMaxLength(256);
+            e.Property(x => x.ParticipantEmail)
+                .HasColumnName("participant_email")
+                .HasMaxLength(320);
+            e.Property(x => x.ExternalResponseId)
+                .HasColumnName("external_response_id")
+                .HasMaxLength(256);
             e.Property(x => x.EncryptedProviderToken).HasColumnName("encrypted_provider_token");
             e.Property(x => x.RespectWorkingHours).HasColumnName("respect_working_hours");
-            e.Property(x => x.MarkBufferOverlapAsMaybe).HasColumnName("mark_buffer_overlap_as_maybe");
+            e.Property(x => x.MarkBufferOverlapAsMaybe)
+                .HasColumnName("mark_buffer_overlap_as_maybe");
             e.Property(x => x.BufferBeforeMinutes).HasColumnName("buffer_before_minutes");
             e.Property(x => x.BufferAfterMinutes).HasColumnName("buffer_after_minutes");
             e.Property(x => x.IsEnabled).HasColumnName("is_enabled");
             e.Property(x => x.SortOrder).HasColumnName("sort_order").HasDefaultValue(0);
-            e.Property(x => x.SyncStatus).HasColumnName("sync_status").HasConversion<string>().HasMaxLength(32);
-            e.Property(x => x.LastErrorCode).HasColumnName("last_error_code").HasConversion<string>().HasMaxLength(64);
-            e.Property(x => x.LastErrorMessage).HasColumnName("last_error_message").HasMaxLength(2000);
+            e.Property(x => x.SyncStatus)
+                .HasColumnName("sync_status")
+                .HasConversion<string>()
+                .HasMaxLength(32);
+            e.Property(x => x.LastErrorCode)
+                .HasColumnName("last_error_code")
+                .HasConversion<string>()
+                .HasMaxLength(64);
+            e.Property(x => x.LastErrorMessage)
+                .HasColumnName("last_error_message")
+                .HasMaxLength(2000);
             e.Property(x => x.ConsecutiveFailures).HasColumnName("consecutive_failures");
             e.Property(x => x.LatestCandidateEndAt).HasColumnName("latest_candidate_end_at");
             e.Property(x => x.LastSyncedAt).HasColumnName("last_synced_at");
@@ -282,11 +368,22 @@ public sealed class MeetMeshDbContext(DbContextOptions<MeetMeshDbContext> option
             e.Property(x => x.UpdatedAt).HasColumnName("updated_at");
             e.Property<uint>("xmin").IsRowVersion();
 
-            e.HasIndex(x => new { x.UserId, x.Provider, x.ExternalPollId }).IsUnique();
+            e.HasIndex(x => new
+                {
+                    x.UserId,
+                    x.Provider,
+                    x.ExternalPollId,
+                })
+                .IsUnique();
             e.HasIndex(x => new { x.UserId, x.SyncStatus });
             e.HasIndex(x => new { x.IsEnabled, x.SyncStatus });
             e.HasIndex(x => x.PollGroupId);
-            e.HasIndex(x => new { x.UserId, x.PollGroupId, x.SortOrder });
+            e.HasIndex(x => new
+            {
+                x.UserId,
+                x.PollGroupId,
+                x.SortOrder,
+            });
             e.HasOne(x => x.User)
                 .WithMany(u => u.SyncedPolls)
                 .HasForeignKey(x => x.UserId)
@@ -305,11 +402,17 @@ public sealed class MeetMeshDbContext(DbContextOptions<MeetMeshDbContext> option
             e.Property(x => x.SyncedPollId).HasColumnName("synced_poll_id");
             e.Property(x => x.StartedAt).HasColumnName("started_at");
             e.Property(x => x.CompletedAt).HasColumnName("completed_at");
-            e.Property(x => x.Status).HasColumnName("status").HasConversion<string>().HasMaxLength(32);
+            e.Property(x => x.Status)
+                .HasColumnName("status")
+                .HasConversion<string>()
+                .HasMaxLength(32);
             e.Property(x => x.SlotsEvaluated).HasColumnName("slots_evaluated");
             e.Property(x => x.SlotsMarkedAvailable).HasColumnName("slots_marked_available");
             e.Property(x => x.SlotsMarkedMaybe).HasColumnName("slots_marked_maybe");
-            e.Property(x => x.ErrorCode).HasColumnName("error_code").HasConversion<string>().HasMaxLength(64);
+            e.Property(x => x.ErrorCode)
+                .HasColumnName("error_code")
+                .HasConversion<string>()
+                .HasMaxLength(64);
             e.Property(x => x.ErrorMessage).HasColumnName("error_message").HasMaxLength(2000);
 
             e.HasIndex(x => new { x.SyncedPollId, x.StartedAt });
@@ -328,16 +431,24 @@ public sealed class MeetMeshDbContext(DbContextOptions<MeetMeshDbContext> option
             e.Property(x => x.Name).HasColumnName("name").HasMaxLength(200).IsRequired();
             e.Property(x => x.FeedUrl).HasColumnName("feed_url").HasMaxLength(2048).IsRequired();
             e.Property(x => x.IsEnabled).HasColumnName("is_enabled");
-            e.Property(x => x.IncludeEventRegex).HasColumnName("include_event_regex").HasMaxLength(500);
-            e.Property(x => x.ExcludeEventRegex).HasColumnName("exclude_event_regex").HasMaxLength(500);
+            e.Property(x => x.IncludeEventRegex)
+                .HasColumnName("include_event_regex")
+                .HasMaxLength(500);
+            e.Property(x => x.ExcludeEventRegex)
+                .HasColumnName("exclude_event_regex")
+                .HasMaxLength(500);
             e.Property(x => x.EventFilterFields)
                 .HasColumnName("event_filter_fields")
                 .HasConversion<string>()
                 .HasMaxLength(32)
                 .HasDefaultValue(CalendarEventFilterFields.SummaryOnly);
-            e.Property(x => x.IgnoreAllDayEvents).HasColumnName("ignore_all_day_events").HasDefaultValue(false);
+            e.Property(x => x.IgnoreAllDayEvents)
+                .HasColumnName("ignore_all_day_events")
+                .HasDefaultValue(false);
             e.Property(x => x.ETag).HasColumnName("etag").HasMaxLength(256);
-            e.Property(x => x.LastModifiedHeader).HasColumnName("last_modified_header").HasMaxLength(128);
+            e.Property(x => x.LastModifiedHeader)
+                .HasColumnName("last_modified_header")
+                .HasMaxLength(128);
             e.Property(x => x.LastSyncedAt).HasColumnName("last_synced_at");
             e.Property(x => x.LastEventCount).HasColumnName("last_event_count");
             e.Property(x => x.LastError).HasColumnName("last_error").HasMaxLength(2000);

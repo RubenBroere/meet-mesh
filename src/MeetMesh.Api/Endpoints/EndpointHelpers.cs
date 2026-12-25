@@ -40,13 +40,15 @@ internal static class EndpointHelpers
         IClock clock,
         Guid userId,
         Guid? pollGroupId = null,
-        CancellationToken ct = default)
+        CancellationToken ct = default
+    )
     {
         var query = db.SyncedPolls.Where(p =>
-            p.UserId == userId &&
-            p.IsEnabled &&
-            p.SyncStatus != PollSyncStatus.Archived &&
-            p.SyncStatus != PollSyncStatus.ActionRequired);
+            p.UserId == userId
+            && p.IsEnabled
+            && p.SyncStatus != PollSyncStatus.Archived
+            && p.SyncStatus != PollSyncStatus.ActionRequired
+        );
 
         if (pollGroupId.HasValue)
         {
@@ -73,7 +75,9 @@ internal static class EndpointHelpers
 
         foreach (var poll in polls)
         {
-            backgroundJobs.Enqueue<IPollSyncJob>(job => job.SyncPollAsync(poll.Id, CancellationToken.None));
+            backgroundJobs.Enqueue<IPollSyncJob>(job =>
+                job.SyncPollAsync(poll.Id, CancellationToken.None)
+            );
         }
 
         return polls.Count;
@@ -88,15 +92,19 @@ internal static class EndpointHelpers
         IBackgroundJobClient backgroundJobs,
         IClock clock,
         Guid userId,
-        CancellationToken ct = default)
+        CancellationToken ct = default
+    )
     {
-        var polls = await db.SyncedPolls
-            .Where(p =>
-                p.UserId == userId &&
-                p.IsEnabled &&
-                p.SyncStatus == PollSyncStatus.ActionRequired &&
-                (p.LastErrorCode == PollSyncErrorCode.CalendarAuthFailed ||
-                 p.LastErrorCode == PollSyncErrorCode.CalendarNotConnected))
+        var polls = await db
+            .SyncedPolls.Where(p =>
+                p.UserId == userId
+                && p.IsEnabled
+                && p.SyncStatus == PollSyncStatus.ActionRequired
+                && (
+                    p.LastErrorCode == PollSyncErrorCode.CalendarAuthFailed
+                    || p.LastErrorCode == PollSyncErrorCode.CalendarNotConnected
+                )
+            )
             .ToListAsync(ct);
 
         if (polls.Count == 0)
@@ -115,7 +123,9 @@ internal static class EndpointHelpers
 
         foreach (var poll in polls)
         {
-            backgroundJobs.Enqueue<IPollSyncJob>(job => job.SyncPollAsync(poll.Id, CancellationToken.None));
+            backgroundJobs.Enqueue<IPollSyncJob>(job =>
+                job.SyncPollAsync(poll.Id, CancellationToken.None)
+            );
         }
 
         return polls.Count;
@@ -128,8 +138,8 @@ internal static class EndpointHelpers
             return false;
         }
 
-        return MailAddress.TryCreate(email, out var addr) &&
-               string.Equals(addr.Address, email, StringComparison.OrdinalIgnoreCase);
+        return MailAddress.TryCreate(email, out var addr)
+            && string.Equals(addr.Address, email, StringComparison.OrdinalIgnoreCase);
     }
 
     public static bool IsUniqueConstraintViolation(DbUpdateException ex) =>
@@ -146,11 +156,12 @@ internal static class EndpointHelpers
         ISubscribedFeedCache feedCache,
         ILogger logger,
         User user,
-        CancellationToken ct)
+        CancellationToken ct
+    )
     {
         var userId = user.Id;
-        var subscribedIds = await db.SubscribedCalendars
-            .AsNoTracking()
+        var subscribedIds = await db
+            .SubscribedCalendars.AsNoTracking()
             .Where(s => s.UserId == userId)
             .Select(s => s.Id)
             .ToListAsync(ct);
@@ -165,7 +176,11 @@ internal static class EndpointHelpers
         }
         catch (Exception ex)
         {
-            logger.LogWarning(ex, "Best-effort Google Calendar disconnect failed while deleting user {UserId}", userId);
+            logger.LogWarning(
+                ex,
+                "Best-effort Google Calendar disconnect failed while deleting user {UserId}",
+                userId
+            );
         }
 
         db.Users.Remove(user);

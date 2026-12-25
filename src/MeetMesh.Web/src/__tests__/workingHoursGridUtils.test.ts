@@ -159,8 +159,16 @@ describe('workingHoursGridUtils', () => {
 
   it('formats drag selection readout with unified Available / If needed / Off labels', () => {
     const rect = { anchorDay: 0, anchorSlot: 18, currentDay: 2, currentSlot: 20 };
-    expect(formatDragSelectionReadout(rect, 30, 'Available')).toBe('Mon–Wed · 09:00–10:30 (Available)');
+    expect(formatDragSelectionReadout(rect, 30, 'Available')).toBe(
+      'Mon–Wed · 09:00–10:30 (Available)',
+    );
     expect(formatDragSelectionReadout(rect, 30, 'Maybe')).toBe('Mon–Wed · 09:00–10:30 (If needed)');
-    expect(formatDragSelectionReadout({ anchorDay: 4, anchorSlot: 20, currentDay: 4, currentSlot: 20 }, 30, 'Unavailable')).toBe('Fri · 10:00–10:30 (Off)');
+    expect(
+      formatDragSelectionReadout(
+        { anchorDay: 4, anchorSlot: 20, currentDay: 4, currentSlot: 20 },
+        30,
+        'Unavailable',
+      ),
+    ).toBe('Fri · 10:00–10:30 (Off)');
   });
 });

@@ -12,7 +12,8 @@ public sealed partial class DatumprikkerConnector(
     IPlaywrightBrowserPool browserPool,
     IAvailabilityEngine availabilityEngine,
     NodaTime.IClock clock,
-    ILogger<DatumprikkerConnector> logger) : IPollConnector
+    ILogger<DatumprikkerConnector> logger
+) : IPollConnector
 {
     private static readonly string[] AntiBotIndicators =
     [
@@ -21,7 +22,7 @@ public sealed partial class DatumprikkerConnector(
         "iframe[src*='hcaptcha']",
         "#challenge-running",
         ".cf-browser-verification",
-        "[data-sitekey]"
+        "[data-sitekey]",
     ];
 
     private static readonly string[] CookieConsentDismissSelectors =
@@ -30,12 +31,12 @@ public sealed partial class DatumprikkerConnector(
         "button:has-text('Alles accepteren')",
         "button:has-text('Accept all')",
         "button:has-text('Accept')",
-        "button[id*='cookie' i][id*='accept' i]"
+        "button[id*='cookie' i][id*='accept' i]",
     ];
 
     private static readonly string[] ClosedPollIndicators =
     [
-        "text=/definitieve datum|afspraak is gepland|poll is closed|final date|evenement is afgelopen/i"
+        "text=/definitieve datum|afspraak is gepland|poll is closed|final date|evenement is afgelopen/i",
     ];
 
     private static readonly string[] CandidateOptionSelectors =
@@ -45,7 +46,7 @@ public sealed partial class DatumprikkerConnector(
         ".date-option",
         ".dp-option-row",
         "tr[data-date]",
-        "[role='group'][aria-label*='20']"
+        "[role='group'][aria-label*='20']",
     ];
 
     private static readonly string[] SubmitErrorSelectors =
@@ -53,18 +54,22 @@ public sealed partial class DatumprikkerConnector(
         "[role='alert']",
         ".error-message",
         ".invalid-feedback",
-        "[aria-invalid='true']"
+        "[aria-invalid='true']",
     ];
 
     public PollProvider Provider => PollProvider.Datumprikker;
 
-    public async Task<PollSyncResult> SyncAsync(PollSyncContext context, CancellationToken ct = default)
+    public async Task<PollSyncResult> SyncAsync(
+        PollSyncContext context,
+        CancellationToken ct = default
+    )
     {
         try
         {
             return await browserPool.ExecuteInIsolatedContextAsync(
                 browserContext => ExecuteSyncInContextAsync(browserContext, context, ct),
-                ct);
+                ct
+            );
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -72,39 +77,51 @@ public sealed partial class DatumprikkerConnector(
         }
         catch (TimeoutException ex)
         {
-            logger.LogWarning(ex, "Playwright timed out syncing Datumprikker poll {PollId}", context.Poll.Id);
+            logger.LogWarning(
+                ex,
+                "Playwright timed out syncing Datumprikker poll {PollId}",
+                context.Poll.Id
+            );
             return PollSyncResult.Failure(
                 PollSyncErrorCode.NetworkError,
                 $"Timed out loading Datumprikker page: {ex.Message}",
-                transient: true);
+                transient: true
+            );
         }
         catch (PlaywrightException ex)
         {
-            logger.LogError(ex, "Playwright error syncing Datumprikker poll {PollId}", context.Poll.Id);
+            logger.LogError(
+                ex,
+                "Playwright error syncing Datumprikker poll {PollId}",
+                context.Poll.Id
+            );
             return PollSyncResult.Failure(
                 PollSyncErrorCode.SelectorMismatch,
                 $"Playwright automation error on Datumprikker: {ex.Message}",
-                transient: false);
+                transient: false
+            );
         }
     }
 
     private async Task<PollSyncResult> ExecuteSyncInContextAsync(
         IBrowserContext browserContext,
         PollSyncContext context,
-        CancellationToken ct)
+        CancellationToken ct
+    )
     {
         var page = await browserContext.NewPageAsync();
-        var response = await page.GotoAsync(context.Poll.PollUrl, new PageGotoOptions
-        {
-            WaitUntil = WaitUntilState.DOMContentLoaded
-        });
+        var response = await page.GotoAsync(
+            context.Poll.PollUrl,
+            new PageGotoOptions { WaitUntil = WaitUntilState.DOMContentLoaded }
+        );
 
         if (response is null)
         {
             return PollSyncResult.Failure(
                 PollSyncErrorCode.NetworkError,
                 "Datumprikker returned no HTTP response.",
-                transient: true);
+                transient: true
+            );
         }
 
         var httpError = ClassifyInitialHttpStatus(response.Status);
@@ -124,7 +141,8 @@ public sealed partial class DatumprikkerConnector(
             {
                 return PollSyncResult.ActionRequired(
                     PollSyncErrorCode.AntiBotChallenge,
-                    "Datumprikker presented a CAPTCHA or bot-verification gate. Please update this poll manually or retry later.");
+                    "Datumprikker presented a CAPTCHA or bot-verification gate. Please update this poll manually or retry later."
+                );
             }
         }
 
@@ -135,7 +153,10 @@ public sealed partial class DatumprikkerConnector(
         {
             if (await page.Locator(closedSelector).CountAsync() > 0)
             {
-                return PollSyncResult.Archived(pageTitle, reason: "Datumprikker poll has been finalized or closed.");
+                return PollSyncResult.Archived(
+                    pageTitle,
+                    reason: "Datumprikker poll has been finalized or closed."
+                );
             }
         }
 
@@ -157,7 +178,8 @@ public sealed partial class DatumprikkerConnector(
         {
             return PollSyncResult.Failure(
                 PollSyncErrorCode.SelectorMismatch,
-                "Could not locate candidate date/time options on Datumprikker. Datumprikker may have updated its DOM layout or requires participant sign-in.");
+                "Could not locate candidate date/time options on Datumprikker. Datumprikker may have updated its DOM layout or requires participant sign-in."
+            );
         }
 
         var hostZone = DateTimeZoneProviders.Tzdb.GetZoneOrNull(context.Settings.TimeZoneId)
@@ -173,7 +195,17 @@ public sealed partial class DatumprikkerConnector(
                 ?? await node.GetAttributeAsync("data-date");
             var text = (await node.InnerTextAsync()).Trim();
 
-            if (TryParseCandidateOption(rawDateAttr, text, hostZone, context.Settings, context.RespectWorkingHours, out var interval, out var wholeDayDate))
+            if (
+                TryParseCandidateOption(
+                    rawDateAttr,
+                    text,
+                    hostZone,
+                    context.Settings,
+                    context.RespectWorkingHours,
+                    out var interval,
+                    out var wholeDayDate
+                )
+            )
             {
                 parsedNodes.Add((i, interval, wholeDayDate));
             }
@@ -183,18 +215,24 @@ public sealed partial class DatumprikkerConnector(
         {
             return PollSyncResult.Failure(
                 PollSyncErrorCode.SelectorMismatch,
-                $"Found {count} Datumprikker option node(s), but could not parse date/time values from their DOM attributes or text.");
+                $"Found {count} Datumprikker option node(s), but could not parse date/time values from their DOM attributes or text."
+            );
         }
 
         var latestEnd = parsedNodes.Max(n => n.Slot.End);
         if (latestEnd <= clock.GetCurrentInstant())
         {
-            return PollSyncResult.Archived(pageTitle, latestEnd, "All Datumprikker candidate dates are in the past.");
+            return PollSyncResult.Archived(
+                pageTitle,
+                latestEnd,
+                "All Datumprikker candidate dates are in the past."
+            );
         }
 
         var window = new Interval(
             parsedNodes.Min(n => n.Slot.Start) - Duration.FromHours(1),
-            latestEnd + Duration.FromHours(1));
+            latestEnd + Duration.FromHours(1)
+        );
 
         var busyIntervals = await context.FetchBusyIntervalsAsync(window, ct);
 
@@ -210,7 +248,8 @@ public sealed partial class DatumprikkerConnector(
                     parsedNodes[i].WholeDayDate!.Value,
                     busyIntervals,
                     context.Settings,
-                    context.RespectWorkingHours);
+                    context.RespectWorkingHours
+                );
             }
             else
             {
@@ -225,7 +264,8 @@ public sealed partial class DatumprikkerConnector(
                 timedSlots,
                 busyIntervals,
                 context.Settings,
-                context.RespectWorkingHours);
+                context.RespectWorkingHours
+            );
 
             for (var t = 0; t < timedIndices.Count; t++)
             {
@@ -246,38 +286,47 @@ public sealed partial class DatumprikkerConnector(
             {
                 SlotEvaluationStatus.Available => DatumprikkerChoice.Yes,
                 SlotEvaluationStatus.WorkingHoursMaybe => DatumprikkerChoice.Maybe,
-                SlotEvaluationStatus.BufferConflict when context.MarkBufferOverlapAsMaybe => DatumprikkerChoice.Maybe,
-                _ => DatumprikkerChoice.No
+                SlotEvaluationStatus.BufferConflict when context.MarkBufferOverlapAsMaybe =>
+                    DatumprikkerChoice.Maybe,
+                _ => DatumprikkerChoice.No,
             };
 
-            if (targetChoice == DatumprikkerChoice.Yes) availableCount++;
-            else if (targetChoice == DatumprikkerChoice.Maybe) maybeCount++;
+            if (targetChoice == DatumprikkerChoice.Yes)
+                availableCount++;
+            else if (targetChoice == DatumprikkerChoice.Maybe)
+                maybeCount++;
 
             var vote = targetChoice switch
             {
                 DatumprikkerChoice.Yes => PollSlotVote.Available,
                 DatumprikkerChoice.Maybe => PollSlotVote.Maybe,
-                _ => PollSlotVote.Unavailable
+                _ => PollSlotVote.Unavailable,
             };
 
-            rawEvaluatedSlots.Add(new SyncedPollSlot(
-                parsedNodes[i].Slot.Start,
-                parsedNodes[i].Slot.End,
-                IsAllDay: parsedNodes[i].WholeDayDate.HasValue,
-                eval,
-                vote));
+            rawEvaluatedSlots.Add(
+                new SyncedPollSlot(
+                    parsedNodes[i].Slot.Start,
+                    parsedNodes[i].Slot.End,
+                    IsAllDay: parsedNodes[i].WholeDayDate.HasValue,
+                    eval,
+                    vote
+                )
+            );
 
             var clicked = await SelectOptionChoiceAsync(node, targetChoice);
             if (!clicked)
             {
                 return PollSyncResult.Failure(
                     PollSyncErrorCode.SelectorMismatch,
-                    $"Failed to select '{targetChoice}' control for Datumprikker option #{i + 1}. DOM selectors may have changed.");
+                    $"Failed to select '{targetChoice}' control for Datumprikker option #{i + 1}. DOM selectors may have changed."
+                );
             }
         }
 
         // Fill participant name if an input is present and empty
-        var nameInput = page.Locator("input[name*='name' i], input[placeholder*='naam' i], input[placeholder*='name' i]").First;
+        var nameInput = page.Locator(
+            "input[name*='name' i], input[placeholder*='naam' i], input[placeholder*='name' i]"
+        ).First;
         if (await nameInput.CountAsync() > 0 && await nameInput.IsVisibleAsync())
         {
             var currentVal = await nameInput.InputValueAsync();
@@ -290,7 +339,9 @@ public sealed partial class DatumprikkerConnector(
         // Fill participant email if an input is present and empty
         if (!string.IsNullOrWhiteSpace(context.ParticipantEmail))
         {
-            var emailInput = page.Locator("input[type='email'], input[name*='email' i], input[placeholder*='e-mail' i], input[placeholder*='email' i]").First;
+            var emailInput = page.Locator(
+                "input[type='email'], input[name*='email' i], input[placeholder*='e-mail' i], input[placeholder*='email' i]"
+            ).First;
             if (await emailInput.CountAsync() > 0 && await emailInput.IsVisibleAsync())
             {
                 var currentEmail = await emailInput.InputValueAsync();
@@ -301,12 +352,15 @@ public sealed partial class DatumprikkerConnector(
             }
         }
 
-        var submitButton = page.Locator("button[type='submit'], button:has-text('Opslaan'), button:has-text('Versturen'), button:has-text('Save'), button:has-text('Submit')").First;
+        var submitButton = page.Locator(
+            "button[type='submit'], button:has-text('Opslaan'), button:has-text('Versturen'), button:has-text('Save'), button:has-text('Submit')"
+        ).First;
         if (await submitButton.CountAsync() == 0)
         {
             return PollSyncResult.Failure(
                 PollSyncErrorCode.SelectorMismatch,
-                "Could not find the Datumprikker submit/save button after selecting availability.");
+                "Could not find the Datumprikker submit/save button after selecting availability."
+            );
         }
 
         // Verify submission outcome via intercepted mutating HTTP response + DOM validation checks
@@ -316,7 +370,8 @@ public sealed partial class DatumprikkerConnector(
             submitResponse = await page.RunAndWaitForResponseAsync(
                 () => submitButton.ClickAsync(),
                 resp => resp.Request.Method is "POST" or "PUT" or "PATCH",
-                new PageRunAndWaitForResponseOptions { Timeout = 10_000 });
+                new PageRunAndWaitForResponseOptions { Timeout = 10_000 }
+            );
         }
         catch (TimeoutException)
         {
@@ -330,20 +385,23 @@ public sealed partial class DatumprikkerConnector(
                 return PollSyncResult.Failure(
                     PollSyncErrorCode.RateLimited,
                     "Datumprikker rate-limited the submission (HTTP 429).",
-                    transient: true);
+                    transient: true
+                );
             }
 
             if (submitResponse.Status is 401 or 403)
             {
                 return PollSyncResult.ActionRequired(
                     PollSyncErrorCode.AuthRequired,
-                    $"Datumprikker rejected the submission (HTTP {submitResponse.Status}).");
+                    $"Datumprikker rejected the submission (HTTP {submitResponse.Status})."
+                );
             }
 
             return PollSyncResult.Failure(
                 PollSyncErrorCode.NetworkError,
                 $"Datumprikker submission failed with HTTP {submitResponse.Status}.",
-                transient: submitResponse.Status >= 500);
+                transient: submitResponse.Status >= 500
+            );
         }
 
         // Check for visible client-side validation or submission errors
@@ -357,7 +415,8 @@ public sealed partial class DatumprikkerConnector(
                 {
                     return PollSyncResult.Failure(
                         PollSyncErrorCode.UnexpectedError,
-                        $"Datumprikker displayed a validation/submission error: {errText}");
+                        $"Datumprikker displayed a validation/submission error: {errText}"
+                    );
                 }
             }
         }
@@ -370,7 +429,8 @@ public sealed partial class DatumprikkerConnector(
             maybe: maybeCount,
             title: pageTitle,
             latestEnd: latestEnd,
-            evaluatedSlots: mergedSlots);
+            evaluatedSlots: mergedSlots
+        );
     }
 
     internal static PollSyncResult? ClassifyInitialHttpStatus(int statusCode)
@@ -379,36 +439,47 @@ public sealed partial class DatumprikkerConnector(
         {
             404 => PollSyncResult.Failure(
                 PollSyncErrorCode.PollNotFound,
-                "Datumprikker poll returned HTTP 404 (not found)."),
+                "Datumprikker poll returned HTTP 404 (not found)."
+            ),
             429 => PollSyncResult.Failure(
                 PollSyncErrorCode.RateLimited,
                 "Datumprikker rate-limited the request (HTTP 429).",
-                transient: true),
+                transient: true
+            ),
             401 or 403 => PollSyncResult.ActionRequired(
                 PollSyncErrorCode.AntiBotChallenge,
-                $"Datumprikker blocked automated access or requires authentication (HTTP {statusCode})."),
+                $"Datumprikker blocked automated access or requires authentication (HTTP {statusCode})."
+            ),
             >= 500 => PollSyncResult.Failure(
                 PollSyncErrorCode.NetworkError,
                 $"Datumprikker returned a server error (HTTP {statusCode}).",
-                transient: true),
+                transient: true
+            ),
             >= 400 => PollSyncResult.Failure(
                 PollSyncErrorCode.NetworkError,
                 $"Datumprikker returned HTTP {statusCode}.",
-                transient: false),
-            _ => null
+                transient: false
+            ),
+            _ => null,
         };
     }
 
     private static async Task WaitForInitialContentAsync(IPage page)
     {
-        var combinedSelector = string.Join(", ", CandidateOptionSelectors.Concat(AntiBotIndicators));
+        var combinedSelector = string.Join(
+            ", ",
+            CandidateOptionSelectors.Concat(AntiBotIndicators)
+        );
         try
         {
-            await page.Locator(combinedSelector).First.WaitForAsync(new LocatorWaitForOptions
-            {
-                State = WaitForSelectorState.Attached,
-                Timeout = 8_000
-            });
+            await page.Locator(combinedSelector)
+                .First.WaitForAsync(
+                    new LocatorWaitForOptions
+                    {
+                        State = WaitForSelectorState.Attached,
+                        Timeout = 8_000,
+                    }
+                );
         }
         catch (TimeoutException)
         {
@@ -436,13 +507,19 @@ public sealed partial class DatumprikkerConnector(
         }
     }
 
-    private static async Task<bool> SelectOptionChoiceAsync(ILocator optionNode, DatumprikkerChoice choice)
+    private static async Task<bool> SelectOptionChoiceAsync(
+        ILocator optionNode,
+        DatumprikkerChoice choice
+    )
     {
         var selector = choice switch
         {
-            DatumprikkerChoice.Yes => "button[data-choice='yes'], input[value='yes'], button[aria-label*='Beschikbaar' i], button[aria-label*='Available' i], button:has-text('Ja'), button:has-text('Yes')",
-            DatumprikkerChoice.Maybe => "button[data-choice='maybe'], input[value='maybe'], button[aria-label*='Indien nodig' i], button[aria-label*='Maybe' i], button:has-text('Indien nodig'), button:has-text('Maybe')",
-            _ => "button[data-choice='no'], input[value='no'], button[aria-label*='Niet beschikbaar' i], button[aria-label*='Unavailable' i], button:has-text('Nee'), button:has-text('No')"
+            DatumprikkerChoice.Yes =>
+                "button[data-choice='yes'], input[value='yes'], button[aria-label*='Beschikbaar' i], button[aria-label*='Available' i], button:has-text('Ja'), button:has-text('Yes')",
+            DatumprikkerChoice.Maybe =>
+                "button[data-choice='maybe'], input[value='maybe'], button[aria-label*='Indien nodig' i], button[aria-label*='Maybe' i], button:has-text('Indien nodig'), button:has-text('Maybe')",
+            _ =>
+                "button[data-choice='no'], input[value='no'], button[aria-label*='Niet beschikbaar' i], button[aria-label*='Unavailable' i], button:has-text('Nee'), button:has-text('No')",
         };
 
         var target = optionNode.Locator(selector).First;
@@ -462,14 +539,24 @@ public sealed partial class DatumprikkerConnector(
         UserSettings settings,
         bool respectWorkingHours,
         out Interval interval,
-        out LocalDate? wholeDayDate)
+        out LocalDate? wholeDayDate
+    )
     {
         interval = default;
         wholeDayDate = null;
         var source = $"{rawDateAttr} {innerText}".Trim();
 
         var dateMatch = IsoDateRegex().Match(source);
-        if (!dateMatch.Success || !DateOnly.TryParseExact(dateMatch.Value, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var dateOnly))
+        if (
+            !dateMatch.Success
+            || !DateOnly.TryParseExact(
+                dateMatch.Value,
+                "yyyy-MM-dd",
+                CultureInfo.InvariantCulture,
+                DateTimeStyles.None,
+                out var dateOnly
+            )
+        )
         {
             return false;
         }
@@ -479,13 +566,20 @@ public sealed partial class DatumprikkerConnector(
 
         if (timeRangeMatch.Success)
         {
-            var startTime = new LocalTime(int.Parse(timeRangeMatch.Groups[1].Value, CultureInfo.InvariantCulture), int.Parse(timeRangeMatch.Groups[2].Value, CultureInfo.InvariantCulture));
-            var endTime = new LocalTime(int.Parse(timeRangeMatch.Groups[3].Value, CultureInfo.InvariantCulture), int.Parse(timeRangeMatch.Groups[4].Value, CultureInfo.InvariantCulture));
+            var startTime = new LocalTime(
+                int.Parse(timeRangeMatch.Groups[1].Value, CultureInfo.InvariantCulture),
+                int.Parse(timeRangeMatch.Groups[2].Value, CultureInfo.InvariantCulture)
+            );
+            var endTime = new LocalTime(
+                int.Parse(timeRangeMatch.Groups[3].Value, CultureInfo.InvariantCulture),
+                int.Parse(timeRangeMatch.Groups[4].Value, CultureInfo.InvariantCulture)
+            );
             var startInstant = zone.AtLeniently(localDate + startTime).ToInstant();
             var endDate = endTime < startTime ? localDate.PlusDays(1) : localDate;
-            var endInstant = endTime == startTime
-                ? startInstant + Duration.FromHours(1)
-                : zone.AtLeniently(endDate + endTime).ToInstant();
+            var endInstant =
+                endTime == startTime
+                    ? startInstant + Duration.FromHours(1)
+                    : zone.AtLeniently(endDate + endTime).ToInstant();
             interval = new Interval(startInstant, endInstant);
             return true;
         }
@@ -493,7 +587,11 @@ public sealed partial class DatumprikkerConnector(
         wholeDayDate = localDate;
         if (respectWorkingHours)
         {
-            var dayWindows = availabilityEngine.GetWorkingIntervalsForLocalDate(localDate, zone, settings.WeeklyWindows);
+            var dayWindows = availabilityEngine.GetWorkingIntervalsForLocalDate(
+                localDate,
+                zone,
+                settings.WeeklyWindows
+            );
             if (dayWindows.Count > 0)
             {
                 interval = new Interval(dayWindows.Min(w => w.Start), dayWindows.Max(w => w.End));
@@ -517,6 +615,6 @@ public sealed partial class DatumprikkerConnector(
     {
         Yes,
         Maybe,
-        No
+        No,
     }
 }

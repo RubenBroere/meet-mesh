@@ -4,13 +4,13 @@
 
 MeetMesh runs as a single `.NET 10` process (`MeetMesh.Api`) that serves the compiled React SPA (`wwwroot/`), handles HTTP APIs and Google push webhooks, and hosts an embedded Hangfire worker (`MeetMesh.SyncWorker`). **PostgreSQL 17** stores application data, ASP.NET Core Data Protection keys, and Hangfire queues (no Redis required).
 
-| Path | Responsibility |
-| --- | --- |
-| `src/MeetMesh.Core` | EF Core data model & migrations, `NodaTime` availability engine, token encryption, SSRF URL validation, Google Calendar & `.ics` calendar providers. |
-| `src/MeetMesh.SyncWorker` | Hangfire jobs, per-poll locks & rate limiting, poll connectors (LettuceMeet GraphQL, Datumprikker Playwright pool, Timeful REST), failure webhook notifier. |
-| `src/MeetMesh.Api` | Minimal APIs, built-in cookie auth & admin user endpoints, CSRF/security middleware, Google OAuth & webhook endpoints, `/hangfire`, `/health`, and SPA hosting. |
-| `src/MeetMesh.Web` | React 19 + TypeScript + Vite + Tailwind CSS v4 SPA powered by Orval-generated TanStack Query v5 hooks. |
-| `tests/*` | xUnit unit tests (`Core.Tests`, `SyncWorker.Tests`) and Testcontainers PostgreSQL 17 integration tests (`Api.Tests`). |
+| Path                      | Responsibility                                                                                                                                                  |
+| ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/MeetMesh.Core`       | EF Core data model & migrations, `NodaTime` availability engine, token encryption, SSRF URL validation, Google Calendar & `.ics` calendar providers.            |
+| `src/MeetMesh.SyncWorker` | Hangfire jobs, per-poll locks & rate limiting, poll connectors (LettuceMeet GraphQL, Datumprikker Playwright pool, Timeful REST), failure webhook notifier.     |
+| `src/MeetMesh.Api`        | Minimal APIs, built-in cookie auth & admin user endpoints, CSRF/security middleware, Google OAuth & webhook endpoints, `/hangfire`, `/health`, and SPA hosting. |
+| `src/MeetMesh.Web`        | React 19 + TypeScript + Vite + Tailwind CSS v4 SPA powered by Orval-generated TanStack Query v5 hooks.                                                          |
+| `tests/*`                 | xUnit unit tests (`Core.Tests`, `SyncWorker.Tests`) and Testcontainers PostgreSQL 17 integration tests (`Api.Tests`).                                           |
 
 ## Local Hot Reload
 

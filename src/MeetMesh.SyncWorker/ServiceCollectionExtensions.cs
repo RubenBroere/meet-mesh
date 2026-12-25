@@ -18,7 +18,8 @@ public static class ServiceCollectionExtensions
     public static IServiceCollection AddMeetMeshSyncWorker(
         this IServiceCollection services,
         IConfiguration configuration,
-        bool enableHangfireServer = true)
+        bool enableHangfireServer = true
+    )
     {
         var connectionString = configuration.GetConnectionString("DefaultConnection");
         if (string.IsNullOrWhiteSpace(connectionString))
@@ -26,15 +27,20 @@ public static class ServiceCollectionExtensions
             throw new InvalidOperationException("ConnectionStrings:DefaultConnection is required.");
         }
 
-        services.AddHangfire(config => config
-            .SetDataCompatibilityLevel(CompatibilityLevel.Version_180)
-            .UseSimpleAssemblyNameTypeSerializer()
-            .UseRecommendedSerializerSettings()
-            .UsePostgreSqlStorage(opts => opts.UseNpgsqlConnection(connectionString), new PostgreSqlStorageOptions
-            {
-                SchemaName = "hangfire",
-                PrepareSchemaIfNecessary = true
-            }));
+        services.AddHangfire(config =>
+            config
+                .SetDataCompatibilityLevel(CompatibilityLevel.Version_180)
+                .UseSimpleAssemblyNameTypeSerializer()
+                .UseRecommendedSerializerSettings()
+                .UsePostgreSqlStorage(
+                    opts => opts.UseNpgsqlConnection(connectionString),
+                    new PostgreSqlStorageOptions
+                    {
+                        SchemaName = "hangfire",
+                        PrepareSchemaIfNecessary = true,
+                    }
+                )
+        );
 
         if (enableHangfireServer)
         {
@@ -49,15 +55,17 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IPollSyncLockProvider, HangfirePollSyncLockProvider>();
         services.AddSingleton<IPlaywrightBrowserPool, PlaywrightBrowserPool>();
 
-        services.AddHttpClient<IFailureWebhookNotifier, FailureWebhookNotifier>(client =>
-        {
-            client.Timeout = TimeSpan.FromSeconds(10);
-            client.MaxResponseContentBufferSize = 64 * 1024; // 64 KB cap (never buffer large untrusted bodies)
-        }).ConfigurePrimaryHttpMessageHandler(sp =>
-        {
-            var opts = sp.GetRequiredService<IOptions<MeetMeshOptions>>().Value;
-            return OutboundHttpClientHandlerFactory.Create(opts.AllowPrivateFailureWebhooks);
-        });
+        services
+            .AddHttpClient<IFailureWebhookNotifier, FailureWebhookNotifier>(client =>
+            {
+                client.Timeout = TimeSpan.FromSeconds(10);
+                client.MaxResponseContentBufferSize = 64 * 1024; // 64 KB cap (never buffer large untrusted bodies)
+            })
+            .ConfigurePrimaryHttpMessageHandler(sp =>
+            {
+                var opts = sp.GetRequiredService<IOptions<MeetMeshOptions>>().Value;
+                return OutboundHttpClientHandlerFactory.Create(opts.AllowPrivateFailureWebhooks);
+            });
 
         services.AddHttpClient<LettuceMeetConnector>(client =>
         {
@@ -66,14 +74,15 @@ public static class ServiceCollectionExtensions
         });
         services.AddScoped<IPollConnector>(sp => sp.GetRequiredService<LettuceMeetConnector>());
 
-        services.AddHttpClient<TimefulConnector>(client =>
-        {
-            client.Timeout = TimeSpan.FromSeconds(20);
-            client.MaxResponseContentBufferSize = MaxConnectorResponseBytes;
-        }).ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
-        {
-            UseCookies = false
-        });
+        services
+            .AddHttpClient<TimefulConnector>(client =>
+            {
+                client.Timeout = TimeSpan.FromSeconds(20);
+                client.MaxResponseContentBufferSize = MaxConnectorResponseBytes;
+            })
+            .ConfigurePrimaryHttpMessageHandler(() =>
+                new SocketsHttpHandler { UseCookies = false }
+            );
         services.AddScoped<IPollConnector>(sp => sp.GetRequiredService<TimefulConnector>());
 
         services.AddScoped<IPollConnector, DatumprikkerConnector>();
@@ -88,28 +97,35 @@ public static class ServiceCollectionExtensions
 
     public static void RegisterMeetMeshRecurringJobs(
         this IServiceProvider services,
-        IConfiguration configuration)
+        IConfiguration configuration
+    )
     {
         var recurringJobs = services.GetRequiredService<IRecurringJobManager>();
         var intervalMinutes = Math.Clamp(
-            configuration.GetValue<int?>($"{MeetMeshOptions.SectionName}:PeriodicSyncIntervalMinutes") ?? 30,
+            configuration.GetValue<int?>(
+                $"{MeetMeshOptions.SectionName}:PeriodicSyncIntervalMinutes"
+            ) ?? 30,
             5,
-            360);
+            360
+        );
 
         recurringJobs.AddOrUpdate<WebhookRenewalJob>(
             WebhookRenewalJob.JobId,
             job => job.RenewExpiringWatchesAsync(CancellationToken.None),
-            "0 */12 * * *");
+            "0 */12 * * *"
+        );
 
         recurringJobs.AddOrUpdate<PeriodicPollSyncJob>(
             PeriodicPollSyncJob.JobId,
             job => job.EnqueueActivePollsAsync(CancellationToken.None),
-            BuildPeriodicSyncCron(intervalMinutes));
+            BuildPeriodicSyncCron(intervalMinutes)
+        );
 
         recurringJobs.AddOrUpdate<SyncMaintenanceJob>(
             SyncMaintenanceJob.JobId,
             job => job.RunMaintenanceAsync(CancellationToken.None),
-            "*/15 * * * *");
+            "*/15 * * * *"
+        );
     }
 
     internal static string BuildPeriodicSyncCron(int intervalMinutes)

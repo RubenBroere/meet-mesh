@@ -15,7 +15,8 @@ public sealed record SubscribedCalendarDto(
     Instant? LastSyncedAt,
     int LastEventCount,
     string? LastError,
-    Instant CreatedAt);
+    Instant CreatedAt
+);
 
 public sealed class GoogleCalendarAuthException(string message, Exception? innerException = null)
     : Exception(message, innerException);
@@ -26,7 +27,8 @@ public sealed record CalendarConnectionSummary(
     Instant? ConnectedAt,
     IReadOnlyList<MonitoredCalendarDto> Calendars,
     IReadOnlyList<SubscribedCalendarDto> Subscriptions,
-    bool IsGoogleOAuthConfigured = true);
+    bool IsGoogleOAuthConfigured = true
+);
 
 public sealed record MonitoredCalendarDto(
     Guid Id,
@@ -39,7 +41,8 @@ public sealed record MonitoredCalendarDto(
     CalendarEventFilterFields EventFilterFields,
     bool IgnoreAllDayEvents,
     bool HasActiveWebhook,
-    Instant? WebhookExpiresAt);
+    Instant? WebhookExpiresAt
+);
 
 public sealed record CalendarEventSnapshot(
     string EventId,
@@ -51,21 +54,22 @@ public sealed record CalendarEventSnapshot(
     bool IsAllDay,
     ScheduleEventSource Source,
     string CalendarKey,
-    string CalendarName);
+    string CalendarName
+);
 
 public readonly record struct CalendarBucketFetchKey(string CalendarKey, Interval Bucket);
 
 public sealed record CalendarBucketEventsResult(
     IReadOnlyList<CalendarEventSnapshot> Events,
-    string? Warning);
+    string? Warning
+);
 
-public sealed record GoogleCalendarBucketRequest(
-    MonitoredCalendar Calendar,
-    Interval Bucket);
+public sealed record GoogleCalendarBucketRequest(MonitoredCalendar Calendar, Interval Bucket);
 
 public sealed record SubscribedCalendarBucketRequest(
     SubscribedCalendar Subscription,
-    Interval Bucket);
+    Interval Bucket
+);
 
 public interface ICalendarProvider
 {
@@ -76,28 +80,33 @@ public interface ICalendarProvider
         string code,
         Uri redirectUri,
         Uri? webhookCallbackUrl,
-        CancellationToken ct = default);
+        CancellationToken ct = default
+    );
 
     Task<IReadOnlyList<MonitoredCalendar>> RefreshCalendarListAsync(
         Guid userId,
-        CancellationToken ct = default);
+        CancellationToken ct = default
+    );
 
     Task<IReadOnlyList<MonitoredCalendar>> UpdateCalendarSelectionAsync(
         Guid userId,
         IReadOnlyCollection<string> enabledCalendarIds,
         Uri? webhookCallbackUrl,
-        CancellationToken ct = default);
+        CancellationToken ct = default
+    );
 
     Task SyncWatchChannelsAsync(
         Guid userId,
         Uri? webhookCallbackUrl,
-        CancellationToken ct = default);
+        CancellationToken ct = default
+    );
 
     Task<int> RenewExpiringWatchesAsync(
         Guid? userId,
         Uri? webhookCallbackUrl,
         Duration renewBeforeExpiry,
-        CancellationToken ct = default);
+        CancellationToken ct = default
+    );
 
     Task DisconnectAsync(Guid userId, CancellationToken ct = default);
 
@@ -106,11 +115,15 @@ public interface ICalendarProvider
         Interval window,
         string fallbackTimeZoneId,
         IReadOnlyList<GoogleCalendarQuery> calendarQueries,
-        CancellationToken ct = default);
+        CancellationToken ct = default
+    );
 
-    Task<IReadOnlyDictionary<CalendarBucketFetchKey, CalendarBucketEventsResult>> GetCalendarEventsAsync(
+    Task<
+        IReadOnlyDictionary<CalendarBucketFetchKey, CalendarBucketEventsResult>
+    > GetCalendarEventsAsync(
         Guid userId,
         string fallbackTimeZoneId,
         IReadOnlyList<GoogleCalendarBucketRequest> requests,
-        CancellationToken ct = default);
+        CancellationToken ct = default
+    );
 }

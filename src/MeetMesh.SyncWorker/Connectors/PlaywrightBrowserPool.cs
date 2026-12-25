@@ -12,7 +12,8 @@ public sealed record PlaywrightPoolHealthSnapshot(
     bool IsBrowserConnected,
     int ActiveContexts,
     int MaxConcurrentContexts,
-    bool IsChromiumInstalled);
+    bool IsChromiumInstalled
+);
 
 public interface IPlaywrightBrowserPool : IAsyncDisposable
 {
@@ -20,7 +21,8 @@ public interface IPlaywrightBrowserPool : IAsyncDisposable
 
     Task<TResult> ExecuteInIsolatedContextAsync<TResult>(
         Func<IBrowserContext, Task<TResult>> action,
-        CancellationToken ct = default);
+        CancellationToken ct = default
+    );
 }
 
 public sealed class PlaywrightBrowserPool : IPlaywrightBrowserPool
@@ -41,7 +43,8 @@ public sealed class PlaywrightBrowserPool : IPlaywrightBrowserPool
 
     public PlaywrightBrowserPool(
         IOptions<MeetMeshOptions> options,
-        ILogger<PlaywrightBrowserPool> logger)
+        ILogger<PlaywrightBrowserPool> logger
+    )
     {
         _logger = logger;
         _maxConcurrent = Math.Clamp(options.Value.MaxConcurrentBrowserJobs, 1, 8);
@@ -66,13 +69,17 @@ public sealed class PlaywrightBrowserPool : IPlaywrightBrowserPool
             IsBrowserConnected: isConnected,
             ActiveContexts: active,
             MaxConcurrentContexts: _maxConcurrent,
-            IsChromiumInstalled: isInstalled);
+            IsChromiumInstalled: isInstalled
+        );
     }
 
     private static bool IsChromiumExecutablePresent()
     {
         var configuredPath = Environment.GetEnvironmentVariable("PLAYWRIGHT_BROWSERS_PATH");
-        if (!string.IsNullOrWhiteSpace(configuredPath) && !string.Equals(configuredPath, "0", StringComparison.Ordinal))
+        if (
+            !string.IsNullOrWhiteSpace(configuredPath)
+            && !string.Equals(configuredPath, "0", StringComparison.Ordinal)
+        )
         {
             return HasChromiumInstallationInDirectory(configuredPath);
         }
@@ -110,7 +117,9 @@ public sealed class PlaywrightBrowserPool : IPlaywrightBrowserPool
     {
         if (OperatingSystem.IsWindows())
         {
-            var localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            var localAppData = Environment.GetFolderPath(
+                Environment.SpecialFolder.LocalApplicationData
+            );
             if (!string.IsNullOrWhiteSpace(localAppData))
             {
                 yield return Path.Combine(localAppData, "ms-playwright");
@@ -143,7 +152,8 @@ public sealed class PlaywrightBrowserPool : IPlaywrightBrowserPool
 
     public async Task<TResult> ExecuteInIsolatedContextAsync<TResult>(
         Func<IBrowserContext, Task<TResult>> action,
-        CancellationToken ct = default)
+        CancellationToken ct = default
+    )
     {
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
 
@@ -154,12 +164,15 @@ public sealed class PlaywrightBrowserPool : IPlaywrightBrowserPool
             ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
 
             var browser = await EnsureBrowserAsync(ct);
-            await using var context = await browser.NewContextAsync(new BrowserNewContextOptions
-            {
-                Locale = "nl-NL",
-                ViewportSize = new ViewportSize { Width = 1280, Height = 900 },
-                UserAgent = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36"
-            });
+            await using var context = await browser.NewContextAsync(
+                new BrowserNewContextOptions
+                {
+                    Locale = "nl-NL",
+                    ViewportSize = new ViewportSize { Width = 1280, Height = 900 },
+                    UserAgent =
+                        "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36",
+                }
+            );
 
             context.SetDefaultTimeout(20_000);
             context.SetDefaultNavigationTimeout(30_000);
@@ -211,12 +224,14 @@ public sealed class PlaywrightBrowserPool : IPlaywrightBrowserPool
         }
 
         var host = uri.DnsSafeHost.TrimEnd('.');
-        if (string.IsNullOrWhiteSpace(host) ||
-            uri.IsLoopback ||
-            string.Equals(host, "localhost", StringComparison.OrdinalIgnoreCase) ||
-            host.EndsWith(".localhost", StringComparison.OrdinalIgnoreCase) ||
-            host.EndsWith(".local", StringComparison.OrdinalIgnoreCase) ||
-            host.EndsWith(".internal", StringComparison.OrdinalIgnoreCase))
+        if (
+            string.IsNullOrWhiteSpace(host)
+            || uri.IsLoopback
+            || string.Equals(host, "localhost", StringComparison.OrdinalIgnoreCase)
+            || host.EndsWith(".localhost", StringComparison.OrdinalIgnoreCase)
+            || host.EndsWith(".local", StringComparison.OrdinalIgnoreCase)
+            || host.EndsWith(".internal", StringComparison.OrdinalIgnoreCase)
+        )
         {
             return false;
         }
@@ -265,7 +280,10 @@ public sealed class PlaywrightBrowserPool : IPlaywrightBrowserPool
                 }
                 catch (Exception ex)
                 {
-                    _logger.LogWarning(ex, "Error disposing crashed Chromium instance; launching replacement.");
+                    _logger.LogWarning(
+                        ex,
+                        "Error disposing crashed Chromium instance; launching replacement."
+                    );
                 }
                 finally
                 {
@@ -274,18 +292,22 @@ public sealed class PlaywrightBrowserPool : IPlaywrightBrowserPool
             }
 
             _playwright ??= await Playwright.CreateAsync();
-            _logger.LogInformation("Launching headless Chromium instance for MeetMesh Playwright pool...");
-            var launched = await _playwright.Chromium.LaunchAsync(new BrowserTypeLaunchOptions
-            {
-                Headless = true,
-                Args =
-                [
-                    "--no-sandbox",
-                    "--disable-setuid-sandbox",
-                    "--disable-dev-shm-usage",
-                    "--disable-gpu"
-                ]
-            });
+            _logger.LogInformation(
+                "Launching headless Chromium instance for MeetMesh Playwright pool..."
+            );
+            var launched = await _playwright.Chromium.LaunchAsync(
+                new BrowserTypeLaunchOptions
+                {
+                    Headless = true,
+                    Args =
+                    [
+                        "--no-sandbox",
+                        "--disable-setuid-sandbox",
+                        "--disable-dev-shm-usage",
+                        "--disable-gpu",
+                    ],
+                }
+            );
 
             Volatile.Write(ref _browser, launched);
             Interlocked.Exchange(ref _contextsSinceLaunch, 0);
@@ -310,7 +332,8 @@ public sealed class PlaywrightBrowserPool : IPlaywrightBrowserPool
             {
                 _logger.LogInformation(
                     "Recycling idle Chromium instance after {Count} contexts to reclaim memory.",
-                    _contextsSinceLaunch);
+                    _contextsSinceLaunch
+                );
                 try
                 {
                     await _browser.DisposeAsync();

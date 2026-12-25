@@ -123,7 +123,7 @@ export function PollGroupTreeNode({
         aria-label={`Drag group ${group.name}`}
         title="Drag to reorder group"
         style={{ borderLeftColor: groupColor }}
-        className="flex min-h-[38px] cursor-grab touch-none flex-wrap items-center justify-between gap-2 border-b border-hairline border-l-[3px] bg-surface px-3 py-1.5 select-none active:cursor-grabbing"
+        className="flex min-h-[38px] cursor-grab touch-none flex-wrap items-center justify-between gap-2 border-b border-l-[3px] border-hairline bg-surface px-3 py-1.5 select-none active:cursor-grabbing"
       >
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           <button
@@ -142,7 +142,7 @@ export function PollGroupTreeNode({
             <span className="truncate">{group.name}</span>
           </button>
 
-          <span className="font-mono text-[11px] font-medium text-ink-muted num">
+          <span className="num font-mono text-[11px] font-medium text-ink-muted">
             {polls.length}
           </span>
 
@@ -157,10 +157,7 @@ export function PollGroupTreeNode({
           )}
         </div>
 
-        <div
-          data-group-header-actions
-          className="flex shrink-0 cursor-default items-center gap-1"
-        >
+        <div data-group-header-actions className="flex shrink-0 cursor-default items-center gap-1">
           <button
             type="button"
             aria-label={`Add poll to ${group.name}`}

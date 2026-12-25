@@ -355,7 +355,7 @@ export function SubscribedCalendarsSection({ subscriptions }: Props) {
                         <p className="mt-1 text-[12px] text-conflict-ink">{sub.lastError}</p>
                       ) : (
                         sub.lastSyncedAt && (
-                          <p className="mt-0.5 text-[11px] text-ink-muted num">
+                          <p className="num mt-0.5 text-[11px] text-ink-muted">
                             Last fetched {new Date(sub.lastSyncedAt).toLocaleString()}
                           </p>
                         )
